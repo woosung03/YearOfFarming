@@ -172,4 +172,43 @@ export const CONFIG = Object.freeze({
     frost: Object.freeze({ count: 260, halfX: 9, zMin: -6, zMax: 6, top: 3.5, size: 0.09, color: '#E6F0FF', drift: 0.12 }),
     clickPx: 6,
   }),
+
+  // --- 12월 여명 작품 (design-works m12.md, wt-e) [초안] --------------------
+  w12: Object.freeze({
+    plot: Object.freeze([0, 0, 4]),         // 작은 새 밭 (m12_plot.glb, 3.4 × 2.4 m) — 관람자 쪽으로 당겨 둠
+    ridgeTop: 0.16,                         // 둔덕 꼭대기 높이 (m12_plot.py와 같은 값)
+    ridgeZ: Object.freeze([-0.81, -0.27, 0.27, 0.81]),   // 둔덕 줄 z — 앞줄(마지막)은 내년 씨앗 자리
+    cropX: Object.freeze([-1.2, -0.4, 0.4, 1.2]),
+    // 작물 배치: 뒤 3줄 × 4 (이름 = m12_crops.glb 노드)
+    cropKinds: Object.freeze(['m12_cabbage', 'm12_carrot', 'm12_barley', 'm12_radish']),
+    stages: 3,                              // 클릭 한 번 = 한 단계, 3단계면 다 자람
+    growDur: 0.55, growStagger: 0.05,       // 타임랩스: 단계 하나가 자라는 시간, 포기마다 늦게
+    // 해 (마우스를 위로 올릴수록 떠오름)
+    sun: Object.freeze({
+      dist: 230, x: 18,                     // 밭 바깥쪽(-Z) 거리, 옆으로 비킴 (m)
+      elevMin: -6, elevMax: 12,             // 해 고도 (°) — 12°면 착지 시점 화면 위 끝 안쪽
+      radius: 7, glow: 90, rays: 150,       // 원반 반지름, 빛무리·광선 스프라이트 크기 (m)
+      color: '#FFF1C8', glowColor: '#FFC27A',
+      ndcMin: -0.7, ndcMax: 0.7,            // 마우스 ndc.y 이 범위 → 0..1
+      follow: 1.6,                          // 따라가는 빠르기 (1/s)
+    }),
+    // 하늘 override: 해 진행 0 / 0.5 / 1 (지평선 남색 → 분홍 → 금빛)
+    sky: Object.freeze({
+      top: Object.freeze(['#0B1430', '#34407A', '#86A8D8']),
+      bottom: Object.freeze(['#1B2A55', '#F2A6A0', '#FFD98A']),
+      sunIntensity: Object.freeze([0.25, 0.8, 1.4]),
+    }),
+    snow: Object.freeze({ count: 320, halfX: 7, zMin: -5, zMax: 7, top: 6, fall: 0.5, drift: 0.25, size: 0.07, color: '#F4F6F8' }),
+    dew: Object.freeze({ count: 90, size: 0.05, color: '#E8F6FF', from: 0.45, to: 0.85 }),   // 해 진행 from→to에서 나타남
+    wish: Object.freeze({
+      maxLen: 20,                           // [초안] 글자 수 제한 (저장 안 함)
+      max: 4,                               // 앞줄 씨앗 자리 수
+      slotX: Object.freeze([-1.05, -0.35, 0.35, 1.05]),
+      floatY: 2.0, floatDur: 1.6, dropDur: 1.1, plantDur: 0.8,
+      textH: 0.42,                          // 떠오른 글자 높이 (m)
+      color: '#FFE9C2', seedGlow: '#FFD98A',
+      seedScale: 1.7, seedGlowSize: 0.8,    // 소원 씨앗 크기 배수(glb 9 cm 기준), 빛 스프라이트 (m)
+    }),
+    clickPx: 6,
+  }),
 });

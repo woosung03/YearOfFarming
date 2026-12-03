@@ -96,3 +96,18 @@ button:hover { background: rgba(255, 255, 255, 0.1); }
 #summary ul { margin: 0 0 1.2rem; padding: 0; list-style: none; line-height: 2; }
 #summary li b { display: inline-block; width: 3rem; color: var(--ink-dim); font-weight: 400; }
 #summary li .mark { margin-left: 0.8rem; color: var(--stamp); font-weight: 700; font-size: 0.8rem; }
+
+/* ---------- 12월 작품: 내년 소원 입력 (works/m12.js, wt-e) ---------- */
+.w12-wish {
+  position: fixed; top: 1.2rem; left: 50%; transform: translate(-50%, -0.6rem);
+  display: flex; gap: 0.4rem; padding: 0.5rem 0.6rem;
+  background: var(--panel); border-radius: 6px; backdrop-filter: blur(4px);
+  opacity: 0; pointer-events: none; transition: opacity 0.4s var(--ease), transform 0.4s var(--ease);
+}
+.w12-wish.w12-show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.w12-wish input {
+  width: 14rem; font: inherit; color: var(--ink); background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--ink-dim); border-radius: 4px; padding: 0.35rem 0.6rem; user-select: text;
+}
+.w12-wish input::placeholder { color: var(--ink-dim); }
+.w12-wish input:focus { outline: none; border-color: var(--ink); }
