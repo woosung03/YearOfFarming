@@ -264,26 +264,36 @@ export const CONFIG = Object.freeze({
 
   // --- 작품 5월 인내의 시간 (wt-d, design-works m05.md) ----------------------
   w05: Object.freeze({
-    rows: Object.freeze([-2.4, -0.8, 0.8, 2.4]),   // 작물 이랑 x (m05_bed.py ROWS와 같게)
-    rowY: 0.1,                                     // 이랑 꼭대기
-    cropZ: Object.freeze([3.0, -3.8]), cropStep: 0.97,   // 이랑마다 앞 → 뒤 (8포기)
-    cropScale: 1.5,
-    weedArea: Object.freeze({ x: Object.freeze([-3.3, 3.3]), z: Object.freeze([-4.0, 3.4]) }),
-    weedGap: 0.5, cropGap: 0.32,                   // 새 잡초 최소 간격 (잡초끼리, 작물과)
-    weedScale: Object.freeze([1.6, 2.2]), urgentScale: Object.freeze([1.0, 1.3]),   // glb 높이 0.28 / 0.72 m
+    // 배치 2 퀄업 (m05.md §배치 2 퀄업) — 밭 전체 = 부채꼴 격자 [초안]
+    grid: Object.freeze({ nr: 24, na: 16, inGap: 1.5, outGap: 3, sideGap: 1.6 }),   // 반지름 방향 × 각 방향 칸, 여백 (m: 안쪽 호·바깥 호·옆 흙길)
+    seed: 505,
+    tex: 8,                                        // 칸당 텍셀 (지면 무늬 DataTexture)
+    soil: '#C4A577', soilDark: '#8E7048',          // 가문 밭 흙 / 이랑 골
+    furrow: 0.22, gridLine: 0.08, loadTint: 0.06,  // 이랑 줄·칸 경계·숨은 부담(모래 값) 음영 세기
+    pileColors: Object.freeze(['#7C5C3C', '#94704A', '#AE8856', '#CCAA72']),   // 더미가 지나간 칸 = 값 0·1·2·3 색 (무늬)
+    pileTint: Object.freeze(['#6E5034', '#86643F', '#9E7A4A', '#BC965E']),       // 흙더미 인스턴스 색 (값 0·1·2·3)
+    // Abelian Sandpile (#36)
+    startLoad: 1.8,                                // 처음 칸마다 평균 모래 알(보이지 않는 부담). 임계 ≈ 2.1 → 미룰수록 큰 무너짐. 0 = 빈 밭(대칭 무늬, 많이 눌러야 함)
+    topple: 4,                                     // 칸 값 ≥ 4 → 무너져 이웃 4칸에 1씩
+    grainH: 0.38,                                  // 알 하나 = 흙더미 높이 (m)
+    moundFoot: 0.6,                                // 흙더미 밑면 반지름 = 칸 크기 × 이 값 (0.5 = 칸에 딱, 크면 이웃과 이어짐)
+    waveDt: 0.08,                                  // 무너짐 한 물결 간격 (s) — 연쇄가 눈에 보이게
+    moundRate: 9, coverRate: 2.5,                  // 더미 높이·작물 가려짐 감쇠 (1/s)
+    // Cellular Automata (#10)
+    caPeriod: 1.2, caFocusPeriod: 3,               // 한 세대 간격 (s) — FIELD / focus 미리보기
+    caBirth: 2, caP: 0.06, caSeed: 0.0015,         // 이웃(8칸) 잡초 ≥ caBirth면 확률 caP로 돋음, 아니면 caSeed
+    urgentRatio: 0.25,                             // 새 잡초 중 급한(붉은 꽃) 것
+    maxWeeds: 110,                                 // 살아 있는 잡초 칸 상한 = 한계
+    startWeeds: 40, startUrgent: 10,
+    focusDeferPeriod: 4.5, focusDeferMax: 12,      // focus: 가끔 잡초 하나를 저절로 미룸(작은 무너짐)
+    // 작물·잡초 (glb 높이: 작물 0.5 · 잡초 0.36 · 급한 잡초 0.56 m)
+    cropRows: Object.freeze([0.27, 0.73]), cropStep: 1.7, cropScale: 3.0,   // 칸 안 이랑 2줄 (반지름 방향 비율), 포기 간격 (m)
+    clumps: 3,                                     // 잡초 칸 하나 = 포기 3개
+    weedScale: Object.freeze([6, 7.5]), urgentScale: Object.freeze([2.8, 3.4]),
     goal: 5,                                       // 급한 잡초 n개 뽑으면 도장 (사용자 2026-12-03)
-    spawnPeriod: 2.5, urgentRatio: 0.3,            // 2.5 s마다 1포기, 30%가 급한 것
-    maxLive: 24,                                   // 밭에 살아 있는 잡초 상한 = 한계
-    startWeeds: 9, startUrgent: 3,                 // 처음부터 돋아 있는 것
-    pileMax: 90,                                   // 미뤄서 쌓인 잡초 칸
-    growDur: 0.7, pullDur: 0.8, pullHeight: 1.4, shakeDur: 0.5, shakeAmp: 0.3,
-    slideDur: 0.6, slideArc: 0.45,
-    pickR: 0.35, pickY: 0.18,                      // 클릭 판정: 잡초 중심(높이 pickY×크기)에서 광선까지 거리
-    pushSide: 0.25,                                // 미룬 잡초 = 가까운 작물 이랑으로 밀림 (이랑 x ± 이만큼)
-    pileSnap: 0.55,                                // 미룬 잡초는 이랑 위 이 간격 자리에 모여 쌓임
-    pileNear: 0.3, pileStack: 0.13,                // 같은 자리에 쌓인 수만큼 위로 겹침
-    pileScale: 1.3, pileTilt: Object.freeze([0.45, 0.9]),   // 쌓인 잡초 크기 배율·기울기 (rad)
-    coverR: 0.6, coverFull: 2, coverScale: 0.3,    // 작물 주변 쌓인 잡초 수 → 가려짐 (coverFull개면 다 가려짐)
+    growDur: 0.7, pullDur: 0.9, pullHeight: 4, shakeDur: 0.5, shakeAmp: 0.3, deferDur: 0.7,
+    pickR: 2.6, pickY: 0.9,                        // 클릭 판정: 잡초 칸 중심(높이 pickY m)에서 광선까지 (m)
+    dust: Object.freeze({ count: 260, perTopple: 4, life: 1.3, speed: 2.2, size: 1.6, color: '#CDB48A', opacity: 0.5 }),
   }),
 
   // --- 작품 6월 열의 (wt-d, design-works m06.md) -----------------------------
