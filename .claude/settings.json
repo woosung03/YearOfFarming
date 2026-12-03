@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "additionalDirectories": [
+      "C:\\Game\\YearOfFarming-wt"
+    ],
+    "deny": [
+      "Edit(/reference/**)",
+      "Write(/reference/**)"
+    ]
+  }
+}

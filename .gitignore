@@ -1,0 +1,13 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+# Blender
+tools/Blender/blender.local.json
+__pycache__/
+*.blend1
+# local
+node_modules/
+tools/shot/out/
+# setup copy (duplicate of .claude/)
+_setup/
