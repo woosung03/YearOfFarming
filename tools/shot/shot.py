@@ -9,6 +9,7 @@ index.html?shot 을 열어 INTRO·SELECT 각 달·FIELD 각 달을 찍는다.
   python tools/shot/shot.py                 # intro + select 8 + field 8 + calibration
   python tools/shot/shot.py --only select --months 3 9
   python tools/shot/shot.py --flow          # 실제 입력으로 입구→INTRO→SELECT→DROP→FIELD→RISE 흐름
+  python tools/shot/shot.py --base https://woosung03.github.io/YearOfFarming   # 배포본 검사
 출력: tools/shot/out/*.png (gitignore)
 """
 import argparse
@@ -144,10 +145,11 @@ def main():
     ap.add_argument("--only", choices=["intro", "select", "field", "calibration"])
     ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
     ap.add_argument("--flow", action="store_true")
+    ap.add_argument("--base", help="로컬 서버 대신 이 주소를 검사 (예: 배포된 GitHub Pages)")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
 
-    httpd, base = serve()
+    httpd, base = (None, a.base.rstrip("/")) if a.base else serve()
     errors = []
     try:
         with sync_playwright() as p:
@@ -155,16 +157,20 @@ def main():
             print(f"browser: {browser.browser_type.name} {browser.version}")
             page = browser.new_page(viewport=VIEW)
             attach_log(page, errors)
-            if a.flow:
-                run_flow(page, base, errors)
-            else:
-                if a.only in (None, "intro", "select", "field"):
-                    run_states(page, base, a.only, a.months, errors)
-                if a.only in (None, "calibration"):
-                    run_calibration(page, base, errors)
+            try:
+                if a.flow:
+                    run_flow(page, base, errors)
+                else:
+                    if a.only in (None, "intro", "select", "field"):
+                        run_states(page, base, a.only, a.months, errors)
+                    if a.only in (None, "calibration"):
+                        run_calibration(page, base, errors)
+            except Exception as e:  # noqa: BLE001 - report timeout together with the console errors that caused it
+                errors.append(f"aborted: {type(e).__name__}: {str(e).splitlines()[0]}")
             browser.close()
     finally:
-        httpd.shutdown()
+        if httpd:
+            httpd.shutdown()
 
     print(f"out: {OUT}")
     if errors:
