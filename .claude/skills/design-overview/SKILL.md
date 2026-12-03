@@ -59,7 +59,9 @@ export function createWork(ctx) {   // async 가능 (main이 await)
   };
 }
 ```
-- **ctx** = `{ THREE, month, info{month,keyword,text,stage,hint}, sector{index,month,heading,span,innerR,outerR,center,rotationY,contains(x,z)}, config(읽기 전용), loadGLB(path), sky.override(params|null), ui.stamp() / ui.hasStamp() / ui.setHint(text), orbit(enabled), audio:null }`. scene은 주지 않는다
+- **ctx** = `{ THREE, month, info{month,keyword,text,stage,hint}, sector{index,month,heading,span,innerR,outerR,center,rotationY,contains(x,z)}, config(읽기 전용), loadGLB(path), sky.override(params|null), ui.stamp() / ui.hasStamp() / ui.setHint(text), orbit(enabled), view(opts|null), audio:null }`. scene은 주지 않는다
+- **ctx.view** (배치 1 계약, 2026-12-03 사용자 승인 — m04 화분 들여다보기·m09 뒤로 물러나기용): `view({ target:[x,y,z](작품 로컬), distance?, height?, dur? })` → Promise. 그 작품이 FIELD일 때만 동작(아니면 바로 resolve). 이동 중 궤도 카메라 꺼짐·끝나면 이전 상태, 거리 제한은 distance를 담도록 넓혀짐. `view(null)` = 착지 시점 복귀. FIELD 이탈 시 자동 정리(다음 착지는 기본 시점). 기본 시간 `config.camera.field.viewDur`
+- 스크린샷 도구용: `?shot`에서 `__yof.ctx(month)`로 그 달 ctx를 얻는다
 - **작품 로컬 좌표**: 원점 = 밭 중심(반지름 37.5) 지면, **+Z = 마당 쪽(관람자)**, +X = 관람자 오른쪽, +Y = 위. glb 정면(+Z, Blender −Y)이 그대로 관람자를 본다. 쓸 수 있는 영역 = `sector.contains(x, z)`
 - **방향 규칙**: heading h = 위에서 볼 때 −Z(12시)에서 시계방향. 밭 i 중심 = i×45°, 3월 = 0
 - 작품은 자기 group 밖을 건드리지 않는다. 하늘·카드·도장은 `ctx` 호출로만. `sky.override`는 onExit에서 main이 null로 되돌린다

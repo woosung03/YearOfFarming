@@ -40,6 +40,7 @@ export const CONFIG = Object.freeze({
       minDist: 4, maxDist: 22,
       minPolar: 0.35, maxPolar: 1.45,   // rad
       maxAzimuth: 1.1,                  // 정면 기준 ±rad
+      viewDur: 1.2,                     // ctx.view 기본 이동 시간 (s)
     }),
     switchY: 140,
     switchMoveDur: 0.8,
