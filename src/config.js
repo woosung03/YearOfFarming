@@ -254,27 +254,56 @@ export const CONFIG = Object.freeze({
 
   // --- 작품 3월 설렘 (wt-d, design-works m03.md) — 좌표 = 작품 로컬 -------
   w03: Object.freeze({
-    seedPos: Object.freeze([0, 0.19, 0]),   // 가운데 고랑 꼭대기
+    // 배치 2 퀄업: 밭 전체(15~160 m) = 고랑 + L-System 빛 가지 + Curl Noise 꽃가루 (m03.md §배치 2 퀄업)
+    seedPos: Object.freeze([0, 0, 24]),     // 밭 안쪽 1/3 (작품 로컬 안쪽 호 z ≈ +72.5)
+    seedScale: 4,                           // 씨앗 glb 배율 (FIELD 카메라에서 초점이 되게)
     pulsePeriod: 1.3,                       // 심장 박동 주기 (s)
     seedGlow: '#FFC978', glowBase: 0.35, glowAmp: 1.4,
-    haloColor: '#FFD9A0', haloSize: 1.5, haloOpacity: 0.55, haloPulse: 0.25,
-    stages: 3, growDur: 1.6,                // 클릭 1번 = 1단계, 3단계 → 도장
+    haloColor: '#FFD9A0', haloSize: 7, haloOpacity: 0.6, haloPulse: 0.25,
+    hitR: 3.5,                              // 씨앗 클릭 판정 구 반지름 (m, 보이지 않음)
+    stages: 3, growDur: 1.6,                // 클릭 1번 = 문법 1세대, 3세대 → 도장 · 가운데 새싹 Shape Key 교차 시간
     sproutGlow: 0.3,                        // 새싹 emissive (자기 색)
-    groundGlowColor: '#FFC48A', groundGlowOpacity: 0.26,
-    groundGlowR: Object.freeze([0.9, 2.6, 4.4, 7.0]),   // 단계(0..3)별 바닥 빛 반지름 (m)
-    ringColor: '#FFE2B0', ringDur: 2.2, ringMaxR: 10, ringY: 0.3, ringOpacity: 0.7,
-    area: Object.freeze({ center: Object.freeze([0, 2.2, -0.7]), box: Object.freeze([11, 4.4, 9]) }),
-    pollen: Object.freeze({ count: 140, rise: 0.28, sway: 0.25, size: 0.1, color: '#FFE6B0', opacity: 0.85, burst: 2.5 }),
-    rain: Object.freeze({ count: 160, speed: 7, len: 0.32, color: '#DCE6EE', opacity: 0.2 }),
-    fog: Object.freeze({ count: 7, size: 6, color: '#FBE3D0', opacity: 0.14, drift: 0.12 }),
+    groundGlowColor: '#FFC48A', groundGlowOpacity: 0.3,
+    groundGlowR: Object.freeze([5, 12, 30, 60]),   // 세대(0..3)별 씨앗 바닥 빛 반지름 (m)
+    ringColor: '#FFE2B0', ringDur: 2.4, ringY: 0.5, ringOpacity: 0.7,   // 클릭마다 퍼지는 빛 고리 (반지름 = 새 세대 길이)
+    // L-System (#09): 공리 = 씨앗에서 5갈래, 규칙 F → F[+F]F[-F]F. 마디 길이 고정 → G(n+1) = G(n)[+G(n)]G(n)[-G(n)]G(n),
+    // 새 세대가 이전 끝에서 자라 나옴. 줄기 길이 = 3^n × seg → 3세대 ≈ 96 m (바깥 호 근처)
+    lsys: Object.freeze({
+      axiom: '[--F][-F][F][+F][++F]', rule: 'F[+F]F[-F]F', angle: 25.7, seg: 3.56,
+      jitter: 5,                            // 꺾임마다 ±° (위치 해시 → 이전 세대 모양 그대로 유지)
+      growDur: 0.8,                         // 새 세대가 자라 나오는 시간 (s, easeOutCubic)
+      y: 0.45, width: 2.4, widthDecay: 0.72,   // 빛줄기 높이(고랑 위)·폭(m)·괄호 깊이마다 폭 배율
+      color: '#FFD58A', opacity: 0.85, frontGlow: 2.2, flowSpeed: 6, flowAmp: 0.25,
+    }),
+    preview: Object.freeze({ draw: 7, hold: 2.5, fade: 1.5, opacity: 0.55 }),   // focus: 1세대가 아주 느리게 그려짐 (s)
+    tips: Object.freeze({ sproutScale: 2.4, glowSize: 3.2, glowColor: '#FFE7B8', glowOpacity: 0.9, pop: 2.5 }),
+    furrow: Object.freeze({
+      rows: 56,                             // 밭 바깥 호에서 줄 수 (반지름 방향)
+      startR: Object.freeze([15, 20, 40, 80]),   // 줄 j: j%8 = 0 → 15 m, j%4 → 20, j%2 → 40, 홀수 → 80 (간격 ≈ 일정)
+      margin: 0.9,                          // 부채꼴 옆 경계에서 띄우는 각 (°)
+      seg: 4,                               // 토막 길이 (glb = 4 m)
+      bedColor: '#765539', bedY: 0.03, tint: 0.12,
+    }),
+    // Curl Noise (#07) 꽃가루: 세대(0..3)마다 입자 수·밝기 ↑. FIELD에서만 움직임 (focus는 멈춘 채 보임)
+    pollen: Object.freeze({
+      counts: Object.freeze([600, 1500, 2600, 4000]), opacity: Object.freeze([0.45, 0.6, 0.75, 0.95]),
+      size: 0.7, color: '#FFE6B0', rise: 0.55, curlScale: 0.035, curlTime: 0.07, curlAmp: 2.4,
+      height: 14, life: Object.freeze([6, 14]), spawnR: 2.5, seedSpawnR: 10,
+    }),
+    rain: Object.freeze({ count: 900, speed: 9, len: 0.8, color: '#DCE6EE', opacity: 0.22,
+      center: Object.freeze([0, 9, 38]), box: Object.freeze([90, 18, 80]) }),
+    fog: Object.freeze({ count: 6, size: 42, color: '#FBE3D0', opacity: 0.08, drift: 0.05, y: 9, maxZ: 45 }),   // 안개 판: 아래 끝(y − size·0.2)이 땅 위 · 카메라 가까이(z > maxZ) 두지 않음
   }),
 
   // --- 작품 4월 공허함 (wt-d, design-works m04.md) ---------------------------
   w04: Object.freeze({
+    // 배치 2 퀄업: 두 랜턴 = 메타볼 장 원천, Marching Squares 등고선 빛 웅덩이, Random Walk 먼지 (m04.md §배치 2 퀄업)
     timeScale: 0.3,                          // 전체 움직임 0.3배 (먼지·흙덩이·랜턴 깜빡임·피로)
-    potPos: Object.freeze([-2.1, 0, 4.4]), potYaw: 0.5,
-    lanternPos: Object.freeze([Object.freeze([2.0, 0, 4.6]), Object.freeze([2.75, 0, 4.0])]),   // 팀원, 나
-    lanternYaw: Object.freeze([0.3, -0.5]),
+    potPos: Object.freeze([0, 0, 10]), potYaw: 0.5, potScale: 3,   // 랜턴 사이 (shot.py --flow가 potPos + 높이 0.35를 클릭)
+    potHitR: 1.6,                            // 화분 클릭 판정 원기둥 반지름 (m, 보이지 않음)
+    lanternPos: Object.freeze([Object.freeze([-20, 0, 10]), Object.freeze([20, 0, 10])]),   // 팀원, 나 (거리 40 m, 밭 가운데보다 조금 안쪽 — 여기 반폭 ≈ 29.6 m)
+    lanternYaw: Object.freeze([0.3, -0.5]), lanternScale: 4,
+    lanternHitR: 4,                          // 호버 판정 구 반지름 (m, 보이지 않음)
     lanternColor: '#FFD27A', lanternBright: 2.4,      // emissiveIntensity 최대
     lanternGlassOff: '#3E3628',              // 꺼진 유리 기본색 (밝기는 emissive만으로)
     lanternFloor: 0.07,                      // 다 어두워졌을 때 (0..1)
@@ -282,12 +311,33 @@ export const CONFIG = Object.freeze({
     tireDur: 12,                             // 피로 0 → 1 (0.3배 시간 기준 s → 실제 40 s)
     hoverRise: 3.5, hoverFall: 0.45,         // 마우스를 올리면 밝아지는 / 떼면 다시 어두워지는 속도 (1/s)
     flicker: 0.08, flickerFreq: 2.2,
-    haloColor: '#FFCF80', haloSize: 1.7, haloOpacity: 0.6,
-    looseAmp: 0.05, looseRot: 0.07, looseFreq: 0.5,   // 흐트러진 흙덩이 어긋남 (m, rad, Hz·0.3)
-    look: Object.freeze({ y: 0.14, distance: 1.7, height: 1.55, dur: 2.4 }),   // 화분 속 들여다보기 (ctx.view)
+    haloColor: '#FFCF80', haloSize: 7, haloOpacity: 0.6,
+    // 메타볼 (#21): 장 F = Σ rᵢ²/dᵢ², rᵢ = lerp(rMin, rMax, 랜턴 밝기). 바깥 등고선(0.8)이 하나로 이어지는 r ≈ 12.6 m (거리 40 m)
+    pool: Object.freeze({
+      rMin: 4, rMax: 21,
+      levels: Object.freeze([0.8, 1.3, 2.2, 4.0]),   // 등고선 4겹 (바깥 → 안)
+      color: '#FFC873', gain: 0.45,          // 지면(고랑·흙 바닥) emissive 채움
+      breathe: 0.12, breatheFreq: 0.08,      // focus: r이 숨 쉬듯 ±12 % (Hz)
+    }),
+    // Marching Squares (#37): 밭 전체 격자 → 등고선 리본
+    contour: Object.freeze({
+      grid: 128, width: 0.7, minPx: 3, y: 0.28, color: '#FFE0A0', opacity: 0.9,   // 폭 m · 멀리서 최소 폭 (픽셀, 720 px 화면 기준)
+      levelGain: Object.freeze([0.45, 0.65, 0.85, 1.0]),   // 등고선 밝기 (바깥 → 안)
+      fieldHz: 20, focusHz: 6,               // 다시 계산하는 빈도 (FIELD / focus)
+      depthPull: 0.003,                      // 리본을 눈 쪽으로 당기는 비율 (300 m에서 ≈ 0.9 m)
+      maxSegs: 16000,
+    }),
+    furrow: Object.freeze({
+      rows: 56, startR: Object.freeze([15, 20, 40, 80]), margin: 0.9, seg: 4,   // m03과 같은 줄 배치
+      gap: 0.12,                             // 토막이 빠진 비율 (관리 못한 빈 고랑)
+      yawJitter: 0.06,                       // 토막마다 어긋난 각 (rad)
+      bedColor: '#7A6550', bedY: 0.03, tint: 0.1,
+    }),
+    clods: Object.freeze({ minDist: 3.2, scale: Object.freeze([0.8, 1.6]), amp: 0.18, rot: 0.12, freq: 0.5 }),   // 흐트러진 흙덩이 (Poisson, 노이즈로 어긋남 m, rad, Hz·0.3)
+    look: Object.freeze({ y: 0.14, distance: 1.7, height: 1.55, dur: 2.4 }),   // 화분 속 들여다보기 (화분 1배 기준, × potScale)
     lookHold: 8,                             // 들여다본 뒤 자동 복귀 (s)
-    area: Object.freeze({ center: Object.freeze([0, 1.6, 0.8]), box: Object.freeze([11, 3.2, 11]) }),
-    dust: Object.freeze({ count: 90, size: 0.07, color: '#D8CFC0', opacity: 0.4, speed: 0.35 }),
+    // Random Walk (#44) 먼지: 0.3배 속도, 등고선 밖 어둠에서만 보임
+    dust: Object.freeze({ count: 1000, size: 0.35, color: '#D8CFC0', opacity: 0.55, step: 1.6, height: Object.freeze([0.2, 5]) }),
   }),
 
   // --- 작품 5월 인내의 시간 (wt-d, design-works m05.md) ----------------------
