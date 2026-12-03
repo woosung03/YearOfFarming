@@ -40,40 +40,47 @@ description: >-
 - 9월 부채꼴만 바깥 경계 없음(지평선까지)
 
 ### 2-4. 기술 스택
-- Three.js(CDN importmap, 버전 고정 — 수업 자료 기준 r187), 빌드 도구 없음, GitHub Pages 배포 예정
+- Three.js **0.187.0**(r187, jsDelivr importmap — `index.html`·`tools/shot/calibration.html` 두 곳), 빌드 도구 없음
+- 배포 = **GitHub Pages** (사용자 2026-12-03, 저장소 `woosung03/YearOfFarming`)
 - 파일: `index.html` / `style.css` / `main.js` · `src/`(공용 모듈) · `works/m03.js … m12.js` · `models/*.glb` · `tools/Blender/`(생성기) · `tools/shot/`(스크린샷 검증, 배치 0에서 생성)
 
-### 2-5. 작품 모듈 계약 (배치 0 계약 커밋에서 확정 — 아래는 초안)
+### 2-5. 작품 모듈 계약 (배치 0 계약 커밋에서 확정, 2026-12-03 — 원문 = `src/ctx.js` 머리 주석)
 ```js
 // works/mXX.js
 export const month = 3;
-export function createWork(ctx) {
-  // ctx: { THREE, scene, sector: { angle, innerR, outerR, center: Vector3 }, loadGLB(path),
-  //        config, sky, barn, ui: { card, stamp(month) }, audio? }
+export function createWork(ctx) {   // async 가능 (main이 await)
   return {
-    group,               // THREE.Group — sector 로컬 좌표, ctx가 배치
-    update(dt, t, state),// state: 'idle' | 'focus' | 'field'
-    onEnter(), onExit(), // FIELD 진입·이탈
-    onPointer(ev),       // FIELD에서만 호출 (down/up/move, 좌·우 버튼, 레이캐스트 결과)
-    onKey?(ev),
+    group,                // THREE.Group — 작품 로컬 좌표. ctx(main)가 밭 중심·방향에 놓는다
+    update(dt, t, state), // 'idle'(멀리) | 'focus'(SELECT 정면) | 'field'(FIELD 안)
+    onEnter(), onExit(),  // FIELD 착지 완료 / RISE·SWITCH 시작
+    onPointer(ev),        // FIELD에서만: { type 'down'|'up'|'move', button 0|2|-1, hit, point(로컬), ndc, ray, native }
+    onKey(ev),            // (선택) FIELD에서만. 예약 키 Esc ← → Enter R은 오지 않음
     dispose(),
   };
 }
 ```
-- 작품은 자기 group 밖을 건드리지 않는다. 하늘·헛간·카드는 `ctx` 호출로만
+- **ctx** = `{ THREE, month, info{month,keyword,text,stage,hint}, sector{index,month,heading,span,innerR,outerR,center,rotationY,contains(x,z)}, config(읽기 전용), loadGLB(path), sky.override(params|null), ui.stamp() / ui.hasStamp() / ui.setHint(text), orbit(enabled), audio:null }`. scene은 주지 않는다
+- **작품 로컬 좌표**: 원점 = 밭 중심(반지름 37.5) 지면, **+Z = 마당 쪽(관람자)**, +X = 관람자 오른쪽, +Y = 위. glb 정면(+Z, Blender −Y)이 그대로 관람자를 본다. 쓸 수 있는 영역 = `sector.contains(x, z)`
+- **방향 규칙**: heading h = 위에서 볼 때 −Z(12시)에서 시계방향. 밭 i 중심 = i×45°, 3월 = 0
+- 작품은 자기 group 밖을 건드리지 않는다. 하늘·카드·도장은 `ctx` 호출로만. `sky.override`는 onExit에서 main이 null로 되돌린다
+- 좌드래그는 OrbitControls도 받는다 → 작품이 드래그를 써야 하면 `ctx.orbit(false)`
+- 배치 0 자리표시 = `works/_placeholder.js`(받침 + 큐브, 클릭 → 도장)
 
 ## 3. UNRESOLVED
-- 제목 확정(가제 「한해 농사」), 마감일, 사운드 여부, 배포처 → `project-state`
+- 제목 확정(가제 「한해 농사」 — `index.html` `<title>`·입구에 이미 씀), 마감일, 사운드 여부 → `project-state`
 
 ## 4. 충돌 주의
 - v1 "밭길 따라 걷기" 구조 폐기(2026-12-03) · 트랙터 직접 운전 보류
 - 「여명까지」 가제 폐기 → 「한해 농사」
 
 ## 5. 코드 위치
-- 아직 없음 (배치 0 계약 커밋 전)
+- `index.html`·`style.css`·`main.js`(렌더러·루프·입력 배선·작품 로드)
+- `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
+- `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
+- `works/mXX.js` + `works/_placeholder.js` · 검증 `tools/shot/`
 
 ## 6. 알려진 함정
-- 없음
+- `?shot` URL = 스크린샷 전용(입구 생략 + `window.__yof`). `?shot&flow` = 입구부터 실제 입력
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |
@@ -82,4 +89,4 @@ export function createWork(ctx) {
 | `design-camera` | 관람 동선 |
 | `project-state` | 열린 질문·다음 배치 |
 
-<!-- provenance: reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-03 -->
+<!-- provenance: reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-03 (배치 0) -->

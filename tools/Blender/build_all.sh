@@ -3,7 +3,7 @@
 # Usage: tools/Blender/build_all.sh [item ...]   (LOG_DIR=/some/tmp tools/Blender/build_all.sh)
 set -u
 cd "$(dirname "$0")/../.."
-LOG_DIR="${LOG_DIR:-${TMPDIR:-/tmp}/farmdefense-blender-logs}"
+LOG_DIR="${LOG_DIR:-${TMPDIR:-/tmp}/yearoffarming-blender-logs}"
 mkdir -p "$LOG_DIR"
 items=("$@")
 if [ ${#items[@]} -eq 0 ]; then

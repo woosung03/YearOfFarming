@@ -37,10 +37,12 @@ description: >-
 - v1의 "한 해 = 하루, 길 진행도로 보간" 폐기 → 방향(각도) 보간
 
 ## 5. 코드 위치
-- 아직 없음 (예정: `src/sky.js`, `src/weather.js`)
+- `src/sky.js` (배치 0) — 그라디언트 돔(위·아래 2색) + Fog + 반구광 + 키(=태양)·필·림 DirectionalLight, `setBlend(연속 인덱스, introMix)`, `override()`(작품용), 카메라 높이에 따라 안개 거리 늘림
+- 값 = `src/config.js` `sky`·`ground`·`lights`. **Claude [초안] (사용자 확인 대기)**: 3색 하늘을 위·아래 2색으로 줄임, 태양 고도·세기 표, 안개 80~420, 중립 새벽 #3A4660, 지면 hex 8개
+- 지면 계절색 = `src/world.js` 부채꼴 메시. 날씨·풀 = 배치 1 (`src/weather.js` 예정)
 
 ## 6. 알려진 함정
-- 없음
+- 부감(INTRO)에서 낮은 태양 그림자 줄무늬가 일부 밭 경계에 남음(bias -0.0005, normalBias 0.05로 줄임) → 배치 1 wt-b에서 그림자 범위·각도 조정
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |

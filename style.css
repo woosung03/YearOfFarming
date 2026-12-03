@@ -1,0 +1,98 @@
+/* 「한해 농사」 HTML 오버레이 (design-ui). 폰트는 미정 → 시스템 고딕. */
+:root {
+  --ink: #f4efe6;
+  --ink-dim: rgba(244, 239, 230, 0.7);
+  --panel: rgba(26, 22, 18, 0.72);
+  --stamp: #b8402f;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
+body {
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  color: var(--ink);
+  user-select: none;
+}
+
+#scene {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  transition: filter 300ms var(--ease);   /* = CONFIG.camera.filterMs */
+}
+
+/* ---------- 입구 ---------- */
+.overlay {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.6rem;
+  background: radial-gradient(ellipse at center, rgba(20, 24, 36, 0.35), rgba(10, 12, 18, 0.75));
+  cursor: pointer;
+  transition: opacity 1.4s var(--ease);
+}
+#entry h1 { margin: 0; font-size: clamp(2.6rem, 7vw, 5rem); font-weight: 700; letter-spacing: 0.3em; }
+#entry .guide { margin: 0; color: var(--ink-dim); }
+#entry .start { margin-top: 2rem; font-size: 0.95rem; animation: blink 2s infinite; }
+#entry.fading { opacity: 0; pointer-events: none; }
+#entry.hidden { display: none; }
+@keyframes blink { 50% { opacity: 0.35; } }
+
+/* ---------- SELECT 하단 ---------- */
+#hint {
+  position: fixed; left: 50%; bottom: 6vh; transform: translate(-50%, 1rem);
+  text-align: center; opacity: 0; pointer-events: none;
+  transition: opacity 0.4s var(--ease), transform 0.4s var(--ease);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+#hint.show { opacity: 1; transform: translate(-50%, 0); }
+#hint-title { margin: 0; font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 700; letter-spacing: 0.08em; }
+#hint .sub { margin: 0.4rem 0 0; color: var(--ink-dim); }
+
+/* ---------- 작품 카드 ---------- */
+#card {
+  position: fixed; top: 8vh; right: 2rem; width: min(360px, 80vw);
+  padding: 1.6rem 1.6rem 1.2rem;
+  background: var(--panel); border-radius: 6px; backdrop-filter: blur(4px);
+  transform: translateX(calc(100% + 3rem)); transition: transform 0.6s var(--ease);
+}
+#card.show { transform: translateX(0); }
+#card .card-head { margin: 0; color: var(--ink-dim); font-size: 0.9rem; }
+#card h2 { margin: 0.3rem 0 0.8rem; font-size: 2rem; }
+#card blockquote { margin: 0 0 1rem; padding-left: 0.8rem; border-left: 2px solid var(--ink-dim); line-height: 1.7; }
+#card-hint { margin: 0 0 1rem; font-size: 0.9rem; color: var(--ink-dim); }
+button {
+  font: inherit; color: var(--ink); background: transparent;
+  border: 1px solid var(--ink-dim); border-radius: 4px; padding: 0.4rem 0.9rem; cursor: pointer;
+}
+button:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* ---------- 수확 도장 ---------- */
+#stamps {
+  position: fixed; top: 1.2rem; left: 1.2rem; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(8, 2.6rem); gap: 0.3rem; list-style: none;
+}
+#stamps li {
+  position: relative; height: 2.6rem; border: 1px solid var(--ink-dim); border-radius: 4px;
+  display: flex; align-items: flex-start; justify-content: center; font-size: 0.7rem;
+  background: rgba(0, 0, 0, 0.25);
+}
+#stamps .stamp-month { margin-top: 0.15rem; color: var(--ink-dim); }
+#stamps .stamp-mark {
+  position: absolute; inset: auto 0 0.2rem; text-align: center; font-size: 0.65rem; font-weight: 700;
+  color: var(--stamp); opacity: 0; transform: scale(1.8) rotate(-12deg);
+  transition: opacity 0.3s, transform 0.3s var(--ease);
+}
+#stamps li.stamped .stamp-mark { opacity: 1; transform: scale(1) rotate(-12deg); }
+
+/* ---------- 헛간 요약 ---------- */
+#summary {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.35); opacity: 0; pointer-events: none; transition: opacity 0.3s;
+}
+#summary.show { opacity: 1; pointer-events: auto; }
+#summary .panel { background: var(--panel); padding: 1.6rem 2rem; border-radius: 6px; min-width: 280px; }
+#summary h2 { margin: 0 0 1rem; letter-spacing: 0.3em; }
+#summary ul { margin: 0 0 1.2rem; padding: 0; list-style: none; line-height: 2; }
+#summary li b { display: inline-block; width: 3rem; color: var(--ink-dim); font-weight: 400; }
+#summary li .mark { margin-left: 0.8rem; color: var(--stamp); font-weight: 700; font-size: 0.8rem; }

@@ -1,0 +1,179 @@
+"""헤드리스 스크린샷 + 콘솔 에러 검사 (CLAUDE.md §5).
+
+로컬 http 서버를 띄우고 Playwright(설치된 Edge → 없으면 Chrome → 번들 chromium)로
+index.html?shot 을 열어 INTRO·SELECT 각 달·FIELD 각 달을 찍는다.
+콘솔 error / 페이지 예외 / 실패한 요청이 하나라도 있으면 exit 1.
+
+준비 (한 번):  pip install playwright
+실행 (저장소 루트):
+  python tools/shot/shot.py                 # intro + select 8 + field 8 + calibration
+  python tools/shot/shot.py --only select --months 3 9
+  python tools/shot/shot.py --flow          # 실제 입력으로 입구→INTRO→SELECT→DROP→FIELD→RISE 흐름
+출력: tools/shot/out/*.png (gitignore)
+"""
+import argparse
+import functools
+import http.server
+import json
+import socketserver
+import sys
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = Path(__file__).resolve().parent / "out"
+MONTHS = [3, 4, 5, 6, 9, 10, 11, 12]
+VIEW = {"width": 1280, "height": 720}
+
+
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def serve():
+    handler = functools.partial(_Quiet, directory=str(ROOT))
+    httpd = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+def launch(p):
+    args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+    for channel in ("msedge", "chrome", None):
+        try:
+            return p.chromium.launch(channel=channel, headless=True, args=args) if channel \
+                else p.chromium.launch(headless=True, args=args)
+        except Exception as e:  # noqa: BLE001 - try the next browser
+            last = e
+    raise last
+
+
+def attach_log(page, errors):
+    def on_console(msg):
+        if msg.type == "error":
+            errors.append(f"console: {msg.text}")
+        elif msg.text.startswith("[shot]"):
+            print("   ", msg.text)
+    page.on("console", on_console)
+    page.on("pageerror", lambda exc: errors.append(f"pageerror: {exc}"))
+    page.on("requestfailed", lambda req: errors.append(f"requestfailed: {req.url} {req.failure}"))
+    page.on("response", lambda res: res.status >= 400 and errors.append(f"http {res.status}: {res.url}"))
+
+
+def settle(page, ms=700):
+    page.wait_for_timeout(ms)
+
+
+def run_states(page, base, only, months, errors):
+    page.goto(f"{base}/index.html?shot")
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=30000)
+    shots = []
+    if only in (None, "intro"):
+        shots.append(("intro", "ENTRY", 3))
+    if only in (None, "select"):
+        shots += [(f"select_m{m:02d}", "SELECT", m) for m in months]
+    if only in (None, "field"):
+        shots += [(f"field_m{m:02d}", "FIELD", m) for m in months]
+    for name, state, m in shots:
+        page.evaluate(f"window.__yof.goto('{state}', {m})")
+        settle(page)
+        page.screenshot(path=str(OUT / f"{name}.png"))
+        print(f"  shot {name}")
+
+
+def wait_state(page, state, timeout=30000):
+    page.wait_for_function(f"window.__yof && window.__yof.state === '{state}'", timeout=timeout)
+    settle(page, 400)
+
+
+def run_flow(page, base, errors):
+    """실제 입력 흐름: 입구 → INTRO → SELECT → 회전 → DROP → FIELD → 클릭(도장) → SWITCH → RISE.
+    중간 프레임(intro_mid·drop_mid)은 시간 기준이라 위치가 매번 조금 다르다."""
+    page.goto(f"{base}/index.html?shot&flow")
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=30000)
+    settle(page, 800)
+    page.screenshot(path=str(OUT / "flow_0_entry.png"))
+    page.click("#entry")
+    settle(page, 2000)
+    page.screenshot(path=str(OUT / "flow_1_intro_mid.png"))
+    wait_state(page, "SELECT")
+    page.screenshot(path=str(OUT / "flow_2_select_m03.png"))
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("!window.__yof.busy", timeout=30000)
+    settle(page, 300)
+    page.screenshot(path=str(OUT / "flow_3_select_m04.png"))
+    page.keyboard.press("Enter")
+    settle(page, 700)
+    page.screenshot(path=str(OUT / "flow_4_drop_mid.png"))
+    wait_state(page, "FIELD")
+    settle(page, 600)
+    page.screenshot(path=str(OUT / "flow_5_field_m04.png"))
+    page.mouse.click(VIEW["width"] / 2, VIEW["height"] * 0.5)
+    settle(page, 400)
+    page.screenshot(path=str(OUT / "flow_6_field_click.png"))
+    page.keyboard.press("ArrowRight")
+    wait_state(page, "SWITCH")
+    wait_state(page, "FIELD")
+    page.screenshot(path=str(OUT / "flow_7_switch_m05.png"))
+    page.keyboard.press("Escape")
+    wait_state(page, "RISE")
+    wait_state(page, "SELECT")
+    page.screenshot(path=str(OUT / "flow_8_rise_select_m05.png"))
+    stamps = page.eval_on_selector_all("#stamps li.stamped", "els => els.map(e => e.dataset.month)")
+    print(f"  flow stamped months: {stamps}  (expect ['4'])")
+    if stamps != ["4"]:
+        errors.append(f"flow: stamp after clicking the 4월 placeholder = {stamps}, expected ['4']")
+
+
+def run_calibration(page, base, errors):
+    page.goto(f"{base}/tools/shot/calibration.html")
+    page.wait_for_function("window.__cal !== undefined", timeout=30000)
+    result = page.evaluate("window.__cal")
+    page.screenshot(path=str(OUT / "calibration.png"))
+    print(f"  calibration: {json.dumps(result)}")
+    if not result.get("ok"):
+        errors.append(f"calibration check failed: {result}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", choices=["intro", "select", "field", "calibration"])
+    ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
+    ap.add_argument("--flow", action="store_true")
+    a = ap.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    httpd, base = serve()
+    errors = []
+    try:
+        with sync_playwright() as p:
+            browser = launch(p)
+            print(f"browser: {browser.browser_type.name} {browser.version}")
+            page = browser.new_page(viewport=VIEW)
+            attach_log(page, errors)
+            if a.flow:
+                run_flow(page, base, errors)
+            else:
+                if a.only in (None, "intro", "select", "field"):
+                    run_states(page, base, a.only, a.months, errors)
+                if a.only in (None, "calibration"):
+                    run_calibration(page, base, errors)
+            browser.close()
+    finally:
+        httpd.shutdown()
+
+    print(f"out: {OUT}")
+    if errors:
+        print(f"console errors: {len(errors)}")
+        for e in errors:
+            print("  ", e)
+        sys.exit(1)
+    print("console errors: 0")
+
+
+if __name__ == "__main__":
+    main()

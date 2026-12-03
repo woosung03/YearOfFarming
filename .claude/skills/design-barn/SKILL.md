@@ -35,7 +35,8 @@ description: >-
 - 없음
 
 ## 5. 코드 위치
-- 아직 없음 (예정: `src/barn.js`, `tools/Blender/generators/barn.py`)
+- `src/barn.js` (배치 0 자리표시) — 상자 몸통·박공지붕·문(12시 쪽)·창 3개, `setBlend(연속 인덱스)`로 창 밝기만 보간. 클릭 → `ui.showSummary()`
+- 배치 1(wt-c): `tools/Blender/generators/barn.py` → `models/barn.glb`, 부품 이름으로 상태 전환
 
 ## 6. 알려진 함정
 - 없음

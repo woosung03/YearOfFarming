@@ -1,0 +1,83 @@
+// 모든 수치(반지름·높이·시간·색)는 여기에만. 작품은 ctx.config로 읽기만 한다.
+// 출처: design-overview §2-3 · design-camera §2 · design-sky-season §2 · design-barn
+
+export const CONFIG = Object.freeze({
+  // --- 공간 (design-overview §2-3) ---------------------------------------
+  layout: Object.freeze({
+    yardR: 15,              // 중앙 원형 마당 반지름 (m)
+    outerR: 60,             // 밭 바깥 반지름 (m)
+    sectorDeg: 45,          // 부채꼴 각도
+    // 12시 = 3월, 시계방향. 인덱스 i의 중심 방향 = i * 45° (위에서 볼 때 -Z가 12시)
+    months: Object.freeze([3, 4, 5, 6, 9, 10, 11, 12]),
+    pathWidth: 1.6,         // 방사형 흙길 폭
+    groundSegments: 24,     // 부채꼴 하나의 호 분할 수
+  }),
+
+  // --- 헛간 자리표시 (design-barn) ---------------------------------------
+  barn: Object.freeze({
+    width: 9, depth: 12, wallH: 6, roofH: 3.5,
+  }),
+
+  // --- 카메라 (design-camera §2) -----------------------------------------
+  camera: Object.freeze({
+    fov: 45, near: 0.1, far: 1200,
+    introStartY: 320,
+    introDur: 6.0,
+    introSkipDur: 1.0,
+    select: Object.freeze({ dist: 90, y: 70 }),   // 마당 중심 축, 정면 밭 반대편
+    rotateDur: 1.2,
+    dragPxPerSector: 220,   // 드래그 이 픽셀만큼 = 45°
+    drop: Object.freeze({
+      prepDur: 0.4,
+      steps: Object.freeze([40, 18, 7]),          // 70 → 40 → 18 → 7
+      stepDur: 0.2, stepHold: 0.3,
+      landDur: 0.6,
+      shake: 0.35,          // 단계마다 미세 흔들림 (m)
+    }),
+    field: Object.freeze({
+      back: 12,             // 밭 중심에서 마당 쪽으로 물러선 거리
+      eyeY: 2.5, lookY: 1.2,
+      minDist: 4, maxDist: 22,
+      minPolar: 0.35, maxPolar: 1.45,   // rad
+      maxAzimuth: 1.1,                  // 정면 기준 ±rad
+    }),
+    switchY: 140,
+    switchMoveDur: 0.8,
+    desat: 0.25, blurPx: 2,             // 전환 중 캔버스 filter
+    filterMs: 300,
+  }),
+
+  // --- 하늘·계절 (design-sky-season §2) — 인덱스 = layout.months 순서 -----
+  sky: Object.freeze({
+    introColor: '#3A4660',  // 중립 새벽색 [초안]
+    // [하늘 위, 하늘 아래(지평선)] — 3개짜리 원본은 위·아래 두 색으로 줄임 [초안]
+    colors: Object.freeze([
+      ['#BFD6E8', '#F6C9A8'],   // 3 봄 아침
+      ['#9AA0A6', '#B4B8BC'],   // 4 흐린 봄
+      ['#C99A5E', '#D9A86C'],   // 5 늦봄 오후
+      ['#FFF4DE', '#FFE9C2'],   // 6 한여름 한낮
+      ['#5A4A7A', '#E07B4C'],   // 9 초가을 황혼
+      ['#3E2A5A', '#6E4A8E'],   // 10 가을 저녁
+      ['#070D1C', '#0E1A33'],   // 11 늦가을 밤
+      ['#1B2A55', '#F2A6A0'],   // 12 겨울 새벽 (#FFD98A = 해 뜨는 쪽, 배치 1)
+    ]),
+    fogNear: 80, fogFar: 420,   // [초안]
+    // 계절 태양 [초안]: 고도(°)·세기
+    sunElev: Object.freeze([25, 35, 45, 70, 8, 4, -10, 2]),
+    sunIntensity: Object.freeze([1.6, 0.9, 1.5, 2.2, 1.1, 0.6, 0.15, 0.5]),
+  }),
+
+  // --- 지면 색 (tools/Blender/common/palette.py와 같은 값) ----------------
+  ground: Object.freeze({
+    yard: '#8A6E52',
+    path: '#7A5E44',
+    sectors: Object.freeze(['#A8C878', '#9C8466', '#6F7A4E', '#3F6E35', '#C9A24A', '#8A5A34', '#B8C2C8', '#EEF1F4']),
+    highlight: 0.18,          // SELECT 정면 밭 밝기 가산
+  }),
+
+  // --- 조명 3점 (키·필·림) [초안] ------------------------------------------
+  lights: Object.freeze({
+    hemi: 0.55,
+    key: 1.0, fill: 0.35, rim: 0.6,
+  }),
+});

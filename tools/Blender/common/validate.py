@@ -1,9 +1,8 @@
-"""Blender-side validation, run before export so bad geometry never reaches Unity.
+"""Blender-side validation, run before export so bad geometry never reaches models/.
 
 Covers: polygon budget, expected real-world scale (bounding box), expected
-origin location, and naming. Unity-side import/integration validation (scale
-after FBX import, material/collider/prefab wiring) is a separate, later step -
-see the pipeline plan's section 10/11 split.
+origin location, and naming. Three.js-side load check (size, front, ground,
+colors) = tools/shot (blender-model skill §2-4).
 """
 import bpy
 
@@ -34,7 +33,7 @@ def validate_object(
 
     if not naming_mod.is_valid_object_name(obj.name):
         errors.append(
-            f"Naming: '{obj.name}' is not PascalCase / PascalCase_Part format"
+            f"Naming: '{obj.name}' is not <item> / <item>_<part> format (letters, digits, underscore)"
         )
 
     if expected_dims is not None:

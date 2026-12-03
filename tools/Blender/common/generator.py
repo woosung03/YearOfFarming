@@ -3,7 +3,7 @@
 Every generator repeated the same skeleton: clear_scene(), a finalize() that
 builds one object + appends preview material(s), a validate_and_report(), and a
 main() that chains ensure_metric_units -> clear_scene -> build -> validate ->
-export_fbx. This module owns that skeleton so a generator shrinks to:
+export_glb. This module owns that skeleton so a generator shrinks to:
 
     dimension constants
     build_<item>(bm) that adds geometry and returns finalize_single(...)
@@ -40,7 +40,7 @@ def finalize_single(bm, name, preview_materials):
 
     preview_materials: list of (material_name, rgba) tuples in material-index
     order. These are Blender-viewport-only placeholders (see common/materials.py)
-    - Unity import discards them.
+    - exported to glb as MeshStandardMaterial base colors.
     """
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     overlap_mod.resolve_and_log(bm, name)   # coplanar same-facing faces -> push the small part out (z-fight)
@@ -61,7 +61,7 @@ def finalize_single(bm, name, preview_materials):
 def run_generator(item, build_fn, *, expected_dims, max_tris=150,
                   expected_origin=(0.0, 0.0, 0.0), dim_tolerance=0.01,
                   origin_tolerance=0.001, sane_dims=None, state=None,
-                  export_names=None, empties=None, vertex_tint=True):
+                  export_names=None, empties=None, vertex_tint=False):
     """Standard single-object generator pipeline.
 
     build_fn(): builds geometry and returns the finished object (typically the
@@ -73,20 +73,17 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
     sane_dims: optional (min_dim, max_dim) - fail if the largest bbox axis is
         outside this range. The loose guard the pre-harness generators for
         plush/potted/toy items carried in place of an exact expected_dims.
-    state: optional export-filename suffix (<Item>_<state>.fbx) for multi-state
+    state: optional export-filename suffix (<Item>_<state>.glb) for multi-state
         items - does not affect the object name.
     export_names: object names to export (defaults to just the returned object) -
-        for the rare multi-object FBX.
+        for a multi-object glb (e.g. barn parts found by name at runtime).
     empties: optional list of (name, (x, y, z)) - empty child objects parented
         to the returned object at those build-space points (e.g. "Muzzle" =
-        muzzle tip, batch 2026-11-06c wt-h) -> Unity child Transforms that
-        stay consistent with the mesh (EditMode ViewModelAssetTests). Keep
-        them parented and keep the standard export: a sibling root node or
-        bake_space_transform both broke the mesh/null relationship in Unity
-        (tried 2026-11-06). Not counted in the bounding box.
-    vertex_tint: per-face grayscale vertex-color jitter on every exported mesh
-        (common/vertex_tint.py, batch 2026-11-06f wt-f - Unity LitDetail
-        multiplies it in). Pass False to opt out.
+        muzzle tip) -> glTF child nodes (Object3D) the runtime finds by
+        name. Not counted in the bounding box.
+    vertex_tint: per-face grayscale vertex-color jitter (common/vertex_tint.py).
+        Off by default: export_glb does not export vertex colors (the Unity
+        shader that used it is not here). Kept for a later Three.js shader.
     """
     export_mod.ensure_metric_units()
     clear_scene()
@@ -120,21 +117,19 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
             if target is not None and target.type == 'MESH':
                 vertex_tint_mod.apply_vertex_tint(target)
         print(f"[validate] vertex tint: {', '.join(names)} (amplitude {vertex_tint_mod.AMPLITUDE})")
-    object_types = None
     for empty_name, location in (empties or []):
         names.append(add_empty_child(obj, empty_name, location).name)
-        object_types = {'MESH', 'EMPTY'}
     if empties:
         print(f"[validate] empties: {', '.join(n for n, _ in empties)}")
 
-    export_mod.export_fbx(names, naming_mod.export_filename(item, state), object_types=object_types)
+    export_mod.export_glb(names, naming_mod.export_filename(item, state))
     return obj
 
 
 def add_empty_child(parent, name, location):
     """Empty object `name` parented to `parent` at build-space `location`
     (parent sits at the origin with identity transform, so local = world).
-    Exported as an FBX null node -> a plain child Transform in Unity."""
+    Exported as a glTF node -> a child Object3D in Three.js."""
     empty = bpy.data.objects.new(name, None)
     empty.empty_display_type = 'ARROWS'
     empty.empty_display_size = 0.03
