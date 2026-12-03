@@ -287,7 +287,7 @@ export const CONFIG = Object.freeze({
     startWeeds: 40, startUrgent: 10,
     focusDeferPeriod: 4.5, focusDeferMax: 12,      // focus: 가끔 잡초 하나를 저절로 미룸(작은 무너짐)
     // 작물·잡초 (glb 높이: 작물 0.5 · 잡초 0.36 · 급한 잡초 0.56 m)
-    cropRows: Object.freeze([0.27, 0.73]), cropStep: 1.7, cropScale: 3.0,   // 칸 안 이랑 2줄 (반지름 방향 비율), 포기 간격 (m)
+    cropRows: Object.freeze([0.27, 0.73]), cropStep: 2.1, cropScale: 3.0,   // 칸 안 이랑 2줄 (반지름 방향 비율), 포기 간격 (m)
     clumps: 3,                                     // 잡초 칸 하나 = 포기 3개
     weedScale: Object.freeze([6, 7.5]), urgentScale: Object.freeze([2.8, 3.4]),
     goal: 5,                                       // 급한 잡초 n개 뽑으면 도장 (사용자 2026-12-03)
@@ -303,7 +303,7 @@ export const CONFIG = Object.freeze({
     stemH: 2.2, diskR: 0.26, diskT: 0.035,         // m06_sunflower.py STEM_H·DISK_R·DISK_T와 같게 (glb 단위)
     // 배경 해바라기 무리 (Poisson Disk, 인스턴싱)
     crowd: Object.freeze({
-      minDist: 3.3, maxCount: 600,                 // 줄기 간격 (m), 상한 (400~600)
+      minDist: 3.6, maxCount: 600,                 // 줄기 간격 (m), 상한 (400~600)
       edge: 2.2, heroClear: 8,                     // 흙길에서 띄움, 주인공 둘레 빈 자리 (m)
       sNear: 1.2, sFar: 0.6,                       // 키 배율: 마당 쪽 → 바깥 호 (2.6 m → 1.3 m, 아지랑이 속으로)
       headScale: 1.35,                             // 배경 꽃 머리 과장 (멀리서 읽히게)

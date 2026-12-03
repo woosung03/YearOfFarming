@@ -164,6 +164,8 @@ export async function createWork(ctx) {
   mounds.name = 'm05_mounds';
   const pileTint = C.pileTint.map((c) => new THREE.Color(c));
   for (let i = 0; i < N; i++) { mounds.setColorAt(i, pileTint[0]); }
+  mounds.count = 0;   // 더미가 지나간 칸만 차례로 자리를 받음 (안 쓰는 인스턴스는 그리지 않게)
+  let moundN = 0;
   group.add(mounds);
 
   let cropCount = 0;
@@ -183,7 +185,11 @@ export async function createWork(ctx) {
     1: instancedParts(THREE, weedSrc, N * C.clumps, bound),
     2: instancedParts(THREE, urgentSrc, N * C.clumps, bound),
   };
-  for (const p of [cropInst, pools[1], pools[2]]) group.add(...p.meshes);
+  for (const p of [cropInst, pools[1], pools[2]]) {
+    for (const im of p.meshes) im.castShadow = false;   // 이 거리에서 안 보이는 그림자 — 그림자 패스 비용만 큼
+    group.add(...p.meshes);
+  }
+  for (const im of [...pools[1].meshes, ...pools[2].meshes]) im.count = 0;   // 잡초는 앞에서부터 빽빽이 채워 그림
   // 클릭 판정은 광선·격자 계산으로 직접 (main의 레이캐스트가 인스턴스 수천 개를 돌지 않게)
   group.traverse((o) => { if (o.isMesh) o.raycast = () => {}; });
 
@@ -231,34 +237,36 @@ export async function createWork(ctx) {
   const _q = new THREE.Quaternion();
   const _e = new THREE.Euler();
   const _s = new THREE.Vector3();
-  const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function compose(x, y, z, rx, ry, rz, sx, sy, sz) {
     return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz));
   }
   const dirtyPools = new Set();
 
-  /** 칸 하나의 흙더미·작물·잡초 행렬을 지금 상태로 */
-  function renderCell(c, t) {
-    // 흙더미: 칸 모양으로 납작한 반구, 높이 = 값 × grainH
-    if (c.h > 0.02) {
-      mounds.setMatrixAt(c.i, compose(c.x, 0.02, c.z, 0, -c.phi, 0, c.arc * C.moundFoot, c.h, c.dr * C.moundFoot));
-      mounds.setColorAt(c.i, pileTint[Math.min(3, c.sand)]);
-      if (mounds.instanceColor) mounds.instanceColor.needsUpdate = true;
-    } else mounds.setMatrixAt(c.i, _zero);
-    mounds.instanceMatrix.needsUpdate = true;
+  /** 칸 하나의 흙더미·작물 행렬을 지금 상태로 (잡초는 renderWeeds) */
+  function renderCell(c) {
+    // 흙더미: 칸 모양으로 완만한 더미, 높이 = 값 × grainH
+    if (c.touched) {
+      const h = Math.max(c.h, 0.001);
+      mounds.setMatrixAt(c.mSlot, compose(c.x, 0.02, c.z, 0, -c.phi, 0, c.arc * C.moundFoot * (h > 0.02 ? 1 : 0), h, c.dr * C.moundFoot));
+      mounds.setColorAt(c.mSlot, pileTint[Math.min(3, c.sand)]);
+      mounds.instanceColor.needsUpdate = true;
+      mounds.instanceMatrix.needsUpdate = true;
+    }
     // 작물: 더미가 지나간 칸은 묻힘 (작아지고 기울어 가라앉음)
     const k = c.cover;
     for (const p of c.crops) {
       cropInst.set(p.slot, compose(p.x, -0.12 * k * p.s, p.z, 0.5 * k, p.yaw, 0, p.s * (1 - 0.8 * k), p.s * (1 - 0.85 * k), p.s * (1 - 0.8 * k)));
     }
     dirtyPools.add(cropInst);
-    // 잡초: 칸 하나 = 포기 clumps개, 더미 꼭대기 위에
-    for (const type of [1, 2]) {
+  }
+  /** 잡초: 칸 하나 = 포기 clumps개, 더미 꼭대기 위에. 보이는 것만 앞에서부터 빽빽이 (≤ 상한 × clumps) */
+  function renderWeeds(t) {
+    const used = { 1: 0, 2: 0 };
+    for (const c of cells) {
+      const type = c.weed || ((c.wState === 'pull' || c.wState === 'defer') ? c.wType : 0);
+      if (!type) continue;
       const pool = pools[type];
-      const show = c.weed === type || (c.wState === 'pull' || c.wState === 'defer') && c.wType === type;
       for (let j = 0; j < C.clumps; j++) {
-        const slot = c.i * C.clumps + j;
-        if (!show) { pool.hide(slot); continue; }
         const [ou, ov, yaw0, sk] = c.clumpOff[j];
         const base = (type === 2 ? C.urgentScale : C.weedScale);
         let s = (base[0] + (base[1] - base[0]) * ((c.wSeed * (j + 1)) % 1)) * c.size * sk;
@@ -273,9 +281,12 @@ export async function createWork(ctx) {
           case 'defer': { const q = clamp01(c.wT / C.deferDur); rx = 1.3 * easeOutCubic(q); y -= q * 1.2; s *= 1 - q; break; }
           default: rz = Math.sin(t * 1.3 + c.wSeed + j) * 0.04; break;
         }
-        pool.set(slot, compose(x, y, z, rx, yaw, rz, s, s, s));
+        pool.set(used[type]++, compose(x, y, z, rx, yaw, rz, s, s, s));
       }
-      dirtyPools.add(pool);
+    }
+    for (const type of [1, 2]) {
+      for (const im of pools[type].meshes) im.count = used[type];
+      dirtyPools.add(pools[type]);
     }
   }
   function commit() {
@@ -314,9 +325,16 @@ export async function createWork(ctx) {
   // ---------- 모래 더미 (Abelian Sandpile) ----------
   let unstable = false;
   let waveT = 0;
+  /** 더미가 처음 지나간 칸 → 흙더미 인스턴스 자리 */
+  function touch(c) {
+    if (c.touched) return;
+    c.touched = true;
+    c.mSlot = moundN++;
+    mounds.count = moundN;
+  }
   function addGrain(c) {
     c.sand++;
-    c.touched = true;
+    touch(c);
     paintCell(c);
     active.add(c);
     if (c.sand >= C.topple) unstable = true;
@@ -332,7 +350,7 @@ export async function createWork(ctx) {
         if (j < 0) continue;   // 밭 밖으로 떨어진 알은 사라짐
         const o = cells[j];
         o.sand++;
-        o.touched = true;
+        touch(o);
         active.add(o);
       }
       active.add(c);
@@ -411,7 +429,7 @@ export async function createWork(ctx) {
   }
 
   // ---------- 갱신 ----------
-  function stepCells(dt, t) {
+  function stepCells(dt) {
     for (const c of active) {
       const targetH = c.touched ? c.sand * C.grainH : 0;
       c.h = damp(c.h, targetH, C.moundRate, dt);
@@ -423,7 +441,7 @@ export async function createWork(ctx) {
         if (c.wT >= dur) { c.wState = null; c.wType = 0; }
         else busy = true;
       }
-      renderCell(c, t);
+      renderCell(c);
       if (!busy) active.delete(c);
     }
   }
@@ -443,9 +461,10 @@ export async function createWork(ctx) {
       c.h = c.touched ? c.sand * C.grainH : 0;
       c.cover = c.touched ? 1 : 0;
       c.wState = null; c.wType = 0;
-      renderCell(c, 0);
+      renderCell(c);
     }
     active.clear();
+    renderWeeds(0);
     commit();
   }
 
@@ -459,7 +478,8 @@ export async function createWork(ctx) {
     const order = cells.slice().sort(() => rand() - 0.5);
     for (let k = 0; k < C.startWeeds; k++) setWeed(order[k], k < C.startUrgent ? 2 : 1, true);
   }
-  for (const c of cells) renderCell(c, 0);
+  for (const c of cells) renderCell(c);
+  renderWeeds(0);
   active.clear();
   commit();
 
@@ -479,7 +499,8 @@ export async function createWork(ctx) {
       } else {
         simulate(dt, C.caPeriod);
       }
-      stepCells(dt, t);
+      stepCells(dt);
+      renderWeeds(t);
       stepDust(dt);
       commit();
     },
