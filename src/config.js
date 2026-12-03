@@ -90,7 +90,7 @@ export const CONFIG = Object.freeze({
     furrow: Object.freeze({
       innerGap: 1.0,           // 마당 가장자리에서 첫 고랑까지 (m)
       edgeMargin: 1.1,         // 부채꼴 옆 경계(흙길)에서 띄움 (m)
-      horizonR: 520,           // 마지막 고랑의 반지름 (안개 너머)
+      horizonR: 440,           // 마지막 고랑의 반지름 (FIELD 높이 안개 끝 420 너머)
       spacing: 0.55,           // 고랑 간격 = 둔덕 밑변 폭 (m)
       ridgeH: 0.22,            // 둔덕 높이 (m)
       color: '#C49A52',
