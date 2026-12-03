@@ -98,4 +98,25 @@ export const CONFIG = Object.freeze({
     rain: Object.freeze({ count: 160, speed: 7, len: 0.32, color: '#DCE6EE', opacity: 0.2 }),
     fog: Object.freeze({ count: 7, size: 6, color: '#FBE3D0', opacity: 0.14, drift: 0.12 }),
   }),
+
+  // --- 작품 4월 공허함 (wt-d, design-works m04.md) ---------------------------
+  w04: Object.freeze({
+    timeScale: 0.3,                          // 전체 움직임 0.3배 (먼지·흙덩이·랜턴 깜빡임·피로)
+    potPos: Object.freeze([-2.1, 0, 4.4]), potYaw: 0.5,
+    lanternPos: Object.freeze([Object.freeze([2.0, 0, 4.6]), Object.freeze([2.75, 0, 4.0])]),   // 팀원, 나
+    lanternYaw: Object.freeze([0.3, -0.5]),
+    lanternColor: '#FFD27A', lanternBright: 2.4,      // emissiveIntensity 최대
+    lanternGlassOff: '#3E3628',              // 꺼진 유리 기본색 (밝기는 emissive만으로)
+    lanternFloor: 0.07,                      // 다 어두워졌을 때 (0..1)
+    tireStart: 0.45,                         // 처음부터 이미 반쯤 피곤함
+    tireDur: 12,                             // 피로 0 → 1 (0.3배 시간 기준 s → 실제 40 s)
+    hoverRise: 3.5, hoverFall: 0.45,         // 마우스를 올리면 밝아지는 / 떼면 다시 어두워지는 속도 (1/s)
+    flicker: 0.08, flickerFreq: 2.2,
+    haloColor: '#FFCF80', haloSize: 1.7, haloOpacity: 0.6,
+    looseAmp: 0.05, looseRot: 0.07, looseFreq: 0.5,   // 흐트러진 흙덩이 어긋남 (m, rad, Hz·0.3)
+    look: Object.freeze({ y: 0.14, distance: 1.7, height: 1.55, dur: 2.4 }),   // 화분 속 들여다보기 (ctx.view)
+    lookHold: 8,                             // 들여다본 뒤 자동 복귀 (s)
+    area: Object.freeze({ center: Object.freeze([0, 1.6, 0.8]), box: Object.freeze([11, 3.2, 11]) }),
+    dust: Object.freeze({ count: 90, size: 0.07, color: '#D8CFC0', opacity: 0.4, speed: 0.35 }),
+  }),
 });
