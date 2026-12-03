@@ -342,49 +342,93 @@ export const CONFIG = Object.freeze({
 
   // --- 작품 5월 인내의 시간 (wt-d, design-works m05.md) ----------------------
   w05: Object.freeze({
-    rows: Object.freeze([-2.4, -0.8, 0.8, 2.4]),   // 작물 이랑 x (m05_bed.py ROWS와 같게)
-    rowY: 0.1,                                     // 이랑 꼭대기
-    cropZ: Object.freeze([3.0, -3.8]), cropStep: 0.97,   // 이랑마다 앞 → 뒤 (8포기)
-    cropScale: 1.5,
-    weedArea: Object.freeze({ x: Object.freeze([-3.3, 3.3]), z: Object.freeze([-4.0, 3.4]) }),
-    weedGap: 0.5, cropGap: 0.32,                   // 새 잡초 최소 간격 (잡초끼리, 작물과)
-    weedScale: Object.freeze([1.6, 2.2]), urgentScale: Object.freeze([1.0, 1.3]),   // glb 높이 0.28 / 0.72 m
+    // 배치 2 퀄업 (m05.md §배치 2 퀄업) — 밭 전체 = 부채꼴 격자 [초안]
+    grid: Object.freeze({ nr: 24, na: 16, inGap: 1.5, outGap: 3, sideGap: 1.6 }),   // 반지름 방향 × 각 방향 칸, 여백 (m: 안쪽 호·바깥 호·옆 흙길)
+    seed: 505,
+    tex: 8,                                        // 칸당 텍셀 (지면 무늬 DataTexture)
+    soil: '#C4A577', soilDark: '#8E7048',          // 가문 밭 흙 / 이랑 골
+    furrow: 0.22, gridLine: 0.08, loadTint: 0.06,  // 이랑 줄·칸 경계·숨은 부담(모래 값) 음영 세기
+    pileColors: Object.freeze(['#7C5C3C', '#94704A', '#AE8856', '#CCAA72']),   // 더미가 지나간 칸 = 값 0·1·2·3 색 (무늬)
+    pileTint: Object.freeze(['#6E5034', '#86643F', '#9E7A4A', '#BC965E']),       // 흙더미 인스턴스 색 (값 0·1·2·3)
+    // Abelian Sandpile (#36)
+    startLoad: 1.8,                                // 처음 칸마다 평균 모래 알(보이지 않는 부담). 임계 ≈ 2.1 → 미룰수록 큰 무너짐. 0 = 빈 밭(대칭 무늬, 많이 눌러야 함)
+    topple: 4,                                     // 칸 값 ≥ 4 → 무너져 이웃 4칸에 1씩
+    grainH: 0.38,                                  // 알 하나 = 흙더미 높이 (m)
+    moundFoot: 0.6,                                // 흙더미 밑면 반지름 = 칸 크기 × 이 값 (0.5 = 칸에 딱, 크면 이웃과 이어짐)
+    waveDt: 0.08,                                  // 무너짐 한 물결 간격 (s) — 연쇄가 눈에 보이게
+    moundRate: 9, coverRate: 2.5,                  // 더미 높이·작물 가려짐 감쇠 (1/s)
+    // Cellular Automata (#10)
+    caPeriod: 1.2, caFocusPeriod: 3,               // 한 세대 간격 (s) — FIELD / focus 미리보기
+    caBirth: 2, caP: 0.06, caSeed: 0.0015,         // 이웃(8칸) 잡초 ≥ caBirth면 확률 caP로 돋음, 아니면 caSeed
+    urgentRatio: 0.25,                             // 새 잡초 중 급한(붉은 꽃) 것
+    maxWeeds: 110,                                 // 살아 있는 잡초 칸 상한 = 한계
+    startWeeds: 40, startUrgent: 10,
+    focusDeferPeriod: 4.5, focusDeferMax: 12,      // focus: 가끔 잡초 하나를 저절로 미룸(작은 무너짐)
+    // 작물·잡초 (glb 높이: 작물 0.5 · 잡초 0.36 · 급한 잡초 0.56 m)
+    cropRows: Object.freeze([0.27, 0.73]), cropStep: 2.1, cropScale: 3.0,   // 칸 안 이랑 2줄 (반지름 방향 비율), 포기 간격 (m)
+    clumps: 3,                                     // 잡초 칸 하나 = 포기 3개
+    weedScale: Object.freeze([6, 7.5]), urgentScale: Object.freeze([2.8, 3.4]),
     goal: 5,                                       // 급한 잡초 n개 뽑으면 도장 (사용자 2026-12-03)
-    spawnPeriod: 2.5, urgentRatio: 0.3,            // 2.5 s마다 1포기, 30%가 급한 것
-    maxLive: 24,                                   // 밭에 살아 있는 잡초 상한 = 한계
-    startWeeds: 9, startUrgent: 3,                 // 처음부터 돋아 있는 것
-    pileMax: 90,                                   // 미뤄서 쌓인 잡초 칸
-    growDur: 0.7, pullDur: 0.8, pullHeight: 1.4, shakeDur: 0.5, shakeAmp: 0.3,
-    slideDur: 0.6, slideArc: 0.45,
-    pickR: 0.35, pickY: 0.18,                      // 클릭 판정: 잡초 중심(높이 pickY×크기)에서 광선까지 거리
-    pushSide: 0.25,                                // 미룬 잡초 = 가까운 작물 이랑으로 밀림 (이랑 x ± 이만큼)
-    pileSnap: 0.55,                                // 미룬 잡초는 이랑 위 이 간격 자리에 모여 쌓임
-    pileNear: 0.3, pileStack: 0.13,                // 같은 자리에 쌓인 수만큼 위로 겹침
-    pileScale: 1.3, pileTilt: Object.freeze([0.45, 0.9]),   // 쌓인 잡초 크기 배율·기울기 (rad)
-    coverR: 0.6, coverFull: 2, coverScale: 0.3,    // 작물 주변 쌓인 잡초 수 → 가려짐 (coverFull개면 다 가려짐)
+    growDur: 0.7, pullDur: 0.9, pullHeight: 4, shakeDur: 0.5, shakeAmp: 0.3, deferDur: 0.7,
+    pickR: 2.6, pickY: 0.9,                        // 클릭 판정: 잡초 칸 중심(높이 pickY m)에서 광선까지 (m)
+    dust: Object.freeze({ count: 260, perTopple: 4, life: 1.3, speed: 2.2, size: 1.6, color: '#CDB48A', opacity: 0.5 }),
   }),
 
   // --- 작품 6월 열의 (wt-d, design-works m06.md) -----------------------------
   w06: Object.freeze({
-    machinePos: Object.freeze([-0.9, 0, 0]), machineScale: 1.35,   // 크기 과장 (FIELD 카메라 ~12 m)
-    chairPos: Object.freeze([3.1, 0, 2.2]), chairYaw: -0.5, chairScale: 1.5,   // 시계는 의자 자식 → 같이 커짐
-    clockOnSeat: Object.freeze([0, 0.485, -0.02]), clockYaw: 0.15,   // 의자 기준 (의자 좌판 위)
-    teeth: Object.freeze([18, 12, 8]), module: 0.08,   // m06_machine.py GEARS·MODULE과 같게 (A·B·C 맞물림 순서)
-    idleSpeed: 0.3, maxSpeed: 7,                   // 톱니 A 각속도 (rad/s)
-    accel: 2.2, decel: 1.0, restDecel: 4,          // 속도 변화율 (1/s)
-    heatTime: 6,                                   // 계속 누름 6 s → 과열 = 강제 휴식 (사용자 2026-12-03)
+    // 배치 2 재기획 = 해바라기 두 송이 + Phyllotaxis(#04) + Particle System(#22) (+ Trigonometric Wave #02) [초안]
+    seed: 606,
+    stemH: 2.2, diskR: 0.26, diskT: 0.035,         // m06_sunflower.py STEM_H·DISK_R·DISK_T와 같게 (glb 단위)
+    // 배경 해바라기 무리 (Poisson Disk, 인스턴싱)
+    crowd: Object.freeze({
+      minDist: 3.6, maxCount: 600,                 // 줄기 간격 (m), 상한 (400~600)
+      edge: 2.2, heroClear: 8,                     // 흙길에서 띄움, 주인공 둘레 빈 자리 (m)
+      sNear: 1.2, sFar: 0.6,                       // 키 배율: 마당 쪽 → 바깥 호 (2.6 m → 1.3 m, 아지랑이 속으로)
+      headScale: 1.35,                             // 배경 꽃 머리 과장 (멀리서 읽히게)
+      yawJitter: 0.35, pitch: -0.25,               // 고개: 관람자 쪽 ± 흔들림, 살짝 위(해)
+      seedDots: 240,                               // 배경 꽃판 텍스처의 나선 점 수
+    }),
+    // 주인공 두 송이 (밭 가운데쯤, 관람자를 향함). [x, z, yaw]
+    heroes: Object.freeze([Object.freeze([-3.7, 2, 0.12]), Object.freeze([3.7, 0.5, -0.1])]),
+    heroStalk: Object.freeze([2.4, 2.1, 2.4]),     // 줄기 배율 (x, y, z) → 키 ≈ 4.6 m
+    heroHead: 5.8,                                 // 머리 배율 → 꽃판 지름 ≈ 3 m
+    heroPitch: -0.42,                              // 꽃판을 위로 젖힘 (rad) — 위에서 보는 카메라 쪽
+    // Phyllotaxis: n번째 씨앗 = 각 n·137.5°, 반지름 c·√n (c = 꽃판 반지름 / √max)
+    phyllo: Object.freeze({
+      angle: 137.508, max: 1200, rate: 120,        // 꽃판당 최대 알, 누르는 동안 초당 알 (두 송이 동시)
+      fillR: 0.95,                                 // 꽃판 반지름 중 씨앗이 차는 비율
+      seedSize: 0.8,                               // 씨앗 크기 = c × 이 값 (glb 단위)
+      popDur: 0.2,                                 // 새 씨앗이 돋는 시간 (s)
+      focusRate: 14, focusMax: 260,                // focus 미리보기: 느리게 이만큼까지
+      brown: '#9A6A34', dark: '#6A4320', hot: '#FF7A1A',   // 씨앗 색 · 열이 오르면 바깥 테두리 주황
+      hotBand: 260,                                // 가장 최근 알 몇 개가 주황 테두리인가
+      sparkle: '#FFC860', sparkleHz: 3.2,          // 꽃판이 끝까지 차면 반짝임
+      doneBow: 0.22,                               // 완성 → 꽃판이 무거워져 고개 숙임 (rad)
+    }),
+    heatTime: 6,                                   // 계속 누름 6 s → 열 1 = 짧은 밤 (사용자 2026-12-03)
     coolTime: 5,                                   // 놓으면 1 → 0까지
-    restDur: 4,                                    // 강제 휴식 (1.5시간 수면) — 사용자 2026-12-03
-    ringDur: 1.2, ringShake: 0.18, ringFreq: 40,   // 시계 울림 (rad, Hz)
-    heat: Object.freeze({ hot1: '#FF6A1A', hot2: '#FFF1D6', glow: 2.6 }),   // 황동 → 주황 → 백열
-    clock: Object.freeze({ rate: 0.12, wedgeStart: 2, wedgeHours: 1.5, pause: 1.6, sweepDur: 0.9 }),   // 시간/s, m06_clock.py와 같게
-    sparks: Object.freeze({ count: 160, rate: 90, minHeat: 0.3, speed: 2.4, gravity: 7, life: 0.9, size: 0.13, color: '#FFB04A', front: 0.07 }),
+    nightDur: 4,                                   // 짧은 밤 = 1.5시간 수면 (사용자 2026-12-03)
+    night: Object.freeze({
+      top: '#0A1230', bottom: '#24304E', sunElev: -10, sunIntensity: 0.08,
+      dawnTop: '#4A5A92', dawnBottom: '#F3A574', dawnElev: 4, dawnIntensity: 0.8,
+      bow: 1.05,                                   // 밤에 모든 해바라기가 고개 숙임 (rad)
+    }),
+    sky: Object.freeze({ bottom: '#FFFFFF', weight: 0.35 }),   // 뜨거울수록 지평선이 하얗게 (FIELD에서만, 최대 0.35)
+    turn: 0.85,                                    // 열 1일 때 배경 해바라기가 두 송이 쪽으로 돌리는 비율
+    wave: Object.freeze({ amp: 0.06, hz: 0.55, k: 0.045, heatAmp: 0.08 }),   // Trigonometric Wave: 고개 흔들림 (rad, Hz, 위치 위상 1/m)
+    // Particle System: 이미터 = 두 꽃판
+    particles: Object.freeze({
+      count: 700, rate: 150, burst: 3.5, burstHeat: 0.82,   // 초당 방출 × (0.3 + 열), 열 > burstHeat면 × burst (폭주)
+      life: 2.4, speed: 2.2, lift: 0.9, drag: 0.7, spread: 0.9,   // 수명 s, 초속 m/s, 위로 뜨는 가속(음의 중력), 감쇠 1/s
+      size: 0.55, pollen: '#FFD54A', heat: '#FFF1D2', heatShare: 0.35,
+      overheatBurst: 160,                          // 열 1 순간 한꺼번에
+    }),
     shimmer: Object.freeze({
       color: '#FFF4DA', base: 0.05, hot: 0.22, speed: 2.2,
-      planes: Object.freeze([[-0.6, 2.9, 0.4, 4.6, 2.6], [-3.4, 1.4, -1.5, 3.2, 2.2], [2.4, 1.6, -1.0, 3.4, 2.4]]),   // [x, y, z, 폭, 높이]
+      planes: Object.freeze([[0, 6, -6, 22, 9], [-14, 5, -30, 40, 10], [16, 6, -48, 50, 12], [0, 7, -66, 80, 14]]),   // [x, y, z, 폭, 높이]
     }),
-    sky: Object.freeze({ bottom: '#FFFFFF', weight: 0.35 }),   // 뜨거울수록 지평선이 하얗게 (FIELD에서만)
-    hintEvery: 0.2,                                // 안내 줄(온도) 갱신 간격 (s)
+    closeView: Object.freeze({ distance: 24, height: 9, dur: 1.4 }),   // 첫 누름 → 두 송이 가까이 (ctx.view)
+    hintEvery: 0.2,                                // 안내 줄(열기) 갱신 간격 (s)
   }),
 
   // --- 9월 고뇌 작품 (design-works m09.md, wt-e) [초안] ---------------------
