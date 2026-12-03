@@ -1,35 +1,38 @@
 ---
 name: project-state
 description: >-
-  한해 농사 진행 현황 — 지금 단계, 배치 0 할 일, 배치 1 분리안 초안, 열린 질문, 대기. Triggers: 현황, 다음 할 일, 배치 0, 열린 질문, 대기, /project-state. NOT: design-*, worktree-batch.
+  한해 농사 진행 현황 — 지금 단계, 배치 0 결과, 배치 1 분리안 초안, 열린 질문, 대기. Triggers: 현황, 다음 할 일, 배치 0, 열린 질문, 대기, /project-state. NOT: design-*, worktree-batch.
 ---
 
 # Project State
 
 ## 1. 지금 단계 (2026-12-03)
-- **기본 세팅만 끝남** — 폴더·CLAUDE.md·스킬·Blender 공용 모듈 복사. 코드·계약 커밋·git 커밋은 아직 없음 (사용자: "아직 작업은 시작하지 말고")
+- **배치 0 구현 완료** — 브랜치 `feature/batch0-contract` (커밋·main 병합은 사용자 지시 대기)
+- `main` = 최초 세팅 커밋, origin = https://github.com/woosung03/YearOfFarming (push 완료). `_setup/`은 gitignore (사용자 승인)
 
-## 2. 배치 0 — 단일 세션, 선행 (아직 시작 안 함)
-1. 최초 커밋 + GitHub 저장소 `woosung03/YearOfFarming`(사용자 확인 후) + Pages 설정
-2. `tools/Blender/common/export.py` → **glb 내보내기** 추가(`export_glb`, glTF 2.0 Binary, +Y Up, 출력 = `models/`) · `run_blender.ps1` 환경변수 이름 `YEAROFFARMING_BLENDER_EXE`로 · `palette.py`를 이 프로젝트 색으로 교체 · 보정 큐브(`generators/calibration.py`)로 Three.js 로드 크기·방향 확인
-3. **계약 커밋**: `index.html`/`style.css`/`main.js` 뼈대, `src/config.js`(치수·시간), `src/ctx.js`(작품 ctx API), 부채꼴 배치 상수, 작품 모듈 계약(`design-overview` §2-5) 확정, 자리표시 큐브 8개 + 빈 헛간 상자로 전체 흐름이 도는 상태
-4. `tools/shot/` 헤드리스 스크린샷 + 콘솔 에러 검사 스크립트
-5. 스킬 갱신(`skill-sync`) — 계약 확정 내용을 `design-overview`에
+## 2. 배치 0 결과
+1. ✅ 최초 커밋 + push. ⬜ GitHub Pages 설정 (main 병합 후, 사용자가 Settings → Pages → main / root)
+2. ✅ Blender glb 파이프라인: `export_glb` · `YEAROFFARMING_BLENDER_EXE` · palette 교체 · `models/calibration.glb` 빌드(48 tris, overlap 0) · Three.js 축 확인 (`blender-model` §0)
+3. ✅ 계약 커밋 내용: `index.html`/`style.css`/`main.js`, `src/`(config·months·layout·ctx·loader·world·sky·barn·ui·camera), 자리표시 큐브 8개 + 헛간 상자로 INTRO→SELECT→DROP→FIELD→RISE/SWITCH 흐름이 돈다. 계약 = `design-overview` §2-5
+4. ✅ `tools/shot/shot.py` (Playwright, 설치된 Edge/Chrome 사용, `pip install playwright`) — 상태별 17장 + calibration + `--flow`(실제 입력 흐름, 도장 확인). 콘솔 에러 0
+5. ✅ 스킬 갱신 (design-overview·camera·sky-season·barn·ui·works·blender-model §5)
 
 ## 3. 배치 1 분리안 초안 (승인 전 — `worktree-task-split` 형식으로 다시 출력)
-- wt-a 카메라 4상태 + 입력 (선행이라 high) · wt-b 월드(마당·부채꼴·울타리·풀·하늘·날씨) · wt-c 헛간 glb + 상태 + UI(입구·카드·도장) · wt-d 작품 3·4·5·6 · wt-e 작품 9·10·11·12
+- wt-a 카메라 4상태 연출 다듬기 + 입력 (선행이라 high) · wt-b 월드(마당·부채꼴·울타리·풀·하늘·날씨·그림자) · wt-c 헛간 glb + 상태 + UI(입구·카드·도장·밭 팻말) · wt-d 작품 3·4·5·6 · wt-e 작품 9·10·11·12
 - 배치 2: 통합 다듬기, 엔딩, 사운드, 배포, 리포트
 
 ## 4. 열린 질문
 1. 마감일 · 리포트 제출 여부
 2. 사운드 넣을지
-3. 제목 「한해 농사」 확정 여부, 부제
+3. 제목 「한해 농사」 확정 여부(지금 입구·`<title>`에 씀), 부제
 4. 손글씨 판독: 6월 "아트 디렉팅", 9월 "광활한 대지에 혼자 농사짓는 기분"
 5. 12월 = 작은 새 헛간 vs 온실
-6. 배포처 GitHub Pages(추천) vs Netlify
+6. Claude [초안] 수치 확인: 하늘 2색 축약·태양 고도·안개 거리·지면 hex (`design-sky-season` §5) — 배치 1 wt-b 때 화면 보고 결정 권장
+- ~~배포처~~ → GitHub Pages (사용자 2026-12-03)
 
 ## 5. 환경
 - Blender 4.5.12 LTS (Farmdefense 파이프라인과 같은 버전, 업그레이드 안 함 — 사용자 2026-12-03)
-- 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬
+- Three.js 0.187.0 (jsDelivr)
+- 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬, Python 3.12 + playwright
 
-<!-- synced_date: 2026-12-03 -->
+<!-- synced_date: 2026-12-03 (배치 0) -->

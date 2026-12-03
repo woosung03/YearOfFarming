@@ -40,7 +40,7 @@ description: >-
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 중 v2에 없는 것은 폐기
 
 ## 5. 코드 위치
-- 아직 없음 (예정: `works/mXX.js`)
+- `works/m03.js … m12.js` = 배치 0 자리표시(`works/_placeholder.js` 받침 + 큐브, 클릭 → 도장). 계약 = `design-overview` §2-5 · `src/ctx.js`
 
 ## 6. 알려진 함정
 - 없음

@@ -9,8 +9,11 @@ description: >-
 출처: Farmdefense `blender-model`(2026-12-03 이식). FBX·Unity 임포트 부분 제거, 출력 = glb. 모델 **내용**은 `design-works`·`design-barn`.
 
 ## 0. 상태
-- `tools/Blender/common/`은 Farmdefense에서 복사한 공용 모듈(geo·materials·overlap·detail·validate·naming·transform·generator·export·child_mesh·vertex_tint·check_fbx). **아직 FBX 내보내기 그대로** → 배치 0에서 `export_glb` 추가 (`project-state` §2-2).
-- Blender = 4.5.12 LTS. 경로 순서: `$env:YEAROFFARMING_BLENDER_EXE`(배치 0에서 이름 변경 — 지금 스크립트는 아직 `FARMDEFENSE_BLENDER_EXE`) → `tools/Blender/blender.local.json`(gitignore, `.example` 복사) → `C:\Program Files\Blender Foundation\Blender 4.5\blender.exe`.
+- `tools/Blender/common/` = Farmdefense 공용 모듈을 glb용으로 바꾼 것(배치 0, 2026-12-03): `export.export_glb`(GLB, +Y Up, 모디파이어 적용, Shape Key 포함, 버텍스 컬러 끔, 출력 `models/`) · `run_generator`가 glb로 내보냄 · `check_glb.py`(완성 glb 겹친 면 검사) · `vertex_tint` 기본 끔(Unity 셰이더용이었음)
+- 이름 규칙(`naming.py`): `<item>` / `<item>_<part>` (영문·숫자·밑줄, 대소문자 자유). 파일명 = `run_generator` 첫 인자 → `models/<item>.glb` (소문자 권장)
+- 색 = `common/palette.py` (이 프로젝트 색으로 교체됨, 런타임 색은 `src/config.js`가 같은 값)
+- **축 확인됨** (`generators/calibration.py` → `tools/shot/calibration.html`): 크기 그대로(1 m = 1), 바닥 z0 → y0, Blender −Y(정면) → Three.js **+Z**, +X → +X
+- Blender = 4.5.12 LTS. 경로 순서: `$env:YEAROFFARMING_BLENDER_EXE` → `tools/Blender/blender.local.json`(gitignore, `.example` 복사) → `C:\Program Files\Blender Foundation\Blender 4.5\blender.exe`.
 
 ## 1. 시작 전에 정할 것 (없으면 질문)
 | 정할 것 | 메모 |
@@ -27,7 +30,7 @@ description: >-
 1. 생성기 `tools/Blender/generators/<snake_case>.py` — 상단 docstring(쓰는 곳·Origin·축·Run 줄), `from common.generator import ...`, 기하 = `common/geo.py`, 불리언 없음
 2. 빌드: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/Blender/build_asset.ps1 -Item <name>`
 3. 검증 줄: exit 0 + `[validate] ... tris` · `dimensions` · `all checks passed` · **`overlap 0`** · `[export] wrote models/<name>.glb`. `[VALIDATION FAILED]`이면 파일을 안 씀
-4. Three.js에서 로드 확인(`tools/shot`) — 방향(앞), 크기, 땅에 닿음, 재질 색
+4. Three.js에서 로드 확인(`python tools/shot/shot.py`, 보정 예시 = `tools/shot/calibration.html`) — 방향(앞), 크기, 땅에 닿음, 재질 색
 5. 다시 빌드해서 내용이 같은데 바이트만 바뀐 glb는 커밋에서 되돌림 (내가 바꾼 모델만)
 
 ## 3. 가이드 PDF 체크리스트 (수업 Ch.2)

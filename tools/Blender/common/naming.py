@@ -1,12 +1,14 @@
 """Naming-convention helpers shared by all generator scripts.
 
-Convention (see house-rules-golden-volcano plan):
-  - Object/mesh name: PascalCase <Item>, or <Item>_<Part> for multi-part items.
-  - Export filename: <Item>_<State>.fbx if the item has states, else <Item>.fbx.
+Convention (blender-model skill):
+  - Object/mesh name: <item> or <item>_<part>, letters/digits/underscore,
+    e.g. Calibration, barn_body, barn_door_L, m03_sprout. The runtime finds
+    parts by these names (getObjectByName).
+  - Export filename: <item>_<state>.glb if the item has states, else <item>.glb.
 """
 import re
 
-_PART_NAME_RE = re.compile(r'^[A-Z][A-Za-z0-9]*(_[A-Z][A-Za-z0-9]*)*$')
+_PART_NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$')
 
 
 def is_valid_object_name(name: str) -> bool:
@@ -14,4 +16,4 @@ def is_valid_object_name(name: str) -> bool:
 
 
 def export_filename(item: str, state: str | None = None) -> str:
-    return f"{item}_{state}.fbx" if state else f"{item}.fbx"
+    return f"{item}_{state}.glb" if state else f"{item}.glb"

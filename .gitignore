@@ -11,3 +11,4 @@ node_modules/
 tools/shot/out/
 # setup copy (duplicate of .claude/)
 _setup/
+tools/Blender/out_blend/

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>한해 농사</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- 입구 (design-ui) -->
+  <section id="entry" class="overlay">
+    <h1>한해 농사</h1>
+    <p class="guide">← → 로 밭을 고르고 Enter로 내려가세요</p>
+    <p class="start">클릭하여 입장</p>
+  </section>
+
+  <!-- SELECT 하단 안내 -->
+  <div id="hint">
+    <p id="hint-title"></p>
+    <p class="sub">Enter로 내려가기</p>
+  </div>
+
+  <!-- 작품 카드 (FIELD) -->
+  <aside id="card">
+    <p class="card-head"><span id="card-month"></span> · <span id="card-stage"></span></p>
+    <h2 id="card-keyword"></h2>
+    <blockquote id="card-text"></blockquote>
+    <p id="card-hint"></p>
+    <button id="card-back" type="button">마당으로 (Esc)</button>
+  </aside>
+
+  <!-- 수확 도장 8칸 -->
+  <ol id="stamps" aria-label="수확 도장"></ol>
+
+  <!-- 헛간 요약 -->
+  <div id="summary">
+    <div class="panel">
+      <h2>한해</h2>
+      <ul id="summary-list"></ul>
+      <button id="summary-close" type="button">닫기 (Esc)</button>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

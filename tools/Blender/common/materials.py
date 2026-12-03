@@ -1,14 +1,12 @@
-"""Flat-color materials for Farmdefense generated models.
+"""Flat-color materials for YearOfFarming generated models.
 
-Farmdefense (unlike House Rules) SHIPS these colors: the FBX importer runs with
-Material Import Mode = "Import via MaterialDescription" (see
-Assets/_Project/Scripts/Game/Editor/GeneratedModelsPostprocessor.cs), so URP's
-FBX material-description preprocessor turns each slot into a URP/Lit material
-whose Base Color = this Principled BSDF Base Color. Slot order = material index.
+These colors SHIP: the glTF exporter turns each Principled BSDF into a glTF
+pbrMetallicRoughness material, which Three.js GLTFLoader loads as
+MeshStandardMaterial with the same base color. Slot order = material index.
 
-Colors come from design-color-palette (world colors / semantic colors). Write
-them as sRGB hex via hex_rgba(); Blender node colors are linear, and the URP
-importer converts the FBX DiffuseColor back to sRGB, so the hex round-trips.
+Write colors as sRGB hex via hex_rgba() (common/palette.py); Blender node
+colors are linear and glTF stores linear baseColorFactor, which Three.js
+converts back to sRGB on output, so the hex round-trips.
 """
 import bpy
 

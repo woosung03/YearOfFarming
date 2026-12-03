@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>calibration — glb 크기·방향 확인</title>
+  <link rel="icon" href="data:,">
+  <style>html,body{margin:0;height:100%;overflow:hidden;background:#222}canvas{display:block}
+    #info{position:fixed;left:8px;top:8px;color:#eee;font:13px monospace;white-space:pre}</style>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<div id="info"></div>
+<script type="module">
+// models/calibration.glb 로드 → 바운딩 박스·정면(+Z)·오른쪽(+X)·위(+Y) 확인.
+// 기대: 크기 (1.15, 1.2, 1.15), 바닥 y=0, 빨강 돌기 +Z, 파랑 돌기 +X (tools/Blender/generators/calibration.py)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#2a2a2a');
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(2.6, 2.2, 3.4);   // 오른쪽·위·앞(+Z)에서
+camera.lookAt(0, 0.5, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(3, 5, 4);
+scene.add(sun);
+scene.add(new THREE.GridHelper(4, 8, 0x888888, 0x444444));
+scene.add(new THREE.AxesHelper(1.6));   // X 빨강 · Y 초록 · Z 파랑
+
+const gltf = await new GLTFLoader().loadAsync('../../models/calibration.glb');
+scene.add(gltf.scene);
+const box = new THREE.Box3().setFromObject(gltf.scene);
+const size = box.getSize(new THREE.Vector3());
+
+// 재질 이름으로 돌기 위치 찾기
+const centerOf = (matName) => {
+  const b = new THREE.Box3();
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    const groups = o.geometry.groups.length ? o.geometry.groups : [{ start: 0, count: (o.geometry.index ?? pos).count, materialIndex: 0 }];
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    // GLTFLoader는 재질마다 Mesh를 따로 만든다
+    if (mats[0].name === matName) b.expandByObject(o);
+  });
+  return b.isEmpty() ? null : b.getCenter(new THREE.Vector3());
+};
+const front = centerOf('cal_front');
+const right = centerOf('cal_right');
+const r = (v) => v && [v.x, v.y, v.z].map((n) => +n.toFixed(3));
+const near = (a, b) => Math.abs(a - b) < 0.02;
+const ok = near(size.x, 1.15) && near(size.y, 1.2) && near(size.z, 1.15) && near(box.min.y, 0)
+  && front && front.z > 0.4 && Math.abs(front.x) < 0.05
+  && right && right.x > 0.4 && Math.abs(right.z) < 0.05;
+window.__cal = { ok, size: r(size), minY: +box.min.y.toFixed(3), front: r(front), right: r(right) };
+document.getElementById('info').textContent =
+  `size ${r(size)}  minY ${window.__cal.minY}\nfront(red) ${r(front)}  expect +Z\nright(blue) ${r(right)}  expect +X\n${ok ? 'OK' : 'MISMATCH'}`;
+renderer.render(scene, camera);
+</script>
+</body>
+</html>
