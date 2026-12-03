@@ -81,4 +81,21 @@ export const CONFIG = Object.freeze({
     hemi: 0.55,
     key: 1.0, fill: 0.35, rim: 0.6,
   }),
+
+  // --- 작품 3월 설렘 (wt-d, design-works m03.md) — 좌표 = 작품 로컬 -------
+  w03: Object.freeze({
+    seedPos: Object.freeze([0, 0.19, 0]),   // 가운데 고랑 꼭대기
+    pulsePeriod: 1.3,                       // 심장 박동 주기 (s)
+    seedGlow: '#FFC978', glowBase: 0.35, glowAmp: 1.4,
+    haloColor: '#FFD9A0', haloSize: 1.5, haloOpacity: 0.55, haloPulse: 0.25,
+    stages: 3, growDur: 1.6,                // 클릭 1번 = 1단계, 3단계 → 도장
+    sproutGlow: 0.3,                        // 새싹 emissive (자기 색)
+    groundGlowColor: '#FFC48A', groundGlowOpacity: 0.26,
+    groundGlowR: Object.freeze([0.9, 2.6, 4.4, 7.0]),   // 단계(0..3)별 바닥 빛 반지름 (m)
+    ringColor: '#FFE2B0', ringDur: 2.2, ringMaxR: 10, ringY: 0.3, ringOpacity: 0.7,
+    area: Object.freeze({ center: Object.freeze([0, 2.2, -0.7]), box: Object.freeze([11, 4.4, 9]) }),
+    pollen: Object.freeze({ count: 140, rise: 0.28, sway: 0.25, size: 0.1, color: '#FFE6B0', opacity: 0.85, burst: 2.5 }),
+    rain: Object.freeze({ count: 160, speed: 7, len: 0.32, color: '#DCE6EE', opacity: 0.2 }),
+    fog: Object.freeze({ count: 7, size: 6, color: '#FBE3D0', opacity: 0.14, drift: 0.12 }),
+  }),
 });
