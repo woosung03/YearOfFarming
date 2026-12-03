@@ -23,6 +23,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")  # cp932/cp949 콘솔에서 한글 출력
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "out"
 MONTHS = [3, 4, 5, 6, 9, 10, 11, 12]
@@ -71,7 +74,7 @@ def settle(page, ms=700):
 
 def run_states(page, base, only, months, errors):
     page.goto(f"{base}/index.html?shot")
-    page.wait_for_function("window.__yof && window.__yof.ready", timeout=30000)
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
     shots = []
     if only in (None, "intro"):
         shots.append(("intro", "ENTRY", 3))
@@ -95,7 +98,7 @@ def run_flow(page, base, errors):
     """실제 입력 흐름: 입구 → INTRO → SELECT → 회전 → DROP → FIELD → 클릭(도장) → SWITCH → RISE.
     중간 프레임(intro_mid·drop_mid)은 시간 기준이라 위치가 매번 조금 다르다."""
     page.goto(f"{base}/index.html?shot&flow")
-    page.wait_for_function("window.__yof && window.__yof.ready", timeout=30000)
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
     settle(page, 800)
     page.screenshot(path=str(OUT / "flow_0_entry.png"))
     page.click("#entry")
@@ -113,9 +116,16 @@ def run_flow(page, base, errors):
     wait_state(page, "FIELD")
     settle(page, 600)
     page.screenshot(path=str(OUT / "flow_5_field_m04.png"))
-    page.mouse.click(VIEW["width"] / 2, VIEW["height"] * 0.5)
+    # 4월 = 화분 클릭 → ctx.view로 들여다봄 → 도착하면 도장 (works/m04.js). 화분 위치는 config.w04.potPos
+    pot = page.evaluate("(() => { const p = window.__yof.ctx(4).config.w04.potPos; return window.__yof.project(4, [p[0], 0.35, p[2]]); })()")
+    page.mouse.click(pot[0], pot[1])
+    try:
+        page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=30000)
+    except Exception:  # noqa: BLE001 - reported below as a flow error
+        pass
     settle(page, 400)
     page.screenshot(path=str(OUT / "flow_6_field_click.png"))
+    page.wait_for_function("!window.__yof.busy", timeout=30000)
     page.keyboard.press("ArrowRight")
     wait_state(page, "SWITCH")
     wait_state(page, "FIELD")
@@ -127,7 +137,7 @@ def run_flow(page, base, errors):
     stamps = page.eval_on_selector_all("#stamps li.stamped", "els => els.map(e => e.dataset.month)")
     print(f"  flow stamped months: {stamps}  (expect ['4'])")
     if stamps != ["4"]:
-        errors.append(f"flow: stamp after clicking the 4월 placeholder = {stamps}, expected ['4']")
+        errors.append(f"flow: stamp after clicking the 4월 pot = {stamps}, expected ['4']")
 
 
 def run_calibration(page, base, errors):
