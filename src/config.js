@@ -309,37 +309,66 @@ export const CONFIG = Object.freeze({
     hintEvery: 0.2,                                // 안내 줄(온도) 갱신 간격 (s)
   }),
 
-  // --- 9월 고뇌 작품 (design-works m09.md, wt-e) [초안] ---------------------
+  // --- 9월 고뇌 작품 (design-works m09.md §배치 2 퀄업, wt-e) [초안] ---------
   w09: Object.freeze({
-    scarecrow: Object.freeze([0, 0, 0]),   // 작품 로컬 (m)
+    scarecrow: Object.freeze([0, 0, 0]),   // 작품 로컬 (m) — z는 가장 가까운 둔덕 꼭대기로 맞춤
     sway: 0.03,                // 허수아비 바람 흔들림 (rad)
-    // 고랑: 부채꼴 쐐기를 따라 지평선까지 (9월만 바깥 경계 없음 → outerR 너머 horizonR까지)
+    // fBm 대지 (#06): 작품 자체 메시. 높이 = lift + amp·(1 + fbm) (가장자리에서 평지로), 160 m 너머에서 world 바닥 아래로 가라앉음
+    land: Object.freeze({
+      seed: 909,
+      octaves: 4, lacunarity: 2, gain: 0.5,
+      amp: 1.5,                // 진폭 (m) — 높이 0..2·amp
+      scale: 0.016,            // 첫 옥타브 주파수 (1/m) → 큰 굴곡 ≈ 60 m
+      lift: 0.04,              // world 바닥(y=0) 위로 띄움 — 겹쳐 깜빡임 방지
+      edgeTaper: 18,           // 흙길 쪽 가장자리에서 평지로 내려앉는 폭 (m) — 옆 밭에서 둑처럼 보이지 않게
+      innerTaper: 7,           // 마당 쪽
+      sinkR0: 175, sinkR1: 245, sinkDepth: 5,   // 이 반지름 사이에서 world 바닥 아래로 가라앉음 (바깥 땅이 지평선을 이어받음)
+      fogR0: 150, fogR1: 215,  // 이 반지름 사이에서 색이 안개색으로 녹음 (바깥 땅과 이음매 없이)
+      cols: 97,                // 가로 정점 수 (줄 = 고랑 반 간격)
+      colorLow: '#8A6534', colorHigh: '#DDB868', contrast: 1.9,   // 낮은 곳 → 높은 곳 색, 대비
+    }),
+    // 고랑: 대지 격자의 줄이 곧 고랑 (꼭대기·골 번갈아) → 대지를 따라 휨
     furrow: Object.freeze({
       innerGap: 1.0,           // 마당 가장자리에서 첫 고랑까지 (m)
       edgeMargin: 1.1,         // 부채꼴 옆 경계(흙길)에서 띄움 (m)
-      horizonR: 440,           // 마지막 고랑의 반지름 (FIELD 높이 안개 끝 420 너머)
-      spacing: 0.55,           // 고랑 간격 = 둔덕 밑변 폭 (m)
+      spacing: 0.55,           // 고랑 간격 (m)
       ridgeH: 0.22,            // 둔덕 높이 (m)
-      color: '#C49A52',
-      jitter: 0.07,            // 줄마다 밝기 흔들림
+      fadeR0: 150, fadeR1: 220,   // 이 반지름 사이에서 둔덕이 평평해짐 (먼 줄 모아레)
+      topShade: 1.14, troughShade: 0.7, farStripe: 0.25,   // 꼭대기·골 밝기, 먼 곳에 남기는 줄무늬 비율
+      color: '#FFFFFF',        // 정점색에 곱함
+      jitter: 0.06,            // 줄마다 밝기 흔들림
     }),
-    grass: Object.freeze({
-      count: 900, rMax: 62,    // 마른 풀 포기 수, 마당 중심에서 최대 반지름
-      hMin: 0.3, hMax: 0.75,   // 포기 높이 (m)
-      color: '#CDB46E',
-      amp: 0.14, speed: 1.7,   // 바람 (높이 1 m당 흔들림 m, rad/s)
+    // Flow Field (#01): v = 바람 + fBm 높이의 회전. 유선을 미리 적분, 셰이더가 짧은 꼬리를 흘림
+    flow: Object.freeze({
+      count: 3600,             // 바람 결 줄 수
+      rMax: 205,               // 마당 중심에서 이 반지름까지
+      steps: 18, step: 1.3,    // 적분 단계 수·한 걸음 (m) → 줄 길이 ≈ 22 m
+      eps: 0.8,                // 기울기 차분 간격 (m)
+      windAngle: -0.35,        // 바람 방향 (로컬 XZ, rad: 0 = +X) — 관람자 기준 왼→오, 살짝 먼 쪽
+      windW: 1.0, curlW: 9.0,  // 바람·회전 가중치 (기울기는 m/m라 크게)
+      hMin: 0.15, hMax: 0.9,   // 땅 위 높이 (m)
+      speed: 0.09,             // 꼬리가 줄을 지나는 빈도 (1/s, 줄 길이 기준)
+      tail: 0.22, gap: 0.5,    // 꼬리 길이·쉼 (줄 길이 비율)
+      focusRate: 0.45,         // SELECT 정면에서 느리게 미리 돎
+      nearFade: Object.freeze([5, 16]),   // 카메라에서 이 거리 사이 줄은 흐리게 (m)
+      color: '#F6E2A8', opacity: 0.9,
     }),
+    // Poisson Disk (#20): 허수아비에서 번지는 Bridson, 클릭 한 번 = 한 걸음
     plant: Object.freeze({
-      gap: 0.8,                // 허수아비 앞 첫 줄까지 (m)
-      perRow: 10, colGap: 0.42,
+      seed: 919,
+      minDist: 1.6,            // 씨 사이 최소 간격 (m)
+      range: 40,               // 허수아비에서 이 반지름 안
+      tries: 30,               // 활성 점 하나당 고리 시도 수 (Bridson k)
       max: 400,                // 보이는 씨·싹 최대 (카운터는 계속 셈)
-      dropH: 0.7, dropDur: 0.25, growDur: 0.7,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
+      dropH: 0.9, dropDur: 0.3, growDur: 0.8,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
+      clodR: 0.3,              // 씨 자리 흙덩이 반지름 (m) — 멀리서 점으로 읽힘
+      sproutScale: 1.8,
       stampAt: 10,             // 이만큼 심으면 수확 도장
-      seed: '#6B4A2E', sprout: '#7FB24A',
+      clod: '#4E3A26', seedColor: '#6B4A2E', sprout: '#8CCB4E',
     }),
     clickPx: 6,                // 이 픽셀 이하로 움직였으면 클릭 (드래그는 궤도 카메라)
-    // FIELD 진입 후 천천히 뒤로·위로 물러남 (ctx.view). target을 밭 바깥쪽(-Z)으로 둬서 헛간이 시야를 가리지 않게
-    view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -52]), distance: 83, height: 13, dur: 12 }),
+    // FIELD 진입 후 천천히 물러남 (ctx.view). target = 허수아비 기준 밭 바깥쪽(-Z) → 헛간이 가리지 않고 지평선이 위쪽에
+    view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -62]), distance: 86, height: 9, dur: 12 }),
   }),
 
   // --- 10월 해탈 작품 (design-works m10.md, wt-e) [초안] --------------------
