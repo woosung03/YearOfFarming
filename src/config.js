@@ -52,7 +52,7 @@ export const CONFIG = Object.freeze({
   // 하늘 돔 = 방향 파노라마: 밭 i 쪽 하늘(heading i×45°)에 그 달 색. 사이는 smoothstep 보간.
   // 조명·안개·태양은 카메라가 바라보는 방향(=SELECT 회전 각도)으로 같은 보간.
   sky: Object.freeze({
-    introColor: '#3A4660',  // 중립 새벽색 (INTRO 시작 하늘) [초안]
+    introColor: '#3A4660',  // 중립 새벽색 (INTRO 시작 하늘) [확정 A]
     // [천정, 가운데, 지평선] — design-sky-season §2 hex. 한 색만 정해진 달은 그 색을 가운데에 두고 위·아래를 Claude가 이음 [초안]
     colors: Object.freeze([
       ['#BFD6E8', '#DCD2CC', '#F6C9A8'],   // 3 봄 아침: 복숭아 → 하늘
@@ -65,9 +65,9 @@ export const CONFIG = Object.freeze({
       ['#1B2A55', '#F2A6A0', '#FFD98A'],   // 12 겨울 새벽: #1B2A55 → #F2A6A0 → #FFD98A(해 뜨는 쪽 = 12월 밭 너머 지평선)
     ]),
     stars: Object.freeze([0, 0, 0, 0, 0, 0.2, 1, 0.4]),   // 별 세기 [초안]
-    fogNear: 80, fogFar: 420,   // [초안]
+    fogNear: 80, fogFar: 420,   // [확정 A]
     fogScale: Object.freeze([0.75, 0.8, 1, 1.1, 1, 0.95, 0.9, 0.9]),   // 달별 안개 거리 배율 (3 옅은 안개·4 흐림) [초안]
-    // 계절 태양 [초안]: 고도(°)·세기. 그림자는 lightMinElev° 아래로 내려가지 않는다(긴 줄무늬 그림자 방지)
+    // 계절 태양: 고도(°) [확정 A]·세기 [초안]. 그림자는 lightMinElev° 아래로 내려가지 않는다(긴 줄무늬 그림자 방지)
     sunElev: Object.freeze([25, 35, 45, 70, 8, 4, -10, 2]),
     sunIntensity: Object.freeze([1.6, 0.9, 1.5, 2.2, 1.1, 0.6, 0.15, 0.5]),
     lightMinElev: 14,

@@ -35,17 +35,15 @@ description: >-
 - 바람에 흔들리는 풀 = 인스턴싱 (마당 둘레·길가). 풀색·흔들림 세기는 달별(9월 가장 셈, 4월 무풍)
 - 날씨 = 각 밭 위에만. 세기는 정면(SELECT 회전 각도)일 때 1, 멀어지면 낮은 기본값, INTRO 부감·FIELD에선 줄임. 작품은 `ctx.sky.override({ weather: 0..1 })`로 공용 날씨를 줄이거나 끌 수 있음 (배치 1)
 - 바깥 울타리 = 부채꼴 바깥 호, 9월 제외 (`design-overview` §2-3)
+- **수치 확정 = 비교안 A 「손글씨 원색」** (사용자 2026-12-03, 스크린샷 `tools/shot/out/sky_{A,B,C}_sheet.png` 비교): 지면 hex = `config.ground.sectors` 그대로(palette.py와 같음), 안개 80~420(달별 배율 `fogScale`), 태양 고도 [25,35,45,70,8,4,-10,2]°(그림자는 최소 14°), INTRO 중립 새벽 #3A4660. 폐기안 B(파스텔·안개 55~300)·C(진한 색·안개 120~600) → §4
 
 ## 3. UNRESOLVED
-- 하늘·안개·태양 고도·지면 hex 비교안 A/B/C (2026-12-03 스크린샷 `tools/shot/out/sky_{A,B,C}_sheet.png`) → 사용자 선택 대기. 코드엔 A 적용
-  - A 손글씨 원색: 지면 hex 그대로, 안개 80~420, 태양 고도 [25,35,45,70,8,4,-10,2], INTRO #3A4660
-  - B 안개 낀 수채화: 지면 파스텔, 안개 55~300, 태양 높게 [35,40,50,70,15,12,-10,10], INTRO #5A6680, 반구광 1.2
-  - C 선명한 원 그래프: 지면 진하게, 안개 120~600, 태양 낮게 [20,30,40,65,6,3,-10,2](그림자 최소 10°), INTRO #2A3350
 - 한 색만 정해진 달(4·5·6·10·11)의 천정·지평선 색, 별 세기, 달별 안개 배율, 날씨 개수·세기 = Claude [초안]
 
 ## 4. 충돌 주의
 - v1의 "한 해 = 하루, 길 진행도로 보간" 폐기 → 방향(각도) 보간
 - 배치 0의 "하늘 2색(위·아래)" 폐기 → 3색 파노라마 (배치 1)
+- 하늘 비교안 B(안개 낀 수채화)·C(선명한 원 그래프) 폐기 → A (2026-12-03)
 - 아지랑이를 화면 왜곡(포스트 프로세스)으로 하려면 main.js 렌더러 변경 필요 → 지금은 반투명 가산 스프라이트로 흉내
 
 ## 5. 코드 위치
@@ -53,7 +51,7 @@ description: >-
 - 그림자: 키 라이트를 원점에서 `shadow.dist`(160) 거리, 그림자 카메라 ±66 · near/far = dist ∓ 120, 태양 고도는 그림자용으로 `lightMinElev`(14°) 아래로 안 내려감
 - `src/weather.js` — `createWeather(scene)` → `update(f, intro, camY, mult)`. 시스템 하나 = `THREE.Points` 하나(종류 = 셰이더 define: rain·mist·dust·haze·straw·leaf·frost·snow), 움직임은 전부 정점 셰이더(시간 uniform) → CPU 갱신 없음. 위치 = 밭 부채꼴 극좌표(결정적 난수라 스크린샷 고정)
 - `src/world.js` — 마당·부채꼴(정점 색 노이즈)·흙길(polygonOffset)·바깥 땅 고리(밭과 안 겹침, 반지름 따라 안개색 → `BACKDROP`색, 9월 쐐기는 계절색이 바깥으로 이어짐)·풀(InstancedMesh, project_vertex에 바람 주입)·울타리(기둥·가로대 InstancedMesh). `BACKDROP` uniform은 sky.js가 매 프레임 채움
-- 값 = `src/config.js` `sky`(colors 3색·stars·fogScale·sunElev·sunIntensity·lightMinElev·intro*·backdropY·shadow)·`ground`·`lights`·`weather`·`world2`(바깥 땅·풀·울타리)
+- 값 = `src/config.js` (비교안 A 확정) `sky`(colors 3색·stars·fogScale·sunElev·sunIntensity·lightMinElev·intro*·backdropY·shadow)·`ground`·`lights`·`weather`·`world2`(바깥 땅·풀·울타리)
 
 ## 6. 알려진 함정
 - 부감(INTRO) 밭 경계 줄무늬의 원인은 그림자가 아니라 **지면 층 z-fighting**: 지평선 바닥(y −0.05)이 부채꼴(y 0) 아래 겹쳐 있었고, 높이 320 / near 0.1에서 깊이 해상도(~0.06 m)가 그 간격보다 거칠었음 → 바깥 땅을 밭 바깥 고리로 바꾸고 흙길은 polygonOffset (배치 1). 지면을 새로 겹쳐 깔 때 같은 함정
