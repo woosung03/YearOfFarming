@@ -431,67 +431,113 @@ export const CONFIG = Object.freeze({
     hintEvery: 0.2,                                // 안내 줄(열기) 갱신 간격 (s)
   }),
 
-  // --- 9월 고뇌 작품 (design-works m09.md, wt-e) [초안] ---------------------
+  // --- 9월 고뇌 작품 (design-works m09.md §배치 2 퀄업, wt-e) [초안] ---------
   w09: Object.freeze({
-    scarecrow: Object.freeze([0, 0, 0]),   // 작품 로컬 (m)
+    scarecrow: Object.freeze([0, 0, 0]),   // 작품 로컬 (m) — z는 가장 가까운 둔덕 꼭대기로 맞춤
     sway: 0.03,                // 허수아비 바람 흔들림 (rad)
-    // 고랑: 부채꼴 쐐기를 따라 지평선까지 (9월만 바깥 경계 없음 → outerR 너머 horizonR까지)
+    // fBm 대지 (#06): 작품 자체 메시. 높이 = lift + amp·(1 + fbm) (가장자리에서 평지로), 160 m 너머에서 world 바닥 아래로 가라앉음
+    land: Object.freeze({
+      seed: 909,
+      octaves: 4, lacunarity: 2, gain: 0.5,
+      amp: 1.5,                // 진폭 (m) — 높이 0..2·amp
+      scale: 0.016,            // 첫 옥타브 주파수 (1/m) → 큰 굴곡 ≈ 60 m
+      lift: 0.04,              // world 바닥(y=0) 위로 띄움 — 겹쳐 깜빡임 방지
+      edgeTaper: 18,           // 흙길 쪽 가장자리에서 평지로 내려앉는 폭 (m) — 옆 밭에서 둑처럼 보이지 않게
+      innerTaper: 7,           // 마당 쪽
+      sinkR0: 175, sinkR1: 245, sinkDepth: 5,   // 이 반지름 사이에서 world 바닥 아래로 가라앉음 (바깥 땅이 지평선을 이어받음)
+      fogR0: 150, fogR1: 215,  // 이 반지름 사이에서 색이 안개색으로 녹음 (바깥 땅과 이음매 없이)
+      cols: 97,                // 가로 정점 수 (줄 = 고랑 반 간격)
+      colorLow: '#8A6534', colorHigh: '#DDB868', contrast: 1.9,   // 낮은 곳 → 높은 곳 색, 대비
+    }),
+    // 고랑: 대지 격자의 줄이 곧 고랑 (꼭대기·골 번갈아) → 대지를 따라 휨
     furrow: Object.freeze({
       innerGap: 1.0,           // 마당 가장자리에서 첫 고랑까지 (m)
       edgeMargin: 1.1,         // 부채꼴 옆 경계(흙길)에서 띄움 (m)
-      horizonR: 440,           // 마지막 고랑의 반지름 (FIELD 높이 안개 끝 420 너머)
-      spacing: 0.55,           // 고랑 간격 = 둔덕 밑변 폭 (m)
+      spacing: 0.55,           // 고랑 간격 (m)
       ridgeH: 0.22,            // 둔덕 높이 (m)
-      color: '#C49A52',
-      jitter: 0.07,            // 줄마다 밝기 흔들림
+      fadeR0: 150, fadeR1: 220,   // 이 반지름 사이에서 둔덕이 평평해짐 (먼 줄 모아레)
+      topShade: 1.14, troughShade: 0.7, farStripe: 0.25,   // 꼭대기·골 밝기, 먼 곳에 남기는 줄무늬 비율
+      color: '#FFFFFF',        // 정점색에 곱함
+      jitter: 0.06,            // 줄마다 밝기 흔들림
     }),
-    grass: Object.freeze({
-      count: 900, rMax: 62,    // 마른 풀 포기 수, 마당 중심에서 최대 반지름
-      hMin: 0.3, hMax: 0.75,   // 포기 높이 (m)
-      color: '#CDB46E',
-      amp: 0.14, speed: 1.7,   // 바람 (높이 1 m당 흔들림 m, rad/s)
+    // Flow Field (#01): v = 바람 + fBm 높이의 회전. 유선을 미리 적분, 셰이더가 짧은 꼬리를 흘림
+    flow: Object.freeze({
+      count: 3600,             // 바람 결 줄 수
+      rMax: 205,               // 마당 중심에서 이 반지름까지
+      steps: 18, step: 1.3,    // 적분 단계 수·한 걸음 (m) → 줄 길이 ≈ 22 m
+      eps: 0.8,                // 기울기 차분 간격 (m)
+      windAngle: -0.35,        // 바람 방향 (로컬 XZ, rad: 0 = +X) — 관람자 기준 왼→오, 살짝 먼 쪽
+      windW: 1.0, curlW: 9.0,  // 바람·회전 가중치 (기울기는 m/m라 크게)
+      hMin: 0.15, hMax: 0.9,   // 땅 위 높이 (m)
+      speed: 0.09,             // 꼬리가 줄을 지나는 빈도 (1/s, 줄 길이 기준)
+      tail: 0.22, gap: 0.5,    // 꼬리 길이·쉼 (줄 길이 비율)
+      focusRate: 0.45,         // SELECT 정면에서 느리게 미리 돎
+      nearFade: Object.freeze([5, 16]),   // 카메라에서 이 거리 사이 줄은 흐리게 (m)
+      color: '#F6E2A8', opacity: 0.9,
     }),
+    // Poisson Disk (#20): 허수아비에서 번지는 Bridson, 클릭 한 번 = 한 걸음
     plant: Object.freeze({
-      gap: 0.8,                // 허수아비 앞 첫 줄까지 (m)
-      perRow: 10, colGap: 0.42,
+      seed: 919,
+      minDist: 1.6,            // 씨 사이 최소 간격 (m)
+      range: 40,               // 허수아비에서 이 반지름 안
+      tries: 30,               // 활성 점 하나당 고리 시도 수 (Bridson k)
       max: 400,                // 보이는 씨·싹 최대 (카운터는 계속 셈)
-      dropH: 0.7, dropDur: 0.25, growDur: 0.7,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
+      dropH: 0.9, dropDur: 0.3, growDur: 0.8,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
+      clodR: 0.3,              // 씨 자리 흙덩이 반지름 (m) — 멀리서 점으로 읽힘
+      sproutScale: 1.8,
       stampAt: 10,             // 이만큼 심으면 수확 도장
-      seed: '#6B4A2E', sprout: '#7FB24A',
+      clod: '#4E3A26', seedColor: '#6B4A2E', sprout: '#8CCB4E',
     }),
     clickPx: 6,                // 이 픽셀 이하로 움직였으면 클릭 (드래그는 궤도 카메라)
-    // FIELD 진입 후 천천히 뒤로·위로 물러남 (ctx.view). target을 밭 바깥쪽(-Z)으로 둬서 헛간이 시야를 가리지 않게
-    view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -52]), distance: 83, height: 13, dur: 12 }),
+    // FIELD 진입 후 천천히 물러남 (ctx.view). target = 허수아비 기준 밭 바깥쪽(-Z) → 헛간이 가리지 않고 지평선이 위쪽에
+    view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -62]), distance: 86, height: 9, dur: 12 }),
   }),
 
-  // --- 10월 해탈 작품 (design-works m10.md, wt-e) [초안] --------------------
+  // --- 10월 해탈 작품 (design-works m10.md §배치 2 퀄업, wt-e) [초안] -------
   w10: Object.freeze({
-    bench: Object.freeze([0, 0, 1.2]),      // 멈춘 작업대 (작품 로컬)
-    // 작업대 뒤 와이어프레임 상자 탑 (= 그려지지 않은 아트 에셋, 늘어나는 개발 항목)
+    bench: Object.freeze([0, 0, 36]),       // 멈춘 작업대 (작품 로컬) — 밭 안쪽 1/3 (반지름 51.5)
+    benchScale: 1.3,
+    // 와이어프레임 상자 탑 (= 그려지지 않은 아트 에셋, 늘어나는 개발 항목) — 밭 곳곳 [x, z, 크기 배율]
+    towers: Object.freeze([
+      Object.freeze([1.5, 29, 0.8]), Object.freeze([-21, 18, 1.2]), Object.freeze([19, 6, 1.3]),
+      Object.freeze([-7, -22, 1.6]), Object.freeze([31, -44, 1.8]), Object.freeze([-34, -52, 1.9]),
+    ]),
     tower: Object.freeze({
-      columns: Object.freeze([[-0.7, -0.9], [0.05, -1.5], [0.75, -0.8]]),   // 기둥 바닥 (x, z)
-      sizeMin: 0.55, sizeMax: 1.0,          // 상자 한 변 (m)
+      columns: Object.freeze([[-0.7, -0.1], [0.05, -0.7], [0.75, 0]]),   // 탑 하나의 기둥 3개 (크기 배율 곱함)
+      sizeMin: 0.6, sizeMax: 1.05,          // 상자 한 변 (m, 크기 배율 곱함)
       jitter: 0.16, yaw: 0.4,               // 쌓일 때 어긋남 (m, rad)
-      start: 15, max: 120,                  // 처음 상자 수, 최대 (그 뒤로는 안 늘어남)
-      addEvery: 2.2,                        // 관람 중(focus·field) 이 초마다 하나 추가
-      dropH: 1.4, dropDur: 0.7,             // 새 상자가 내려앉는 높이·시간
+      start: 150, max: 300,                 // 처음 상자 수, 최대 (그 뒤로는 안 늘어남)
+      addEvery: 1.2,                        // 관람 중(focus·field) 이 초마다 하나 추가 (탑을 돌아가며)
+      dropH: 1.8, dropDur: 0.8,             // 새 상자가 내려앉는 높이·시간
+      hop: Object.freeze({ every: 1.6, h: 0.35, dur: 0.9 }),   // 가끔 한두 개가 들썩임 (높이 = 상자 키 비율)
       color: '#EFE4C8', glow: '#FFD98A',    // 선 색, 놓아주기 게이지가 찰수록 이 색으로
       opacity: 0.9,
-      tremble: 0.035,                       // 게이지 가득일 때 탑 떨림 (m)
+      tremble: 0.06,                        // 게이지 가득일 때 탑 떨림 (m)
     }),
     release: Object.freeze({
       hold: 3.0,                            // [초안] 게이지가 차는 시간 (s) — m10.md §미정
       drain: 2.0,                           // 손을 떼면 차오른 속도의 이 배로 빠짐
-      rise: 0.8, accel: 0.25,               // 떠오르는 속도 (m/s), 가속 (m/s²)
-      spread: 0.6,                          // 바깥으로 흩어지는 속도 (m/s)
-      stagger: 3.0,                         // 아래 상자일수록 늦게 떠남 (s)
-      fade: 6.0,                            // 상자 하나가 사라지는 시간 (s)
-      lightIn: 1.5,                         // 다 사라진 뒤 빛이 켜지는 시간 (s)
+      stagger: 2.5,                         // 위 상자부터 차례로 떠남 (아래일수록 늦게, s)
+      launchUp: 5, launchOut: 2,            // 떠날 때 처음 속도 (m/s)
+      toWhite: 2.0,                         // 금빛이 본래 빛으로 돌아가는 시간 (s)
+      lightIn: 1.5,                         // 빛이 켜지는 시간 (s)
     }),
-    light: Object.freeze({ color: '#FFD98A', glow: 1.6, core: 0.06 }),   // 작업대 위 작은 빛 (스프라이트 크기·핵 반지름 m)
+    // Boids (#28): 분리·정렬·응집 + 밭 위 한 바퀴(목표점) + 위쪽 목표 힘. 이웃 = 격자 버킷(칸 = viewR)
+    boids: Object.freeze({
+      sep: 1.5, ali: 1.0, coh: 1.0, seek: 1.1, up: 0.02,
+      sepR: 2.6, viewR: 8,                  // 분리 반경, 이웃 반경 (m)
+      maxSpeed: 14, maxForce: 16,           // m/s, m/s²
+      floor: 2.5,                           // 이 높이 아래로 내려가지 않게
+      lap: Object.freeze({ center: Object.freeze([0, 14, -8]), rx: 26, rz: 46, rise: 12, start: 0.0, dur: 15 }),   // 한 바퀴 (ease-in-out, s)
+      scatter: Object.freeze({ ease: 3.0, up: 0.9, sepMul: 2.2, spread: 2.0, fade: 5.0 }),   // 한 바퀴 뒤 하늘로 흩어짐
+    }),
+    // Easing (#03): 다 흩어진 뒤 바람·낙엽 시간 배율이 smoothstep으로 floor까지 → 빛 → 도장
+    calm: Object.freeze({ dur: 4.5, floor: 0.06, lightAt: 2.0 }),
+    view: Object.freeze({ distance: 10, height: 3.5, dur: 6 }),   // 고요해질 때 작업대 빛으로 다가가는 ctx.view
+    light: Object.freeze({ color: '#FFD98A', glow: 1.8, core: 0.07 }),   // 작업대 위 작은 빛 (스프라이트 크기·핵 반지름 m)
     leaves: Object.freeze({
-      count: 70, halfX: 9, zMin: -9, zMax: 9, top: 8,   // 낙엽 영역 (작품 로컬)
-      fall: 0.55, drift: 0.45, size: 0.14,
+      count: 700, top: 16, nearBias: 1.6,   // 밭 전체 낙엽, 떨어지기 시작하는 높이 (m), 마당 쪽 몰림 (1 = 고르게)
+      fall: 0.8, drift: 0.9, size: 0.32,
       colors: Object.freeze(['#C8642A', '#A8432A', '#D89A3A', '#8A5A34']),
     }),
   }),
