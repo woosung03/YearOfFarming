@@ -42,13 +42,15 @@ const ui = createUI();
 
 // ---------- 작품 8개 ----------
 const works = new Array(SECTOR_COUNT).fill(null);
+const ctxs = new Array(SECTOR_COUNT).fill(null);   // tools/shot용 (__yof.ctx)
 
 async function loadWorks() {
   await Promise.all(CONFIG.layout.months.map(async (m) => {
     const mod = await import(`./works/m${String(m).padStart(2, '0')}.js`);
     const i = indexOfMonth(mod.month);
     const frame = sectorFrame(i);
-    const ctx = createCtx({ scene, frame, sky, ui, controls });
+    const ctx = createCtx({ scene, frame, sky, ui, controls, director });
+    ctxs[i] = ctx;
     const work = await mod.createWork(ctx);
     placeWork(work.group, frame);
     scene.add(work.group);
@@ -217,5 +219,7 @@ if (SHOT) {
     get busy() { return director.busy(); },
     /** state: 'ENTRY' | 'SELECT' | 'FIELD', month: 3..12 */
     goto(state, month = 3) { director.jump(state, indexOfMonth(month)); },
+    /** 그 달 작품의 ctx (예: __yof.ctx(9).view({ target: [0,0,0], distance: 60 })) */
+    ctx(month) { return ctxs[indexOfMonth(month)]; },
   };
 }

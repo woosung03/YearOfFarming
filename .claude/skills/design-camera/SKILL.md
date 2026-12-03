@@ -56,6 +56,7 @@ FIELD --←/→--> SWITCH(RISE → 하늘 이동 → DROP) --> 옆 달 FIELD
 - `src/camera.js` (배치 0 뼈대) — 포즈 `{h, s, y, ls, ly}`(heading 방향 직선 위 카메라·시선 거리, s<0 = 마당 반대편) 세그먼트 큐 재생. 상태 ENTRY(입구 대기) 추가
 - 수치 = `src/config.js` `camera` · 입력 배선 = `main.js` · 탈색 = 캔버스 CSS filter(`style.css` transition 300ms)
 - 구현 사실: 착지 후 OrbitControls 좌우 ±1.1 rad·거리 4~22 제한, SWITCH는 RISE 3단 → y140 상승 0.3초 → 수평 이동 → DROP(140에서 바로 40으로). 정지 시작마다 흔들림 0.35 m
+- FIELD 안 시점 이동 = `director.fieldView(i, opts)` ← 작품은 `ctx.view`로만 (`design-overview` §2-5). 트윈 중엔 `busy()` = true(전환 입력 무시). 시그니처 유지
 - 배치 1(wt-a) 다듬을 것: 착지 스윕이 수직→눈높이 직선 보간이라 연출 약함, 휙 효과음 자리, 드래그 스냅 0.4초
 
 ## 6. 알려진 함정

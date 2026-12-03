@@ -51,6 +51,7 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
 
   const _pos = new THREE.Vector3();
   const _look = new THREE.Vector3();
+  let view = null;            // FIELD 안 시점 이동 트윈 (ctx.view) { fromPos, fromLook, toPos, toLook, dur, t, orbitWas, resolve }
   const _a = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
   const _b = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
 
@@ -101,6 +102,7 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
       shake.set(0, 0, 0);
     }
 
+    if (view) updateView(dt);
     if (!seg && queue.length) next();
     if (!seg) return;
 
@@ -131,7 +133,70 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     }
   }
 
-  function busy() { return seg !== null || queue.length > 0; }
+  function busy() { return seg !== null || queue.length > 0 || view !== null; }
+
+  // ---------- FIELD 안 시점 이동 (ctx.view — design-overview §2-5) ----------
+  const _off = new THREE.Vector3();
+  function setDistLimits(d) {
+    controls.minDistance = Math.min(C.field.minDist, d ?? Infinity);
+    controls.maxDistance = Math.max(C.field.maxDist, d ?? 0);
+  }
+  function endView(snap) {
+    if (!view) return;
+    const v = view;
+    view = null;
+    if (snap) { camera.position.copy(v.toPos); controls.target.copy(v.toLook); camera.lookAt(v.toLook); }
+    controls.enabled = v.orbitWas;
+    v.resolve();
+  }
+  function updateView(dt) {
+    view.t += dt;
+    const k = view.dur > 0 ? Math.min(1, view.t / view.dur) : 1;
+    const e = EASE.inOut(k);
+    controls.target.lerpVectors(view.fromLook, view.toLook, e);
+    camera.position.lerpVectors(view.fromPos, view.toPos, e);
+    camera.lookAt(controls.target);
+    if (k >= 1) endView(true);
+  }
+  /**
+   * i번 밭이 FIELD일 때만. opts = null(착지 시점으로 복귀) |
+   *   { target: Vector3(월드), distance?, height?, dur? }
+   *   distance = target까지 거리(기본: 지금 거리), height = target 기준 카메라 높이(기본: 지금 방향 유지)
+   * @returns Promise — 이동이 끝나거나 FIELD를 벗어나면 resolve
+   */
+  function fieldView(i, opts) {
+    if (state !== STATE.FIELD || i !== index || seg || queue.length) return Promise.resolve();
+    endView(true);
+    let toLook, toPos;
+    if (!opts) {
+      poseToCart(fieldPose(pose.h), _a.pos, _a.look);
+      toLook = _a.look.clone(); toPos = _a.pos.clone();
+      setDistLimits(null);
+    } else {
+      toLook = opts.target.clone();
+      _off.copy(camera.position).sub(controls.target);
+      const d = opts.distance ?? _off.length();
+      if (opts.height !== undefined) {
+        const hy = Math.max(-d * 0.98, Math.min(d * 0.98, opts.height));
+        const hz = Math.sqrt(d * d - hy * hy);
+        _off.y = 0;
+        if (_off.lengthSq() < 1e-6) _off.set(0, 0, 1);
+        _off.setLength(hz).setY(hy);
+      } else {
+        _off.setLength(d);
+      }
+      toPos = toLook.clone().add(_off);
+      setDistLimits(d);
+    }
+    return new Promise((resolve) => {
+      view = {
+        fromPos: camera.position.clone(), fromLook: controls.target.clone(),
+        toPos, toLook, dur: opts?.dur ?? C.field.viewDur, t: 0,
+        orbitWas: controls.enabled, resolve,
+      };
+      controls.enabled = false;
+    });
+  }
 
   // ---------- 상태 전이 ----------
   function startIntro() {
@@ -222,6 +287,8 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
   }
 
   function leaveField(nextState) {
+    endView(false);
+    setDistLimits(null);
     controls.enabled = false;
     hooks.onLeaveField?.(index);
     setState(nextState);
@@ -333,6 +400,7 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     update: updateWithShake,
     startIntro, skipIntro,
     rotate, rotateTo, drop, rise, switchTo,
+    fieldView,
     dragStart, dragMove, dragEnd,
     jump,
   };
