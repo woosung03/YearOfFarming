@@ -41,9 +41,18 @@ description: >-
 - 밭 바깥 반지름 60 → 160 m (`design-overview` §2-3) → 안개 거리·풀 인스턴싱 범위·날씨 파티클 범위·그림자 카메라 범위·울타리 반지름을 밭 크기에 맞춰 다시 잡음 [초안: 안개 ×2.5 정도, 구현 때 스크린샷 조정]. 9월 바깥 땅은 160 m 너머부터
 - 11월 서리 = **DLA (#14)** 성에 무늬가 지면에 자람(무작위 보행 입자가 붙어 가지 침, 미리 계산한 텍스처/정점 색으로 가볍게) — 수업 알고리즘 카드 (`design-works/algorithms.md`)
 - 풀·소품 배치 = **Poisson Disk (#20)** (뭉침 없는 분포)
+- **구현 (배치 2 wt-b, 2026-12-04)** — 수치 = config, [초안]은 사용자 눈 확인 후 조정
+  - 안개 ×2.5 = 200~1050 (달별 `fogScale` 그대로) — 비교안 ×2(160~840)·×3.25(260~1365) 스크린샷 비교, ★×2.5 기본값 [사용자 선택 대기]
+  - 그림자 카메라가 **바라보는 밭을 따라감** (중심 = heading 방향 80 m, 반폭 92 → 텍셀 ≈ 9 cm). 비교안 "원점 고정 반폭 172"(텍셀 17 cm)는 고랑 그림자가 계단처럼 거칠어 ★따라감 [사용자 선택 대기]. SELECT 옆 밭 바깥쪽 절반은 그림자 없음
+  - 하늘 돔이 카메라를 따라다님 → SELECT에서 화면 위가 검게 잘리던 문제 해결 (원인 = 원점 고정 돔이 `camera.far` 밖)
+  - 바깥 땅 반지름 1150, 번짐 130→260(안개색)→900(배경색). 울타리는 `layout.outerR`(160) + 0.4 호 그대로
+  - 풀 = Poisson 포기(마당 띠 minDist 0.42 · 흙길 한쪽 1.5 m 띠 minDist 0.62) × 포기당 잎 2~5장 → 약 25.4k 잎(예산 40k). 9월 쪽 길가 풀은 마당에서 10 m까지만
+  - 날씨 개수 ≈ ×5 (면적 ≈ 7.6배, 멀리서 보는 SELECT 기준), 최소 점 크기 1.6 px(작으면 그만큼 옅게), 기둥 높이 18 m. 안개·아지랑이는 크기↑ 개수 적게(채움 비용)
+  - 11월 서리 DLA: 씨앗 = **밭 가장자리 선(울타리·양옆 흙길)**, 보행 입자가 가장자리 쪽으로 살짝 기울며(drift) 걸어 성에가 가장자리에서 손가락처럼 자라 들어옴. 격자 0.4 m, 칸의 12 %. 붙은 순서 텍스처 + 지면 셰이더 임계값 → 11월을 바라볼 때(SELECT 정면·FIELD)만 자람(40 s에 끝까지), 처음 20 %, 다른 때 정지. 흩뿌린 `frost` 반짝이 점은 **성에 가지 위 반짝이로 대체**
 
 ## 3. UNRESOLVED
 - 한 색만 정해진 달(4·5·6·10·11)의 천정·지평선 색, 별 세기, 달별 안개 배율, 날씨 개수·세기 = Claude [초안]
+- 배치 2 안개 배율(★×2.5 / ×2 / ×3.25)·그림자 방식(★따라감 / 원점 고정) = 사용자 선택 대기 (비교 스크린샷 wt-b 보고)
 
 ## 4. 충돌 주의
 - v1의 "한 해 = 하루, 길 진행도로 보간" 폐기 → 방향(각도) 보간
@@ -52,17 +61,22 @@ description: >-
 - 아지랑이를 화면 왜곡(포스트 프로세스)으로 하려면 main.js 렌더러 변경 필요 → 지금은 반투명 가산 스프라이트로 흉내
 
 ## 5. 코드 위치
-- `src/sky.js` — 방향 파노라마 돔(셰이더: 3색 × 8방향 uniform 배열, smoothstep 보간, 별, 지평선 아래 = `BACKDROP`색) + Fog(바라보는 쪽 지평선색, 달별 배율, 카메라 높이로 멀리) + 반구광 + 키(=태양)·필·림, `setBlend(연속 인덱스, introMix)`, `override({ top, bottom, sunElev, sunIntensity, weather, weight })`(작품용), `setCameraHeight(y)`(다음 setBlend에 반영). 날씨를 만들고 setBlend 안에서 갱신 (main.js 수정 없음)
-- 그림자: 키 라이트를 원점에서 `shadow.dist`(160) 거리, 그림자 카메라 ±66 · near/far = dist ∓ 120, 태양 고도는 그림자용으로 `lightMinElev`(14°) 아래로 안 내려감
-- `src/weather.js` — `createWeather(scene)` → `update(f, intro, camY, mult)`. 시스템 하나 = `THREE.Points` 하나(종류 = 셰이더 define: rain·mist·dust·haze·straw·leaf·frost·snow), 움직임은 전부 정점 셰이더(시간 uniform) → CPU 갱신 없음. 위치 = 밭 부채꼴 극좌표(결정적 난수라 스크린샷 고정)
-- `src/world.js` — 마당·부채꼴(정점 색 노이즈)·흙길(polygonOffset)·바깥 땅 고리(밭과 안 겹침, 반지름 따라 안개색 → `BACKDROP`색, 9월 쐐기는 계절색이 바깥으로 이어짐)·풀(InstancedMesh, project_vertex에 바람 주입)·울타리(기둥·가로대 InstancedMesh). `BACKDROP` uniform은 sky.js가 매 프레임 채움
-- 값 = `src/config.js` (비교안 A 확정) `sky`(colors 3색·stars·fogScale·sunElev·sunIntensity·lightMinElev·intro*·backdropY·shadow)·`ground`·`lights`·`weather`·`world2`(바깥 땅·풀·울타리)
+- `src/sky.js` — 방향 파노라마 돔(셰이더: 3색 × 8방향 uniform 배열, smoothstep 보간, 별, 지평선 아래 = `BACKDROP`색, **onBeforeRender로 카메라 위치를 따라감**) + Fog(바라보는 쪽 지평선색, 달별 배율, 카메라가 select.y보다 높으면 `fogHeightGain`만큼 멀리) + 반구광 + 키(=태양)·필·림, `setBlend(연속 인덱스, introMix)`, `override({ top, bottom, sunElev, sunIntensity, weather, weight })`(작품용), `setCameraHeight(y)`(다음 setBlend에 반영). 날씨를 만들고 setBlend 안에서 갱신 (main.js 수정 없음)
+- 그림자: 그림자 중심 = heading 방향 `MID_R × shadow.follow`(텍셀 단위로 맞춤), 키 라이트 = 그 중심에서 `shadow.dist` 거리, 그림자 카메라 ±`extent` · near/far = dist ∓ depth, 태양 고도는 그림자용으로 `lightMinElev`(14°) 아래로 안 내려감
+- `src/weather.js` — `createWeather(scene)` → `update(f, intro, camY, mult)`. 시스템 하나 = `THREE.Points` 하나(종류 = 셰이더 define: rain·mist·dust·haze·straw·leaf·frost·snow), 움직임은 전부 정점 셰이더(시간 uniform) → CPU 갱신 없음. 위치 = 밭 부채꼴 극좌표(결정적 난수라 스크린샷 고정), 점 크기 하한 `minPx`. 11월 서리 자람(`updateFrost`)·성에 반짝이도 여기서
+- `src/frost.js` (배치 2) — 11월 서리 DLA: `runDLA` 제너레이터를 `sliceMs`씩 setTimeout으로 나눠 계산(로드·화면 안 막음) → 텍스처(R 성에, G 붙은 순서) + 월드→uv 행렬. `applyFrost(재질)` = world.js 11월 부채꼴 MeshStandardMaterial onBeforeCompile(색 섞기 + 막 붙은 끝 발광), `createFrostSparkles()`, `updateFrost(f, intro, dt)`
+- `src/world.js` — 마당·부채꼴(정점 색 노이즈, 11월은 `applyFrost`)·흙길(polygonOffset)·바깥 땅 고리(밭과 안 겹침, 반지름 따라 안개색 → `BACKDROP`색, 9월 쐐기는 계절색이 바깥으로 이어짐)·풀(`poissonDisk` 포기 → InstancedMesh, project_vertex에 바람 주입)·울타리(기둥·가로대 InstancedMesh). `BACKDROP` uniform은 sky.js가 매 프레임 채움
+- 값 = `src/config.js` `sky`(colors 3색·stars·fogNear/Far·fogHeightGain·fogScale·sunElev·sunIntensity·lightMinElev·intro*·backdropY·shadow{follow·extent·dist·depth})·`ground`·`lights`·`weather`(systems·minPx·frost{DLA·자람·반짝이})·`world2`(바깥 땅·풀{yard·path·tuft·sparse·maxBlades}·울타리)
 
 ## 6. 알려진 함정
 - 부감(INTRO) 밭 경계 줄무늬의 원인은 그림자가 아니라 **지면 층 z-fighting**: 지평선 바닥(y −0.05)이 부채꼴(y 0) 아래 겹쳐 있었고, 높이 320 / near 0.1에서 깊이 해상도(~0.06 m)가 그 간격보다 거칠었음 → 바깥 땅을 밭 바깥 고리로 바꾸고 흙길은 polygonOffset (배치 1). 지면을 새로 겹쳐 깔 때 같은 함정
 - 낮은 태양(9·10·11·12월 고도 2~8°)을 그대로 쓰면 그림자가 밭을 가로지르는 긴 줄 → `lightMinElev`
 - 셰이더 문자열에 실제 줄바꿈을 넣을 땐 백틱 템플릿 사용 (작은따옴표 문자열 안 줄바꿈 = 모듈 파싱 실패 → 화면 전체가 안 뜸)
 - 날씨·풀·돔 추가로 헤드리스(swiftshader) fps가 약 8 → 4~5. 실제 GPU에선 사용자 눈 확인 필요
+- 배치 2 (밭 160 m): 하늘 돔을 원점에 두면 SELECT(마당 중심에서 ~250 m)에서 반대쪽 돔이 `camera.far`를 넘어 화면 위가 검게 잘림 → 돔이 카메라를 따라감. 바깥 땅도 `camera.far` 안쪽(1150)까지만, 그 너머는 돔의 지평선 아래 색(=`BACKDROP`)이 이어 줌
+- DLA를 동기 계산하면 헤드리스에서 1~3 s 멈춤(node ≈ 0.3 s) → 프레임에 나눠 계산. 헤드리스 shot은 계산이 끝나기 전이면 서리가 안 보일 수 있음
+- DLA 씨앗을 Poisson 점(부채꼴 안 여기저기)이나 '최근 붙은 칸' 출발로 하면 눈송이 덩어리/한 덩어리가 됨 → 가장자리 선 씨앗 + 앞선 띠 출발 + 약한 drift가 성에 손가락 모양. 출발 띠 샘플이 실패할 때 앞선을 밀면 입자가 성에에서 멀어져 거의 안 붙음(버그였음)
+- 배치 2 헤드리스 fps ≈ 2 (다른 wt 병렬 부하 포함, 배치 2 직전 코드도 ≈ 2.2) → shot.py `--flow`의 30 s 대기가 INTRO에서 끝나기 전에 초과할 수 있음
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |
@@ -70,4 +84,4 @@ description: >-
 | `design-camera` | 보간 트리거 |
 | `design-works` | 밭 안 효과와 겹치지 않게 |
 
-<!-- provenance: reference/기획서_v2.md §4 / synced_date: 2026-12-03 (배치 2 기획: 밭 160 m·DLA 서리) -->
+<!-- provenance: reference/기획서_v2.md §4 / synced_date: 2026-12-04 (배치 2 wt-b 구현: 160 m 안개·그림자·Poisson 풀·DLA 서리) -->

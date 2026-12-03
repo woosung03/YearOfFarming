@@ -96,7 +96,9 @@ export const CONFIG = Object.freeze({
       ['#1B2A55', '#F2A6A0', '#FFD98A'],   // 12 겨울 새벽: #1B2A55 → #F2A6A0 → #FFD98A(해 뜨는 쪽 = 12월 밭 너머 지평선)
     ]),
     stars: Object.freeze([0, 0, 0, 0, 0, 0.2, 1, 0.4]),   // 별 세기 [초안]
-    fogNear: 80, fogFar: 420,   // [확정 A]
+    // 안개 거리 — 배치 2: 밭 60 → 160 m라 배치 1(80~420, [확정 A])의 ×2.5. SELECT 정면 밭 전체가 읽히고 그 너머만 흐림
+    fogNear: 200, fogFar: 1050,
+    fogHeightGain: 1.5,     // 카메라가 select.y보다 높으면 (높이 차 × 이 값)만큼 안개를 멀리 (INTRO 부감)
     fogScale: Object.freeze([0.75, 0.8, 1, 1.1, 1, 0.95, 0.9, 0.9]),   // 달별 안개 거리 배율 (3 옅은 안개·4 흐림) [초안]
     // 계절 태양: 고도(°) [확정 A]·세기 [초안]. 그림자는 lightMinElev° 아래로 내려가지 않는다(긴 줄무늬 그림자 방지)
     sunElev: Object.freeze([25, 35, 45, 70, 8, 4, -10, 2]),
@@ -106,10 +108,12 @@ export const CONFIG = Object.freeze({
     backdropY: Object.freeze([12, 60]),   // 카메라 높이: 이 사이에서 바깥 땅 배경색이 지평선색 → 하늘 가운데색
     shadow: Object.freeze({
       mapSize: 2048,
-      extent: 66,           // 그림자 카메라 반폭 (m) — 밭 바깥 반지름 + 울타리
-      dist: 160,            // 태양 위치 = 원점에서 이 거리
-      depth: 120,           // near/far = dist ∓ depth
-      bias: -0.0003, normalBias: 0.04,
+      // 배치 2 (밭 160 m): 그림자 카메라가 바라보는 밭을 따라감. 중심 = heading 방향 MID_R × follow (0 = 원점 고정)
+      follow: 0.92,         // → 중심 ≈ 80 m: 헛간(원점)부터 바깥 호(160)까지
+      extent: 92,           // 그림자 카메라 반폭 (m) — 텍셀 ≈ 9 cm
+      dist: 150,            // 태양 위치 = 그림자 중심에서 이 거리
+      depth: 135,           // near/far = dist ∓ depth (낮은 태양 14°에서도 extent를 덮게)
+      bias: -0.0003, normalBias: 0.06,
     }),
   }),
 
@@ -135,33 +139,60 @@ export const CONFIG = Object.freeze({
     introMix: 0.35,       // INTRO 부감 세기
     fieldMix: 0.6,        // FIELD(카메라 낮음) 세기 — 작품은 sky.override({ weather: 0 })로 끌 수 있음
     fieldY: 15,           // 카메라 높이가 이 아래면 FIELD로 본다
-    height: 16,           // 떨어지는 파티클 기둥 높이
+    height: 18,           // 떨어지는 파티클 기둥 높이
     nearFade: 3,          // 카메라에서 이 거리 안은 투명하게
+    minPx: 1.6,           // 최소 점 크기 (px) — 이보다 작으면 이 크기로 그리고 그만큼 옅게
+    // 배치 2: 밭 면적 ≈ 7.6배 → 개수 ≈ ×5 (멀리서 보는 SELECT라 정면 밀도는 배치 1과 비슷하게), 안개·아지랑이는 크기 ↑ 개수 적게(채움 비용)
     systems: Object.freeze([
-      Object.freeze({ month: 3, kind: 'rain', count: 900, size: 0.9, speed: 20, color: '#D4E2EE', opacity: 0.5 }),
-      Object.freeze({ month: 3, kind: 'mist', count: 16, size: 22, speed: 0.4, color: '#F4EEE8', opacity: 0.16 }),
-      Object.freeze({ month: 4, kind: 'dust', count: 500, size: 0.22, speed: 0.25, color: '#C8B596', opacity: 0.55 }),
-      Object.freeze({ month: 5, kind: 'haze', count: 22, size: 14, speed: 0.6, color: '#FFE2B0', opacity: 0.035 }),
-      Object.freeze({ month: 6, kind: 'haze', count: 40, size: 14, speed: 1.0, color: '#FFF3D6', opacity: 0.06 }),
-      Object.freeze({ month: 9, kind: 'straw', count: 300, size: 0.5, speed: 7, color: '#E6C478', opacity: 0.85 }),
-      Object.freeze({ month: 10, kind: 'leaf', count: 380, size: 0.45, speed: 1.4, color: '#C2612A', opacity: 0.95 }),
-      Object.freeze({ month: 11, kind: 'frost', count: 800, size: 0.28, speed: 0, color: '#E2EEFF', opacity: 0.9 }),
-      Object.freeze({ month: 12, kind: 'snow', count: 1000, size: 0.22, speed: 1.6, color: '#FFFFFF', opacity: 0.9 }),
+      Object.freeze({ month: 3, kind: 'rain', count: 4500, size: 0.9, speed: 20, color: '#D4E2EE', opacity: 0.5 }),
+      Object.freeze({ month: 3, kind: 'mist', count: 40, size: 34, speed: 0.4, color: '#F4EEE8', opacity: 0.15 }),
+      Object.freeze({ month: 4, kind: 'dust', count: 2500, size: 0.26, speed: 0.25, color: '#C8B596', opacity: 0.55 }),
+      Object.freeze({ month: 5, kind: 'haze', count: 50, size: 20, speed: 0.6, color: '#FFE2B0', opacity: 0.035 }),
+      Object.freeze({ month: 6, kind: 'haze', count: 80, size: 20, speed: 1.0, color: '#FFF3D6', opacity: 0.06 }),
+      Object.freeze({ month: 9, kind: 'straw', count: 1800, size: 0.55, speed: 7, color: '#E6C478', opacity: 0.85 }),
+      Object.freeze({ month: 10, kind: 'leaf', count: 2400, size: 0.5, speed: 1.4, color: '#C2612A', opacity: 0.95 }),
+      // 11월 'frost'(흩뿌린 반짝이 점)는 배치 2에서 DLA 성에 가지 위 반짝이(아래 frost.sparkle)로 대체 — 되돌리려면 이 줄을 다시
+      // Object.freeze({ month: 11, kind: 'frost', count: 1500, size: 0.3, speed: 0, color: '#E2EEFF', opacity: 0.9 }),
+      Object.freeze({ month: 12, kind: 'snow', count: 6000, size: 0.24, speed: 1.6, color: '#FFFFFF', opacity: 0.9 }),
     ]),
+    // 11월 서리 = DLA (#14, src/frost.js): 로드 때 한 번 계산한 '붙은 순서' 텍스처 + 지면 셰이더 임계값으로 자람
+    frost: Object.freeze({
+      month: 11,
+      cell: 0.4,            // DLA 격자 한 칸 (m) — 텍스처 해상도
+      fill: 0.12,           // 부채꼴 칸 중 성에가 되는 비율 (계산량 ∝ — 데스크톱 node ≈ 0.3 s 분량)
+      stick: 0.6,           // 이웃에 닿았을 때 붙을 확률 (낮을수록 가지가 굵고 촘촘)
+      drift: 0.05,          // 보행 입자가 가장자리(울타리·흙길) 쪽으로 기우는 확률 — 씨앗 = 가장자리 선
+      launch: 4,            // 보행 입자 출발 띠 = 성에 앞선에서 이 거리(m) 안쪽. 2배 넘게 멀어지면 버림
+      maxSteps: 800,        // 보행 입자 하나의 최대 걸음
+      sliceMs: 10,          // 계산을 프레임마다 이만큼씩 나눔 (로드·화면을 막지 않음 — 끝나면 성에가 나타남)
+      seed: 1111,
+      start: 0.2,           // 처음 보이는 자람 정도 (0..1)
+      growDur: 40,          // 11월을 바라보는 동안 0 → 1 걸리는 시간 (s). 다른 때는 정지
+      edge: 0.02,           // 자람 경계 부드러움 (순서 단위)
+      color: '#EEF6FF',
+      glow: 0.35,           // 밤에도 읽히게 자체 발광 (SELECT 정면 강조색 위에서도 보이게)
+      tipGlow: 0.9,         // 막 붙은 가지 끝 추가 발광
+      sparkle: Object.freeze({ count: 1400, size: 0.32, y: 0.12 }),   // 자란 가지 위 반짝이 점
+    }),
   }),
 
   // --- 월드 디테일 (wt-b): 풀·울타리·바깥 땅 --------------------------------
   world2: Object.freeze({
-    farR: 700,                // 바깥 땅 반지름
+    farR: 1150,               // 바깥 땅 반지름 — 배치 2: FIELD에서 camera.far(1200) 안쪽까지
     farColor: '#6A6450',      // 바깥 땅 기본색 (계절색이 tint만큼 섞임) [초안]
     farTint: 0.1,
     openTint: 0.45,            // 바깥 울타리 없는 밭(9월)의 계절색이 지평선 쪽으로 이어지는 세기
     openReach: 1.2,           // 그 쐐기는 배경색으로 번지는 거리가 이 배율만큼 멀다
-    fadeR: Object.freeze([60, 150, 450]),   // 바깥 땅: r0~r1 안개색으로, r1~r2 배경색(하늘 가운데색)으로
+    fadeR: Object.freeze([130, 260, 900]),  // 바깥 땅: r0~r1 안개색으로, r1~r2 배경색(하늘 가운데색)으로 — 배치 2: 울타리(160)에서 이미 살짝 흐림
     groundNoise: 0.07,        // 지면 정점 색 노이즈 ±
+    // 풀 = Poisson Disk(#20) 포기 배치: 포기 중심끼리 minDist 이상 → 뭉침·빈틈 없는 분포, 포기마다 잎 몇 장 (배치 2)
     grass: Object.freeze({
-      yardCount: 1800,        // 마당 둘레
-      pathPerM: 6,            // 흙길 한쪽 1 m당
+      yard: Object.freeze({ minDist: 0.42, band: Object.freeze([-1.3, 1.7]), blades: Object.freeze([3, 5]) }),   // 마당 가장자리 띠 (yardR 기준 안/밖 m)
+      path: Object.freeze({ minDist: 0.62, band: 1.5, blades: Object.freeze([5, 2]) }),   // 흙길 한쪽 띠 폭 (m), 잎 수 = 길가 → 띠 끝
+      tuft: 0.16,             // 포기 안 잎 흩어짐 반지름 (m)
+      sparseMonths: Object.freeze([9]),   // 이 달 쪽 길가 풀은 마당 근처만 (m09 fBm 대지가 위에 얹힘)
+      sparseReach: 10,        // 그 달 길가 풀이 마당 가장자리에서 이만큼만 (m)
+      maxBlades: 40000,       // 잎 예산 (넘으면 잘라냄)
       height: Object.freeze([0.35, 0.8]),
       width: 0.09,
       // 달별 풀색 (마당 둘레는 가까운 두 달 사이 보간) [초안]
@@ -210,7 +241,13 @@ export const CONFIG = Object.freeze({
     fade: Object.freeze([0, 0.08, 0.15, 0.2, 1, 1, 1, 1]),            // 페인트 바램 (0 = 새 붉은색)
     fadeColor: '#B58C80',
     smoke: Object.freeze([0, 0, 0, 1, 0, 0, 0, 0]),                   // 굴뚝 연기
-    smokeCount: 36, smokeRise: 1.6, smokeLife: 4.5, smokeSize: 2.2, smokeSpread: 0.9,
+    // 굴뚝 연기 = Curl Noise (#07, 배치 2): 오르는 입자가 curl3 장을 따라 소용돌이 (src/barn.js createSmoke)
+    smokeCount: 90, smokeRise: 2.4, smokeLife: 7.5, smokeSpread: 0.35,
+    smokeSize: Object.freeze([1.0, 6.0]),     // 나이 0 → 1 크기 (m)
+    smokeOpacity: 0.5,
+    smokeColor: Object.freeze(['#F2EEE6', '#A8A39A']),   // 갓 나온 → 흩어진
+    smokeWind: Object.freeze([0.5, 0.25]),    // 나이에 비례해 흘러가는 바람 (x, z m/s, 굴뚝 로컬)
+    smokeCurl: Object.freeze({ freq: 0.22, amp: 2.2, scroll: 0.35, split: 3.0, seed: 606 }),   // 장 주파수(1/m)·세기·아래로 흐르는 속도·입자별 장 어긋남
     newGlow: Object.freeze([0, 0, 0, 0, 0, 0, 0, 1.6]),               // 새 헛간 창 + 첫 햇빛
     newLight: Object.freeze({ color: '#FFD9A0', intensity: 60, distance: 16 }),
   }),
