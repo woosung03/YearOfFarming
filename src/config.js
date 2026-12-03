@@ -143,4 +143,27 @@ export const CONFIG = Object.freeze({
     pileScale: 1.3, pileTilt: Object.freeze([0.45, 0.9]),   // 쌓인 잡초 크기 배율·기울기 (rad)
     coverR: 0.6, coverFull: 2, coverScale: 0.3,    // 작물 주변 쌓인 잡초 수 → 가려짐 (coverFull개면 다 가려짐)
   }),
+
+  // --- 작품 6월 열의 (wt-d, design-works m06.md) -----------------------------
+  w06: Object.freeze({
+    machinePos: Object.freeze([-0.9, 0, 0]), machineScale: 1.35,   // 크기 과장 (FIELD 카메라 ~12 m)
+    chairPos: Object.freeze([3.1, 0, 2.2]), chairYaw: -0.5, chairScale: 1.5,   // 시계는 의자 자식 → 같이 커짐
+    clockOnSeat: Object.freeze([0, 0.485, -0.02]), clockYaw: 0.15,   // 의자 기준 (의자 좌판 위)
+    teeth: Object.freeze([18, 12, 8]), module: 0.08,   // m06_machine.py GEARS·MODULE과 같게 (A·B·C 맞물림 순서)
+    idleSpeed: 0.3, maxSpeed: 7,                   // 톱니 A 각속도 (rad/s)
+    accel: 2.2, decel: 1.0, restDecel: 4,          // 속도 변화율 (1/s)
+    heatTime: 6,                                   // 계속 누름 6 s → 과열 = 강제 휴식 (사용자 2026-12-03)
+    coolTime: 5,                                   // 놓으면 1 → 0까지
+    restDur: 4,                                    // 강제 휴식 (1.5시간 수면) — 사용자 2026-12-03
+    ringDur: 1.2, ringShake: 0.18, ringFreq: 40,   // 시계 울림 (rad, Hz)
+    heat: Object.freeze({ hot1: '#FF6A1A', hot2: '#FFF1D6', glow: 2.6 }),   // 황동 → 주황 → 백열
+    clock: Object.freeze({ rate: 0.12, wedgeStart: 2, wedgeHours: 1.5, pause: 1.6, sweepDur: 0.9 }),   // 시간/s, m06_clock.py와 같게
+    sparks: Object.freeze({ count: 160, rate: 90, minHeat: 0.3, speed: 2.4, gravity: 7, life: 0.9, size: 0.13, color: '#FFB04A', front: 0.07 }),
+    shimmer: Object.freeze({
+      color: '#FFF4DA', base: 0.05, hot: 0.22, speed: 2.2,
+      planes: Object.freeze([[-0.6, 2.9, 0.4, 4.6, 2.6], [-3.4, 1.4, -1.5, 3.2, 2.2], [2.4, 1.6, -1.0, 3.4, 2.4]]),   // [x, y, z, 폭, 높이]
+    }),
+    sky: Object.freeze({ bottom: '#FFFFFF', weight: 0.35 }),   // 뜨거울수록 지평선이 하얗게 (FIELD에서만)
+    hintEvery: 0.2,                                // 안내 줄(온도) 갱신 간격 (s)
+  }),
 });
