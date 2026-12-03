@@ -8,10 +8,11 @@ description: >-
 
 ## 1. 지금 단계 (2026-12-03)
 - **배치 0 완료·main 병합·push** (2026-12-03, merge 1f7556b). origin = https://github.com/woosung03/YearOfFarming. `_setup/`은 gitignore (사용자 승인)
-- 대기: 사용자 브라우저 확인(카메라 리듬·그림자 줄무늬), GitHub Pages 켜기(사용자), 배치 1 분리안 승인
+- **배포 중**: https://woosung03.github.io/YearOfFarming/ (저장소 public 전환·Pages 켬 = 사용자 2026-12-03, `main` / root). 배포본 검사 = `python tools/shot/shot.py --base <주소>` → 에러 0·flow 통과 확인
+- 대기: 사용자 브라우저 확인(카메라 리듬·그림자 줄무늬), 배치 1 분리안 승인
 
 ## 2. 배치 0 결과
-1. ✅ 최초 커밋 + push. ⬜ GitHub Pages 설정 (main 병합 후, 사용자가 Settings → Pages → main / root)
+1. ✅ 최초 커밋 + push · GitHub Pages (무료 = public 저장소만 → public 전환)
 2. ✅ Blender glb 파이프라인: `export_glb` · `YEAROFFARMING_BLENDER_EXE` · palette 교체 · `models/calibration.glb` 빌드(48 tris, overlap 0) · Three.js 축 확인 (`blender-model` §0)
 3. ✅ 계약 커밋 내용: `index.html`/`style.css`/`main.js`, `src/`(config·months·layout·ctx·loader·world·sky·barn·ui·camera), 자리표시 큐브 8개 + 헛간 상자로 INTRO→SELECT→DROP→FIELD→RISE/SWITCH 흐름이 돈다. 계약 = `design-overview` §2-5
 4. ✅ `tools/shot/shot.py` (Playwright, 설치된 Edge/Chrome 사용, `pip install playwright`) — 상태별 17장 + calibration + `--flow`(실제 입력 흐름, 도장 확인). 콘솔 에러 0

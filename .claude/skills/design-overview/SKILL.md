@@ -80,6 +80,7 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 - `works/mXX.js` + `works/_placeholder.js` · 검증 `tools/shot/`
 
 ## 6. 알려진 함정
+- GitHub Pages는 Jekyll이 `_`로 시작하는 파일을 뺀다 → 루트 `.nojekyll` 유지 (지우면 `works/_placeholder.js` 404로 작품 전부 로드 실패)
 - `?shot` URL = 스크린샷 전용(입구 생략 + `window.__yof`). `?shot&flow` = 입구부터 실제 입력
 
 ## 7. 관련 스킬
