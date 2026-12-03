@@ -226,19 +226,45 @@ export const CONFIG = Object.freeze({
 
   // --- 작품 3월 설렘 (wt-d, design-works m03.md) — 좌표 = 작품 로컬 -------
   w03: Object.freeze({
-    seedPos: Object.freeze([0, 0.19, 0]),   // 가운데 고랑 꼭대기
+    // 배치 2 퀄업: 밭 전체(15~160 m) = 고랑 + L-System 빛 가지 + Curl Noise 꽃가루 (m03.md §배치 2 퀄업)
+    seedPos: Object.freeze([0, 0, 24]),     // 밭 안쪽 1/3 (작품 로컬 안쪽 호 z ≈ +72.5)
+    seedScale: 4,                           // 씨앗 glb 배율 (FIELD 카메라에서 초점이 되게)
     pulsePeriod: 1.3,                       // 심장 박동 주기 (s)
     seedGlow: '#FFC978', glowBase: 0.35, glowAmp: 1.4,
-    haloColor: '#FFD9A0', haloSize: 1.5, haloOpacity: 0.55, haloPulse: 0.25,
-    stages: 3, growDur: 1.6,                // 클릭 1번 = 1단계, 3단계 → 도장
+    haloColor: '#FFD9A0', haloSize: 7, haloOpacity: 0.6, haloPulse: 0.25,
+    hitR: 3.5,                              // 씨앗 클릭 판정 구 반지름 (m, 보이지 않음)
+    stages: 3, growDur: 1.6,                // 클릭 1번 = 문법 1세대, 3세대 → 도장 · 가운데 새싹 Shape Key 교차 시간
     sproutGlow: 0.3,                        // 새싹 emissive (자기 색)
-    groundGlowColor: '#FFC48A', groundGlowOpacity: 0.26,
-    groundGlowR: Object.freeze([0.9, 2.6, 4.4, 7.0]),   // 단계(0..3)별 바닥 빛 반지름 (m)
-    ringColor: '#FFE2B0', ringDur: 2.2, ringMaxR: 10, ringY: 0.3, ringOpacity: 0.7,
-    area: Object.freeze({ center: Object.freeze([0, 2.2, -0.7]), box: Object.freeze([11, 4.4, 9]) }),
-    pollen: Object.freeze({ count: 140, rise: 0.28, sway: 0.25, size: 0.1, color: '#FFE6B0', opacity: 0.85, burst: 2.5 }),
-    rain: Object.freeze({ count: 160, speed: 7, len: 0.32, color: '#DCE6EE', opacity: 0.2 }),
-    fog: Object.freeze({ count: 7, size: 6, color: '#FBE3D0', opacity: 0.14, drift: 0.12 }),
+    groundGlowColor: '#FFC48A', groundGlowOpacity: 0.3,
+    groundGlowR: Object.freeze([5, 12, 30, 60]),   // 세대(0..3)별 씨앗 바닥 빛 반지름 (m)
+    ringColor: '#FFE2B0', ringDur: 2.4, ringY: 0.5, ringOpacity: 0.7,   // 클릭마다 퍼지는 빛 고리 (반지름 = 새 세대 길이)
+    // L-System (#09): 공리 = 씨앗에서 5갈래, 규칙 F → F[+F]F[-F]F. 마디 길이 고정 → G(n+1) = G(n)[+G(n)]G(n)[-G(n)]G(n),
+    // 새 세대가 이전 끝에서 자라 나옴. 줄기 길이 = 3^n × seg → 3세대 ≈ 96 m (바깥 호 근처)
+    lsys: Object.freeze({
+      axiom: '[--F][-F][F][+F][++F]', rule: 'F[+F]F[-F]F', angle: 25.7, seg: 3.56,
+      jitter: 5,                            // 꺾임마다 ±° (위치 해시 → 이전 세대 모양 그대로 유지)
+      growDur: 0.8,                         // 새 세대가 자라 나오는 시간 (s, easeOutCubic)
+      y: 0.45, width: 2.4, widthDecay: 0.72,   // 빛줄기 높이(고랑 위)·폭(m)·괄호 깊이마다 폭 배율
+      color: '#FFD58A', opacity: 0.85, frontGlow: 2.2, flowSpeed: 6, flowAmp: 0.25,
+    }),
+    preview: Object.freeze({ draw: 7, hold: 2.5, fade: 1.5, opacity: 0.55 }),   // focus: 1세대가 아주 느리게 그려짐 (s)
+    tips: Object.freeze({ sproutScale: 2.4, glowSize: 3.2, glowColor: '#FFE7B8', glowOpacity: 0.9, pop: 2.5 }),
+    furrow: Object.freeze({
+      rows: 56,                             // 밭 바깥 호에서 줄 수 (반지름 방향)
+      startR: Object.freeze([15, 20, 40, 80]),   // 줄 j: j%8 = 0 → 15 m, j%4 → 20, j%2 → 40, 홀수 → 80 (간격 ≈ 일정)
+      margin: 0.9,                          // 부채꼴 옆 경계에서 띄우는 각 (°)
+      seg: 4,                               // 토막 길이 (glb = 4 m)
+      bedColor: '#765539', bedY: 0.03, tint: 0.12,
+    }),
+    // Curl Noise (#07) 꽃가루: 세대(0..3)마다 입자 수·밝기 ↑. FIELD에서만 움직임 (focus는 멈춘 채 보임)
+    pollen: Object.freeze({
+      counts: Object.freeze([600, 1500, 2600, 4000]), opacity: Object.freeze([0.45, 0.6, 0.75, 0.95]),
+      size: 0.7, color: '#FFE6B0', rise: 0.55, curlScale: 0.035, curlTime: 0.07, curlAmp: 2.4,
+      height: 14, life: Object.freeze([6, 14]), spawnR: 2.5, seedSpawnR: 10,
+    }),
+    rain: Object.freeze({ count: 900, speed: 9, len: 0.8, color: '#DCE6EE', opacity: 0.22,
+      center: Object.freeze([0, 9, 38]), box: Object.freeze([90, 18, 80]) }),
+    fog: Object.freeze({ count: 9, size: 42, color: '#FBE3D0', opacity: 0.08, drift: 0.05, y: 5, maxZ: 45 }),   // 안개 판은 카메라 가까이(z > maxZ) 두지 않음
   }),
 
   // --- 작품 4월 공허함 (wt-d, design-works m04.md) ---------------------------

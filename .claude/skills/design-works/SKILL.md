@@ -56,6 +56,8 @@ description: >-
 ## 6. 알려진 함정
 - 헤드리스 스크린샷은 ~6 fps + main의 dt 상한 0.1 s → 시뮬 시간이 실제보다 느림 (ctx.view 2.4 s 이동 ≈ 실제 4 s). 인터랙션 촬영 때 기다리는 시간을 넉넉히
 - 가는 잎(m05 잡초)은 레이캐스트로 맞히기 어려움 → 광선 근접 고르기 (`m05.js` pick)
+- InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 (three는 오브젝트 단위로만 면 방향을 뒤집음) — 뒤집기 대신 회전으로 변화
+- 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침(소켓 대기열 5) → `__yof.ready` 타임아웃. 다시 돌리면 됨
 - `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`
 
 ## 7. 관련 스킬
