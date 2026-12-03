@@ -38,7 +38,7 @@ description: >-
 ### 2-3. 공간 치수 (초안 수치 — 구현 시 `src/config.js`에)
 - **밭 확대 (사용자 2026-12-03, 배치 2)**: 밭 바깥 반지름 **60 → 160 m** (부채꼴 면적 약 7배). 울타리 = 160 m 호. 9월만 그 너머 지평선까지(끝없음 유지). 밭 중심(작품 원점) 반지름 37.5 → **87.5 m**. 카메라 거리·안개·풀·날씨 범위가 같이 바뀜(`design-camera`·`design-sky-season`)
 - **작품은 부채꼴 전체를 쓴다 (사용자 2026-12-03)**: 가운데 소품 하나가 아니라 각 달의 알고리즘이 `sector.contains(x,z)` 영역 전체에 펼쳐짐 (`design-works` §2)
-- 마당 반지름 15 m, 밭 바깥 반지름 60 m(배치 1 — 배치 2에서 160), 부채꼴 45°, 경계 = 방사형 흙길(길가 풀) + 바깥 호의 낮은 나무 울타리(배치 1 wt-b, `src/world.js`), 입구에 팻말(wt-c `src/signs.js`)
+- 마당 반지름 15 m, 밭 바깥 반지름 160 m(배치 2 계약 7fc138b — 배치 1은 60), 부채꼴 45°, 경계 = 방사형 흙길(길가 풀) + 바깥 호의 낮은 나무 울타리(배치 1 wt-b, `src/world.js`), 입구에 팻말(wt-c `src/signs.js`)
 - 9월 부채꼴만 바깥 울타리 없음 — 바깥 땅에 9월 계절색이 이어짐(지평선 고랑은 m09 작품)
 
 ### 2-4. 기술 스택
@@ -79,7 +79,7 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 
 ## 5. 코드 위치
 - `index.html`·`style.css`·`main.js`(렌더러·루프·입력 배선·작품 로드)
-- `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
+- `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
 - `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
 - `works/mXX.js` + `works/_placeholder.js` · 검증 `tools/shot/`
 

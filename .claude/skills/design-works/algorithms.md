@@ -2,6 +2,7 @@
 
 - 출처: https://class-coding-art-algorithm.vercel.app/ (p5.js, 카드 상세 = `/algorithm/<name 소문자-하이픈>`). 2026-12-03 사이트 JS 번들에서 카드 데이터(no·name·tags)를 그대로 옮김 — 설명은 사이트 문장 요약
 - 쓰는 법: 월별 작품은 **주 알고리즘 1 + 보조 1**(사용자 승인 2026-12-03). 알고리즘이 손글씨 서술의 뜻을 시각화하고, 관람자 인터랙션이 알고리즘 변수를 직접 움직인다(장식 금지). 작품 카드에 "알고리즘 · <name>" 한 줄(`design-ui`)
+- 공용 구현(배치 2 계약 7fc138b): Perlin/Simplex·fBm·Curl = `src/algo/noise.js` `createNoise(seed)` · Poisson Disk = `src/algo/poisson.js` `PoissonSampler` — 작품은 import해서 쓰고 고치지 않음(부족하면 보고란에 제안)
 - p5.js 2D 예제를 Three.js 3D 밭(부채꼴 15~160 m) 위로 옮긴다: 격자·점·선 → 지면 위 인스턴스/정점/텍스처
 
 ## 월별 배정 (사용자 승인 2026-12-03)

@@ -33,7 +33,7 @@ description: >-
 - 없음
 
 ## 5. 코드 위치
-- `index.html`(마크업) · `style.css`(`.ui-*` + 오버레이 id) · `src/ui.js` (배치 1) — 입구·하단 안내·카드(`#card-seal`)·도장 8칸(좌상단)·헛간 요약(`#summary-count`). 도장은 메모리만(새로고침하면 초기화). 엔딩 = 배치 2
+- `index.html`(마크업) · `style.css`(`.ui-*` + 오버레이 id) · `src/ui.js` (배치 1) — 입구·하단 안내·카드(`#card-seal`, 알고리즘 줄 `#card-algo` = `months.js` `algo` — 배치 2 계약)·도장 8칸(좌상단)·헛간 요약(`#summary-count`). 도장은 메모리만(새로고침하면 초기화). 엔딩 = 배치 2
 - 도장 알림: `ui.stamp(m)` → `document`에 `CustomEvent('yof:stamp', {detail:{month}})` → `src/signs.js`(팻말, `createBarn`이 생성)
 - 팻말 모델 `tools/Blender/generators/barn_sign.py` → `models/barn_sign.glb` (48 tris, 빈 노드 `barn_sign_face` = 캔버스 면 자리). 수치 = `CONFIG.signs`
 - 폰트 = **Pretendard** (SIL OFL 1.1, 상업 이용 무료) — `index.html`에서 jsDelivr CDN `pretendard@v1.3.9` variable dynamic-subset. 팻말 캔버스 글씨도 같은 폰트(`document.fonts.ready` 뒤 다시 그림)
