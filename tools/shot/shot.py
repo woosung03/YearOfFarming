@@ -37,10 +37,15 @@ class _Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class _Server(socketserver.ThreadingTCPServer):
+    # 기본 listen 대기열 5 → 모듈 수십 개를 한꺼번에 받으면(다른 wt가 동시에 찍을 때 특히) ERR_CONNECTION_REFUSED
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def serve():
     handler = functools.partial(_Quiet, directory=str(ROOT))
-    httpd = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
-    httpd.daemon_threads = True
+    httpd = _Server(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
@@ -89,14 +94,15 @@ def run_states(page, base, only, months, errors):
         print(f"  shot {name}")
 
 
-def wait_state(page, state, timeout=30000):
+def wait_state(page, state, timeout=120000):
+    # 헤드리스는 초당 2~5프레임(dt 0.1 상한) → 6초 INTRO가 실제 30초 넘게 걸릴 수 있음
     page.wait_for_function(f"window.__yof && window.__yof.state === '{state}'", timeout=timeout)
     settle(page, 400)
 
 
 def run_flow(page, base, errors):
     """실제 입력 흐름: 입구 → INTRO → SELECT → 회전 → DROP → FIELD → 클릭(도장) → SWITCH → RISE.
-    중간 프레임(intro_mid·drop_mid)은 시간 기준이라 위치가 매번 조금 다르다."""
+    intro_mid는 시간 기준, drop_mid는 카메라가 SELECT·FIELD 높이 중간을 지날 때."""
     page.goto(f"{base}/index.html?shot&flow")
     page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
     settle(page, 800)
@@ -107,11 +113,12 @@ def run_flow(page, base, errors):
     wait_state(page, "SELECT")
     page.screenshot(path=str(OUT / "flow_2_select_m03.png"))
     page.keyboard.press("ArrowRight")
-    page.wait_for_function("!window.__yof.busy", timeout=30000)
+    page.wait_for_function("!window.__yof.busy", timeout=120000)
     settle(page, 300)
     page.screenshot(path=str(OUT / "flow_3_select_m04.png"))
     page.keyboard.press("Enter")
-    settle(page, 700)
+    mid_y = page.evaluate("(() => { const c = window.__yof.ctx(4).config.camera; return (c.select.y + c.field.eyeY) / 2; })()")
+    page.wait_for_function(f"window.__yof.state !== 'DROP' || window.__yof.cam[1] < {mid_y}", timeout=120000)
     page.screenshot(path=str(OUT / "flow_4_drop_mid.png"))
     wait_state(page, "FIELD")
     settle(page, 600)
@@ -120,12 +127,12 @@ def run_flow(page, base, errors):
     pot = page.evaluate("(() => { const p = window.__yof.ctx(4).config.w04.potPos; return window.__yof.project(4, [p[0], 0.35, p[2]]); })()")
     page.mouse.click(pot[0], pot[1])
     try:
-        page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=30000)
+        page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=120000)
     except Exception:  # noqa: BLE001 - reported below as a flow error
         pass
     settle(page, 400)
     page.screenshot(path=str(OUT / "flow_6_field_click.png"))
-    page.wait_for_function("!window.__yof.busy", timeout=30000)
+    page.wait_for_function("!window.__yof.busy", timeout=120000)
     page.keyboard.press("ArrowRight")
     wait_state(page, "SWITCH")
     wait_state(page, "FIELD")

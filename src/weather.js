@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { SECTOR_COUNT, SECTOR_RAD, headingOfIndex, indexOfMonth } from './layout.js';
+import { createFrostSparkles, updateFrost, FROST_INDEX } from './frost.js';
 
 const W = CONFIG.weather;
 const L = CONFIG.layout;
@@ -66,7 +67,10 @@ const vertexShader = /* glsl */`
     vec3 p = vec3(sin(h) * r, y, -cos(h) * r);
     vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
     float d = -mvPosition.z;
-    gl_PointSize = min(uSize * uScale / max(d, 0.1), 512.0);
+    // 멀리(SELECT ≈ 300 m)서도 보이게 최소 픽셀 크기 — 대신 키운 만큼 옅게 (선형: 면적 보정의 절반쯤)
+    float px = uSize * uScale / max(d, 0.1);
+    gl_PointSize = clamp(px, ${W.minPx.toFixed(2)}, 512.0);
+    vAlpha *= min(px / ${W.minPx.toFixed(2)}, 1.0);
     vAlpha *= smoothstep(${W.nearFade.toFixed(1)}, ${(W.nearFade * 3).toFixed(1)}, d);
     vSeed = seed;
     gl_Position = projectionMatrix * mvPosition;
@@ -196,9 +200,16 @@ export function createWeather(scene) {
     .map((c, n) => makeSystem(c, n));
   systems.forEach((s) => group.add(s.points));
 
+  // 11월 서리 DLA: 자란 성에 가지 위 반짝이 (지면 무늬는 world.js 11월 부채꼴 재질)
+  const sparkles = createFrostSparkles();
+  sparkles.uniforms.uScale.value = pixelScale();
+  group.add(sparkles.points);
+  let lastT = performance.now() / 1000;
+
   window.addEventListener('resize', () => {
     const sc = pixelScale();
     systems.forEach((s) => { s.uniforms.uScale.value = sc; });
+    sparkles.uniforms.uScale.value = sc;
   });
 
   /**
@@ -207,21 +218,33 @@ export function createWeather(scene) {
    * @param camY  카메라 높이
    * @param mult  작품 override의 weather 배율 (기본 1)
    */
+  function strength(index, f, intro, field, mult) {
+    let d = Math.abs(f - index) % SECTOR_COUNT;
+    d = Math.min(d, SECTOR_COUNT - d);
+    const near = THREE.MathUtils.clamp(1 - d / W.width, 0, 1);
+    let w = THREE.MathUtils.lerp(W.base, 1, near * near * (3 - 2 * near));
+    w = THREE.MathUtils.lerp(w, W.introMix, intro);
+    if (field) w *= W.fieldMix;
+    return w * mult;
+  }
+
   function update(f, intro, camY, mult = 1) {
     const t = performance.now() / 1000;
+    const dt = Math.min(t - lastT, 0.1);
+    lastT = t;
     const field = camY < W.fieldY;
     for (const s of systems) {
-      let d = Math.abs(f - s.index) % SECTOR_COUNT;
-      d = Math.min(d, SECTOR_COUNT - d);
-      const near = THREE.MathUtils.clamp(1 - d / W.width, 0, 1);
-      let w = THREE.MathUtils.lerp(W.base, 1, near * near * (3 - 2 * near));
-      w = THREE.MathUtils.lerp(w, W.introMix, intro);
-      if (field) w *= W.fieldMix;
-      w *= mult;
+      const w = strength(s.index, f, intro, field, mult);
       s.uniforms.uTime.value = t;
       s.uniforms.uOpacity.value = s.cfg.opacity * w;
       s.points.visible = w > 0.001;
     }
+    // 서리: 자람은 작품 override와 무관(지면 무늬), 반짝이만 날씨 세기를 따름
+    updateFrost(f, intro, dt);
+    const ws = strength(FROST_INDEX, f, intro, false, mult);
+    sparkles.uniforms.uTime.value = t;
+    sparkles.uniforms.uOpacity.value = ws;
+    sparkles.points.visible = ws > 0.001;
   }
 
   return { group, update };

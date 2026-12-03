@@ -7,6 +7,7 @@ import { CONFIG } from './config.js';
 import { SECTOR_COUNT } from './layout.js';
 import { loadGLB } from './loader.js';
 import { createSigns } from './signs.js';
+import { createNoise } from './algo/noise.js';
 
 const M = CONFIG.barnModel;
 // 바깥으로 열리는 회전 부호 (생성기: L = 경첩 -X, B = 뒤쪽 끝)
@@ -159,29 +160,75 @@ function buildRig(root) {
   };
 }
 
-/** 굴뚝 연기: 둥근 점 스프라이트가 올라가며 퍼지고 사라진다. amount 0이면 새로 안 나옴 */
+/**
+ * 굴뚝 연기 = Curl Noise (#07, design-barn §2 배치 2): 입자가 위로 뜨면서 발산 없는 curl3 장을 따라 소용돌이친다.
+ * 장은 시간에 따라 아래로 흘러(scroll) 같은 자리라도 모양이 계속 바뀐다. amount 0이면 새로 안 나옴.
+ * 입자 수 = barnModel.smokeCount (6월에만 켜짐) — 위치 적분만 CPU, 크기·투명도·색은 셰이더(나이 attribute).
+ */
 function createSmoke(parent) {
   const N = M.smokeCount;
+  const C = M.smokeCurl;
+  const noise = createNoise(C.seed);
   const pos = new Float32Array(N * 3);
-  const col = new Float32Array(N * 4);
-  const age = new Float32Array(N).fill(-1);       // -1 = 쉬는 중
-  const drift = new Float32Array(N * 2);
+  const life = new Float32Array(N).fill(-1);      // 0..1 나이 비율, -1 = 쉬는 중
+  const seed = new Float32Array(N);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  geo.setAttribute('aLife', new THREE.BufferAttribute(life, 1));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
 
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+    uSize: { value: new THREE.Vector2(...M.smokeSize) },
+    uScale: { value: 1 },
+    uOpacity: { value: M.smokeOpacity },
+    uColor0: { value: new THREE.Color(M.smokeColor[0]) },
+    uColor1: { value: new THREE.Color(M.smokeColor[1]) },
+  }]);
+  const pixelScale = () => (window.innerHeight * Math.min(window.devicePixelRatio, 2))
+    / (2 * Math.tan(THREE.MathUtils.degToRad(CONFIG.camera.fov) / 2));
+  uniforms.uScale.value = pixelScale();
+  window.addEventListener('resize', () => { uniforms.uScale.value = pixelScale(); });
 
-  const mat = new THREE.PointsMaterial({
-    size: M.smokeSize, map: new THREE.CanvasTexture(c), vertexColors: true,
-    transparent: true, depthWrite: false, color: '#E4DFD6',
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    vertexShader: /* glsl */`
+      attribute float aLife;
+      attribute float aSeed;
+      uniform vec2 uSize;
+      uniform float uScale;
+      varying float vLife;
+      varying float vSeed;
+      #include <fog_pars_vertex>
+      void main() {
+        vLife = aLife;
+        vSeed = aSeed;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        float size = mix(uSize.x, uSize.y, sqrt(max(aLife, 0.0))) * (0.8 + 0.4 * aSeed);
+        gl_PointSize = aLife < 0.0 ? 0.0 : min(size * uScale / max(-mvPosition.z, 0.1), 256.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uOpacity;
+      uniform vec3 uColor0;
+      uniform vec3 uColor1;
+      varying float vLife;
+      varying float vSeed;
+      #include <fog_pars_fragment>
+      void main() {
+        if (vLife < 0.0) discard;
+        vec2 p = gl_PointCoord - 0.5;
+        float d = length(p) * 2.0;
+        float m = (1.0 - smoothstep(0.2, 1.0, d)) * (0.85 + 0.15 * sin(vSeed * 40.0 + p.x * 9.0));
+        float a = m * smoothstep(0.0, 0.12, vLife) * (1.0 - smoothstep(0.45, 1.0, vLife)) * uOpacity;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(mix(uColor0, uColor1, vLife), a);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
   });
   const points = new THREE.Points(geo, mat);
   points.name = 'barn_smoke_particles';
@@ -189,33 +236,41 @@ function createSmoke(parent) {
   points.raycast = () => {};                     // 연기는 클릭 대상 아님
   parent.add(points);
 
+  const v = [0, 0, 0];
   let spawnAcc = 0;
+  let alive = 0;
+  let t = 0;
   return {
     update(dt, amount) {
-      points.visible = amount > 0.001 || age.some((a) => a >= 0);
+      points.visible = amount > 0.001 || alive > 0;
       if (!points.visible) return;
-      spawnAcc += dt * amount * (N / M.smokeLife);
+      t += dt;
+      spawnAcc = Math.min(spawnAcc + dt * amount * (N / M.smokeLife), 1);
+      alive = 0;
+      const f = C.freq;
       for (let i = 0; i < N; i++) {
-        if (age[i] < 0) {
+        if (life[i] < 0) {
           if (spawnAcc < 1) continue;
           spawnAcc -= 1;
-          age[i] = 0;
-          pos.set([0, 0, 0], i * 3);
-          drift[i * 2] = (Math.random() - 0.5) * M.smokeSpread;
-          drift[i * 2 + 1] = (Math.random() - 0.5) * M.smokeSpread;
+          life[i] = 0;
+          seed[i] = Math.random();
+          const a = Math.random() * Math.PI * 2, r = Math.random() * M.smokeSpread;
+          pos.set([Math.cos(a) * r, 0, Math.sin(a) * r], i * 3);
         }
-        age[i] += dt;
-        const life = age[i] / M.smokeLife;
-        if (life >= 1) { age[i] = -1; col[i * 4 + 3] = 0; continue; }
-        pos[i * 3] += drift[i * 2] * dt;
-        pos[i * 3 + 1] += M.smokeRise * dt;
-        pos[i * 3 + 2] += drift[i * 2 + 1] * dt;
-        const a = Math.min(life * 6, 1) * (1 - life) * 0.55;
-        col.set([1, 1, 1, a], i * 4);
+        life[i] += dt / M.smokeLife;
+        if (life[i] >= 1) { life[i] = -1; continue; }
+        alive++;
+        const k = i * 3;
+        // curl3 장을 시간에 따라 아래로 흘려(scroll) 샘플 → 오르는 연기에 소용돌이. 높이 올라갈수록 세게
+        noise.curl3(pos[k] * f, (pos[k + 1] - t * C.scroll) * f, pos[k + 2] * f + seed[i] * C.split, 1e-3, v);
+        const amp = C.amp * (0.35 + 0.65 * Math.min(life[i] * 2, 1));
+        pos[k] += v[0] * amp * dt + M.smokeWind[0] * life[i] * dt;
+        pos[k + 1] += (M.smokeRise * (1 - 0.5 * life[i]) + v[1] * amp * 0.5) * dt;
+        pos[k + 2] += v[2] * amp * dt + M.smokeWind[1] * life[i] * dt;
       }
-      spawnAcc = Math.min(spawnAcc, 1);
       geo.attributes.position.needsUpdate = true;
-      geo.attributes.color.needsUpdate = true;
+      geo.attributes.aLife.needsUpdate = true;
+      geo.attributes.aSeed.needsUpdate = true;
     },
   };
 }

@@ -49,13 +49,18 @@ description: >-
 - 배치 1 작품은 밭 가운데 소품 위주 — 배치 2에서 밭 전체 + 알고리즘으로 확장. 각 mXX.md 앞 절(배치 1 결정)은 §배치 2 퀄업과 다르면 퀄업이 이김
 
 ## 5. 코드 위치
-- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
-- 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js`·`m12.js` 구현됨 (각 보조 파일 §파일). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
+- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh, 지면 빛·등고선·가지 = 작품 안 셰이더 · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
+- 배치 2 (wt-d): 5월 = 부채꼴 격자 Sandpile + CA (`m05.md` §구현 결정) · 6월 = 해바라기 무리 + 두 송이 Phyllotaxis + 입자 (`m06.md` §구현 결정). 두 작품 모두 클릭 판정을 광선 계산으로 직접 하고 메시 `raycast`를 끔
+- 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js`·`m12.js` 구현됨 (각 보조 파일 §파일). 배치 2 wt-e: m09 = fBm 대지 메시·Flow Field 유선 셰이더·Poisson Bridson 한 걸음, m10 = 인스턴싱 선 상자·Boids(격자 버킷)·Easing 고요 (`m09.md`·`m10.md` §구현). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
 - 모든 달 구현됨 (배치 1). `works/_placeholder.js`는 남아 있으나 쓰는 작품 없음
+- 배치 2 wt-f: `m11.js` = WFC 풀이기 + 바닥 셰이더(데이터 텍스처 `texelFetch`) + 작물 3D Voronoi 조각 정점 셰이더 — 상세 `m11.md` §알고리즘·§파일
+- 배치 2 wt-f: `m12.js` = Space Colonization 풀이기(결정적, `uGrow` 하나로 재생) + 가지·작물 InstancedMesh 정점 셰이더 + 소원 글자 → 씨앗 Shape Morphing 점 셰이더 — 상세 `m12.md` §알고리즘·§파일
 
 ## 6. 알려진 함정
 - 헤드리스 스크린샷은 ~6 fps + main의 dt 상한 0.1 s → 시뮬 시간이 실제보다 느림 (ctx.view 2.4 s 이동 ≈ 실제 4 s). 인터랙션 촬영 때 기다리는 시간을 넉넉히
 - 가는 잎(m05 잡초)은 레이캐스트로 맞히기 어려움 → 광선 근접 고르기 (`m05.js` pick)
+- InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 (three는 오브젝트 단위로만 면 방향을 뒤집음) — 뒤집기 대신 회전으로 변화
+- 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침(소켓 대기열 5) → `__yof.ready` 타임아웃. 다시 돌리면 됨
 - `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`
 
 ## 7. 관련 스킬
@@ -65,4 +70,4 @@ description: >-
 | `blender-model` | [B] 오브젝트 생성 |
 | `design-ui` | 카드·도장 |
 
-<!-- provenance: reference/기획서_v2.md §5 / synced_date: 2026-12-03 -->
+<!-- provenance: reference/기획서_v2.md §5 / synced_date: 2026-12-04 (배치 2 wt-f m11·m12) -->

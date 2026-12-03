@@ -3,7 +3,7 @@
 // 조명·안개·태양: 카메라가 바라보는 방향 f(연속 밭 인덱스)로 같은 smoothstep 보간.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { SECTOR_COUNT, SECTOR_RAD, headingOfIndex, polar } from './layout.js';
+import { SECTOR_COUNT, SECTOR_RAD, MID_R, headingOfIndex, polar } from './layout.js';
 import { createWeather } from './weather.js';
 import { BACKDROP } from './world.js';
 
@@ -123,6 +123,8 @@ export function createSky(scene) {
   dome.name = 'sky_dome';
   dome.renderOrder = 1;   // 불투명 물체 뒤에 그림 → 가려진 픽셀은 셰이딩 안 함 (깊이 테스트, 돔 반지름 < far)
   dome.frustumCulled = false;
+  // 돔은 카메라를 따라다닌다: 원점 고정이면 SELECT(마당 중심에서 ~250 m)에서 반대쪽 돔이 camera.far 밖 → 검게 잘림
+  dome.onBeforeRender = (_r, _s, cam) => { dome.position.copy(cam.position); dome.updateMatrixWorld(); };
   scene.add(dome);
 
   scene.fog = new THREE.Fog(0x000000, S.fogNear, S.fogFar);
@@ -138,6 +140,8 @@ export function createSky(scene) {
   sc.left = -SH.extent; sc.right = SH.extent; sc.top = SH.extent; sc.bottom = -SH.extent;
   sc.near = SH.dist - SH.depth; sc.far = SH.dist + SH.depth;
   sc.updateProjectionMatrix();
+  const shadowAt = new THREE.Vector3();   // 그림자 카메라 중심 (follow면 바라보는 밭 쪽으로)
+  const texel = (SH.extent * 2) / SH.mapSize;
   const fill = new THREE.DirectionalLight(0xffffff, LI.fill);
   const rim = new THREE.DirectionalLight(0xffffff, LI.rim);
   scene.add(hemi, key, key.target, fill, rim);
@@ -189,7 +193,7 @@ export function createSky(scene) {
     // 배경색: 낮은 카메라(FIELD) = 지평선색, 높은 카메라(SELECT) = 하늘 가운데색 (화면 위쪽 띠가 하늘 그라디언트처럼)
     const high = THREE.MathUtils.smoothstep(camY, S.backdropY[0], S.backdropY[1]);
     BACKDROP.color.value.copy(cHor).lerp(cMid, high).lerp(INTRO, intro);
-    const extra = Math.max(0, camY - CONFIG.camera.select.y) * 1.5;
+    const extra = Math.max(0, camY - CONFIG.camera.select.y) * S.fogHeightGain;
     scene.fog.near = S.fogNear * fogScale + extra;
     scene.fog.far = S.fogFar * fogScale + extra;
 
@@ -198,7 +202,12 @@ export function createSky(scene) {
     inten = THREE.MathUtils.lerp(inten, S.introSunIntensity, intro);
     const h = headingOfIndex(f);
     const e = THREE.MathUtils.degToRad(Math.max(elev, S.lightMinElev));
-    polar(h, Math.cos(e) * S.shadow.dist, Math.sin(e) * S.shadow.dist, key.position);
+    // 그림자 카메라 중심: follow = 바라보는 밭 쪽(마당 중심에서 MID_R × follow), 아니면 원점. 텍셀 단위로 맞춰 회전 중 반짝임 줄임
+    polar(h, MID_R * SH.follow, 0, shadowAt);
+    shadowAt.x = Math.round(shadowAt.x / texel) * texel;
+    shadowAt.z = Math.round(shadowAt.z / texel) * texel;
+    key.target.position.copy(shadowAt);
+    polar(h, Math.cos(e) * SH.dist, Math.sin(e) * SH.dist, key.position).add(shadowAt);
     const warm = 1 - THREE.MathUtils.clamp(elev / 50, 0, 1);   // 낮은 해일수록 지평선색
     key.color.copy(WHITE).lerp(cHor, 0.15 + 0.55 * warm).lerp(INTRO_LIGHT, intro);
     key.intensity = LI.key * Math.max(inten, 0.08);

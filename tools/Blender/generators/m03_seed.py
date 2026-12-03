@@ -24,7 +24,7 @@ from common.child_mesh import finalize_child
 from common.generator import finalize_single, run_generator
 from common.palette import SPROUT, mat
 
-SEED_GLOW = "#FFE2A8"        # warm seed (local color, see m03_furrow note)
+SEED_GLOW = "#FFE2A8"        # warm seed (local color, palette.py not used - see m03_ridge.py)
 SEED_R = 0.16
 SEED_STRETCH = 1.3
 SPROUT_PIVOT = (0.0, 0.0, 0.36)

@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { SECTOR_COUNT, SECTOR_RAD, headingOfIndex, headingOfPoint, polar, MID_R, indexOfMonth } from './layout.js';
+import { poissonDisk } from './algo/poisson.js';
+import { applyFrost, FROST_INDEX } from './frost.js';
 
 const L = CONFIG.layout;
 const G = CONFIG.ground;
@@ -148,6 +150,7 @@ export function createWorld(scene) {
     ).rotateX(-Math.PI / 2);
     paintVertices(geo, W2.groundNoise);
     const mat = new THREE.MeshStandardMaterial({ color: G.sectors[i], roughness: 1, vertexColors: true });
+    if (i === FROST_INDEX) applyFrost(mat);   // 11월 서리 = DLA 성에 (src/frost.js)
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `sector_${i}`;
     mesh.userData.pick = 'sector';
@@ -198,7 +201,7 @@ export function createWorld(scene) {
   };
 }
 
-// ---------- 바람에 흔들리는 풀 (마당 둘레·길가) — InstancedMesh 하나 ----------
+// ---------- 바람에 흔들리는 풀 (마당 둘레·길가) — Poisson Disk 포기 배치, InstancedMesh 하나 ----------
 function bladeGeometry() {
   // 3단 가늘어지는 잎 (y 0..1, 폭 1) + 밑동 어둡게
   const ys = [0, 0.35, 0.7, 1];
@@ -228,31 +231,60 @@ function createGrass() {
   const GR = W2.grass;
   const colors = GR.colors.map((c) => new THREE.Color(c));
   const rnd = rand(7);
-  const items = [];   // { x, z, i0, i1, k }
+  const items = [];   // 잎 하나 = { x, z, i0, i1, k, near(0..1 길가·마당 쪽일수록 1) }
+  const sparse = new Set(GR.sparseMonths.map(indexOfMonth));
 
-  // 마당 둘레: 마당 가장자리 안팎 띠, 가까운 두 달 색 보간
-  for (let n = 0; n < GR.yardCount; n++) {
-    const h = rnd() * Math.PI * 2;
-    const r = L.yardR + (rnd() - 0.45) * 1.6 * (0.4 + rnd());
-    const p = polar(h, r);
-    items.push({ x: p.x, z: p.z, ...sectorBlend(h) });
+  /** 포기 중심(Poisson 점) 하나 → 잎 n장을 tuft 반지름 안에 흩음 */
+  function tuft(cx, cz, n, blend, near) {
+    for (let b = 0; b < n; b++) {
+      const a = rnd() * Math.PI * 2;
+      const d = GR.tuft * Math.sqrt(rnd());
+      items.push({ x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, ...blend, near });
+    }
   }
-  // 흙길 양쪽: 그 쪽 밭 색
-  const pathLen = L.outerR - L.yardR;
-  const perSide = Math.round(pathLen * GR.pathPerM);
+  const bladeCount = ([a, b], t) => Math.max(1, Math.round(THREE.MathUtils.lerp(a, b, t) + (rnd() - 0.5)));
+
+  // 마당 둘레: 마당 가장자리 안팎 띠 (Poisson Disk), 가까운 두 달 색 보간
+  {
+    const Y = GR.yard;
+    const r0 = L.yardR + Y.band[0], r1 = L.yardR + Y.band[1];
+    const pts = poissonDisk({
+      minDist: Y.minDist,
+      bounds: { minX: -r1, maxX: r1, minZ: -r1, maxZ: r1 },
+      contains: (x, z) => { const r = Math.hypot(x, z); return r >= r0 && r <= r1; },
+      seed: 101,
+    });
+    for (let n = 0; n < pts.length; n += 2) {
+      const x = pts[n], z = pts[n + 1];
+      const edge = 1 - Math.abs(Math.hypot(x, z) - L.yardR) / Math.max(-Y.band[0], Y.band[1]);   // 가장자리 = 1
+      tuft(x, z, bladeCount(Y.blades, 1 - edge), sectorBlend(headingOfPoint(x, z)), edge);
+    }
+  }
+
+  // 흙길 양쪽: 길 따라 (s, off) 띠를 Poisson Disk로 채움 — 그 쪽 밭 색. 길가에 가까울수록 포기가 큼
+  const P = GR.path;
   for (let i = 0; i < SECTOR_COUNT; i++) {
     const h = headingOfIndex(i) + SECTOR_RAD / 2;
     for (const side of [-1, 1]) {
       const owner = side < 0 ? i : (i + 1) % SECTOR_COUNT;
-      for (let n = 0; n < perSide; n++) {
-        const s = L.yardR + 0.5 + rnd() * (pathLen - 1);
-        const off = side * (L.pathWidth / 2 + 0.05 + Math.pow(rnd(), 1.8) * 1.3);
-        const x = Math.sin(h) * s + Math.cos(h) * off;
-        const z = -Math.cos(h) * s + Math.sin(h) * off;
-        items.push({ x, z, i0: owner, i1: owner, k: 0 });
+      const sMax = sparse.has(owner) ? L.yardR + GR.sparseReach : L.outerR - 0.5;
+      const o0 = L.pathWidth / 2 + 0.05;
+      const pts = poissonDisk({
+        minDist: P.minDist,
+        bounds: { minX: L.yardR + 0.3, maxX: sMax, minZ: o0, maxZ: o0 + P.band },
+        seed: 200 + i * 2 + (side > 0 ? 1 : 0),
+      });
+      const blend = { i0: owner, i1: owner, k: 0 };
+      for (let n = 0; n < pts.length; n += 2) {
+        const s = pts[n];
+        const t = (pts[n + 1] - o0) / P.band;   // 0 = 길가
+        const off = side * pts[n + 1];
+        tuft(Math.sin(h) * s + Math.cos(h) * off, -Math.cos(h) * s + Math.sin(h) * off,
+          bladeCount(P.blades, t), blend, 1 - t);
       }
     }
   }
+  if (items.length > GR.maxBlades) items.length = GR.maxBlades;
 
   const geo = bladeGeometry();
   const windAttr = new Float32Array(items.length);
@@ -283,7 +315,7 @@ function createGrass() {
   const pos = new THREE.Vector3();
   const c = new THREE.Color();
   items.forEach((it, n) => {
-    const hgt = THREE.MathUtils.lerp(GR.height[0], GR.height[1], rnd());
+    const hgt = THREE.MathUtils.lerp(GR.height[0], GR.height[1], rnd()) * (0.75 + 0.25 * it.near);
     e.set((rnd() - 0.5) * 0.35, rnd() * Math.PI, (rnd() - 0.5) * 0.35);
     q.setFromEuler(e);
     sc.set(GR.width * (0.7 + rnd() * 0.6) * 2, hgt, 1);
