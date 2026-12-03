@@ -22,9 +22,8 @@ FIELD --←/→--> SWITCH(RISE → 하늘 이동 → DROP) --> 옆 달 FIELD
 ```
 ### INTRO
 - 시작 = 정수리 부감 y≈320, 시선 수직 아래(원 전체가 원 그래프로 보임)
-- 6초 ease-in-out: y 320 → 70, 시선각 90° → 35°, 3월 정면에서 멈춤 → SELECT
+- 6초 ease-in-out: y 320 → 70, 시선각 90° → 29°(= SELECT 포즈 y70·거리 127.5), 3월 정면에서 멈춤 → SELECT — 사용자 확정 2026-12-03: SELECT 포즈 유지, 기획서의 35°는 29°로 정정
   - 구현(배치 1): 높이 먼저(inOutSine)·수평은 늦게(inOutCubic) → 원 그래프 부감을 오래 보여 준 뒤 기울어짐. 시작 heading −0.35 rad에서 3월 정면으로 살짝 감아 돎(`intro.twist`, 0 = 끔) [Claude 추가 — 사용자 눈 확인]
-  - 실제 끝 시선각 = 29° (SELECT 포즈 y70·거리 127.5 기준). 35°와 차이 → §3
 - 클릭/아무 키 = 1초로 단축 (지금 속도를 살려 ease-out 감속 도착, 하늘 intro 색도 그 자리에서 이어서 걷힘)
 
 ### SELECT
@@ -51,7 +50,6 @@ FIELD --←/→--> SWITCH(RISE → 하늘 이동 → DROP) --> 옆 달 FIELD
 
 ## 3. UNRESOLVED
 - 효과음 사용 여부(사운드 미정) — 자리는 있음: `hooks.onSfx(name, info)` (main.js 빈 함수)
-- INTRO 끝 시선각: 기획 35° vs 실제 29°(SELECT 포즈 그대로) — 사용자 확인 대기
 
 ## 4. 충돌 주의
 - 밭길 따라 걷기·트랙터 운전 이동 폐기/보류
