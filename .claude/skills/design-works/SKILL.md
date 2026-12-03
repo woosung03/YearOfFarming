@@ -41,7 +41,7 @@ description: >-
 
 ## 5. 코드 위치
 - `works/m03.js … m12.js` = 배치 0 자리표시(`works/_placeholder.js` 받침 + 큐브, 클릭 → 도장). 계약 = `design-overview` §2-5 · `src/ctx.js`
-- 배치 1 wt-e: `works/m09.js`·`m10.js` 구현됨 (각 보조 파일 §파일). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
+- 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js` 구현됨 (각 보조 파일 §파일). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
 
 ## 6. 알려진 함정
 - 없음

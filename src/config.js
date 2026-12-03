@@ -146,4 +146,30 @@ export const CONFIG = Object.freeze({
       colors: Object.freeze(['#C8642A', '#A8432A', '#D89A3A', '#8A5A34']),
     }),
   }),
+
+  // --- 11월 쇄신 작품 (design-works m11.md, wt-e) [초안] --------------------
+  w11: Object.freeze({
+    // 옛 작물 줄 (X 방향) — 쟁기는 x0 → x1로 지나감
+    crops: Object.freeze({
+      rows: Object.freeze([-3.2, -1.8, -0.4, 1.0, 2.4]),   // 줄 z
+      xMin: -5, xMax: 5, step: 1.1,                       // 줄 안 간격
+      jitter: 0.18, scaleMin: 0.85, scaleMax: 1.15, lean: 0.18,
+      sinkDur: 0.9,                                       // 흙으로 돌아가는 시간 (s)
+      leftover: 0.2,                                      // 끝내 남는 조각 비율 (아깝지만 버림)
+    }),
+    // 새 고랑 = 옛 줄 사이 (청사진 윤곽 → 쟁기 뒤로 실제 둔덕이 그려짐)
+    furrows: Object.freeze({
+      rows: Object.freeze([-2.5, -1.1, 0.3, 1.7]),
+      xMin: -5.6, xMax: 5.6, width: 0.6, ridgeH: 0.2,
+      soil: '#7A6654',                                    // 서리 낀 갓 뒤집은 흙 (꼭대기 밝게)
+    }),
+    grid: Object.freeze({ xMin: -8, xMax: 8, zMin: -5, zMax: 4, step: 0.5 }),   // 설계도 모눈
+    blueprint: '#6FA8FF', blueprintDim: '#3E5F8A',       // 밝은 윤곽 / 모눈 (palette BLUEPRINT)
+    gridOpacity: 0.32, outlineOpacity: 0.85,
+    plow: Object.freeze({ x0: -7.5, x1: 7.5, z: 3.3, dur: 6.0, bob: 0.03 }),    // 맨 앞줄 앞을 지나감, 지나가는 시간 (s)
+    sparkle: Object.freeze({ wait: 0.6, dur: 3.0, fade: 1.6, size: 0.7, color: '#CFE2FF' }),   // 남은 조각 반짝임
+    rewind: 2.0,                                          // 되감기 속도 배수
+    frost: Object.freeze({ count: 260, halfX: 9, zMin: -6, zMax: 6, top: 3.5, size: 0.09, color: '#E6F0FF', drift: 0.12 }),
+    clickPx: 6,
+  }),
 });
