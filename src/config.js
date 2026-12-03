@@ -374,29 +374,64 @@ export const CONFIG = Object.freeze({
     }),
   }),
 
-  // --- 11월 쇄신 작품 (design-works m11.md, wt-e) [초안] --------------------
+  // --- 11월 쇄신 작품 (design-works m11.md, 배치 2 wt-f) [초안] --------------
+  // 작품 로컬: 마당 중심 = (0, 0, +87.5), 부채꼴 반지름 15~160 (sector.contains)
   w11: Object.freeze({
-    // 옛 작물 줄 (X 방향) — 쟁기는 x0 → x1로 지나감
+    // 쟁기: 밭을 가로질러 3줄 왕복 (줄 z = passes, 마당 쪽부터). 줄 끝에서는 흙길을 따라 다음 줄로
+    plow: Object.freeze({
+      passes: Object.freeze([36, -8, -50]), // 갈아엎는 줄의 로컬 z (m)
+      edge: 3,                              // 흙길에서 떨어져 도는 거리 (m)
+      speed: 40, transitSpeed: 80,          // 갈아엎을 때 / 다음 줄로 옮길 때 (m/s, 타임랩스)
+      turn: 0.35,                           // 모서리에서 방향을 트는 시간 반폭 (s)
+      scale: 4,                             // m11_plow.glb (길이 2.5 m) 배율
+      bob: 0.03,                            // 흙 위 덜컹임 (glb 단위)
+      glow: 16, glowColor: '#6FA8FF',       // 밤에 쟁기를 읽히게 하는 밑 빛 (m)
+    }),
+    // 옛 작물: 호를 따라 줄지어 (옛 프로젝트의 정돈된 줄)
     crops: Object.freeze({
-      rows: Object.freeze([-3.2, -1.8, -0.4, 1.0, 2.4]),   // 줄 z
-      xMin: -5, xMax: 5, step: 1.1,                       // 줄 안 간격
-      jitter: 0.18, scaleMin: 0.85, scaleMax: 1.15, lean: 0.18,
-      sinkDur: 0.9,                                       // 흙으로 돌아가는 시간 (s)
-      leftover: 0.2,                                      // 끝내 남는 조각 비율 (아깝지만 버림)
+      r0: 19, r1: 156, rowGap: 5,           // 줄 반지름 범위·간격 (m)
+      gap: 3.8,                             // 줄 안 간격 (m)
+      edge: 2.2,                            // 흙길에서 떨어지는 거리 (m)
+      jitter: 0.7,
+      scaleMin: 2.0, scaleMax: 2.7,         // m11_oldcrop.glb (높이 1.13 m) 배율
+      lean: 0.18,
+      shards: 6,                            // 보조 Voronoi: 작물 하나를 나누는 조각 수
+      breakDur: 1.5,                        // 조각나 가라앉는 시간 (s)
+      jitterAt: 0.25,                       // 같은 땅 조각 안에서 늦는 정도 (s)
+      leftCrops: 0.22,                      // 남는 조각을 가진 작물 비율
+      leftShards: 0.5,                      // 그 작물에서 끝내 남는 조각 비율 (아깝지만 버림)
+      night: '#2A3550', nightGlow: 0.35,    // 밤에도 실루엣이 읽히게 아주 약한 자체 발광
+      glow: '#CFE2FF',                      // 갈라질 때 번쩍임 · 남은 조각 반짝임
     }),
-    // 새 고랑 = 옛 줄 사이 (청사진 윤곽 → 쟁기 뒤로 실제 둔덕이 그려짐)
-    furrows: Object.freeze({
-      rows: Object.freeze([-2.5, -1.1, 0.3, 1.7]),
-      xMin: -5.6, xMax: 5.6, width: 0.6, ridgeH: 0.2,
-      soil: '#7A6654',                                    // 서리 낀 갓 뒤집은 흙 (꼭대기 밝게)
+    // 보조 Voronoi: 옛 밭을 땅 조각으로 나눔 (지터 격자 씨앗) — 쟁기 줄에서 균열이 퍼짐
+    voronoi: Object.freeze({
+      cell: 13, jitter: 0.4,                // 씨앗 격자 간격 (m), 칸 안 흔들림 비율
+      crackSpeed: 24,                       // 쟁기 줄에서 균열이 퍼지는 빠르기 (m/s)
+      crackW: 0.12,                         // 균열 선 반폭 (m)
+      soil: '#2B2420', soilAlpha: 0.42,     // 갈아엎은 흙 (조각이 가라앉은 자리)
+      crack: '#141010', crackHot: '#DDEBFF',
     }),
-    grid: Object.freeze({ xMin: -8, xMax: 8, zMin: -5, zMax: 4, step: 0.5 }),   // 설계도 모눈
-    blueprint: '#6FA8FF', blueprintDim: '#3E5F8A',       // 밝은 윤곽 / 모눈 (palette BLUEPRINT)
-    gridOpacity: 0.32, outlineOpacity: 0.85,
-    plow: Object.freeze({ x0: -7.5, x1: 7.5, z: 3.3, dur: 6.0, bob: 0.03 }),    // 맨 앞줄 앞을 지나감, 지나가는 시간 (s)
-    sparkle: Object.freeze({ wait: 0.6, dur: 3.0, fade: 1.6, size: 0.7, color: '#CFE2FF' }),   // 남은 조각 반짝임
-    rewind: 2.0,                                          // 되감기 속도 배수
-    frost: Object.freeze({ count: 260, halfX: 9, zMin: -6, zMax: 6, top: 3.5, size: 0.09, color: '#E6F0FF', drift: 0.12 }),
+    // 주 WFC: 부채꼴 로그-극좌표 격자 (칸이 거의 정사각, 밭 가운데 ≈ 8 m)
+    wfc: Object.freeze({
+      cols: 8, r0: 15.5, r1: 159.5,         // 각도 칸 수, 격자 반지름 범위 (고리 수는 정사각에 가깝게 자동)
+      // 타일 가중치: 빈 칸 · 직선(지름 방향) · 직선(호 방향) · 굽은 고랑 4 · 교차
+      weights: Object.freeze([2.2, 2.4, 3.4, 1.3, 1.3, 1.3, 1.3, 0.5]),
+      seed: 1111,
+      stepDt: 0.05,                         // 쟁기가 지나는 동안 칸 하나 결정 간격 (s)
+      spreadDur: 3.2,                       // 쟁기가 끝난 뒤 나머지 칸이 다 결정되는 시간 (s)
+      flash: 0.45,                          // 결정 순간 번쩍임 (s)
+      // focus 미리보기: 칸 하나씩 결정 → 잠깐 머묾 → 하나씩 지워짐 → 쉼 (반복)
+      preview: Object.freeze({ step: 0.12, hold: 4, eraseStep: 0.05, rest: 1.5, flashSteps: 2.5, awareLead: 8 }),
+    }),
+    // 바닥 청사진 셰이더 (설계도 모눈 + 격자 + 고랑 선)
+    blueprint: '#6FA8FF', blueprintDim: '#3E5F8A', flash: '#E8F2FF',   // palette BLUEPRINT
+    paperStep: 4,                           // 설계도 모눈 간격 (m)
+    alpha: Object.freeze({ paper: 0.22, grid: 0.4, stub: 0.55 }),
+    pathHalf: 1.0,                          // 흙길 쪽 가장자리를 비우는 거리 (m)
+    fogMix: 0.45,                           // 안개를 덜 받음 (부감에서 청사진이 읽히게)
+    // 남은 조각 빛무리 (Points)
+    sparkle: Object.freeze({ size: 2.4, color: '#CFE2FF', hold: 2.2, fade: 1.6 }),
+    rewind: 2.0,                            // 되감기 속도 배수
     clickPx: 6,
   }),
 
