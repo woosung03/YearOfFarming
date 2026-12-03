@@ -114,4 +114,36 @@ export const CONFIG = Object.freeze({
     // FIELD 진입 후 천천히 뒤로·위로 물러남 (ctx.view). target을 밭 바깥쪽(-Z)으로 둬서 헛간이 시야를 가리지 않게
     view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -52]), distance: 83, height: 13, dur: 12 }),
   }),
+
+  // --- 10월 해탈 작품 (design-works m10.md, wt-e) [초안] --------------------
+  w10: Object.freeze({
+    bench: Object.freeze([0, 0, 1.2]),      // 멈춘 작업대 (작품 로컬)
+    // 작업대 뒤 와이어프레임 상자 탑 (= 그려지지 않은 아트 에셋, 늘어나는 개발 항목)
+    tower: Object.freeze({
+      columns: Object.freeze([[-0.7, -0.9], [0.05, -1.5], [0.75, -0.8]]),   // 기둥 바닥 (x, z)
+      sizeMin: 0.55, sizeMax: 1.0,          // 상자 한 변 (m)
+      jitter: 0.16, yaw: 0.4,               // 쌓일 때 어긋남 (m, rad)
+      start: 15, max: 120,                  // 처음 상자 수, 최대 (그 뒤로는 안 늘어남)
+      addEvery: 2.2,                        // 관람 중(focus·field) 이 초마다 하나 추가
+      dropH: 1.4, dropDur: 0.7,             // 새 상자가 내려앉는 높이·시간
+      color: '#EFE4C8', glow: '#FFD98A',    // 선 색, 놓아주기 게이지가 찰수록 이 색으로
+      opacity: 0.9,
+      tremble: 0.035,                       // 게이지 가득일 때 탑 떨림 (m)
+    }),
+    release: Object.freeze({
+      hold: 3.0,                            // [초안] 게이지가 차는 시간 (s) — m10.md §미정
+      drain: 2.0,                           // 손을 떼면 차오른 속도의 이 배로 빠짐
+      rise: 0.8, accel: 0.25,               // 떠오르는 속도 (m/s), 가속 (m/s²)
+      spread: 0.6,                          // 바깥으로 흩어지는 속도 (m/s)
+      stagger: 3.0,                         // 아래 상자일수록 늦게 떠남 (s)
+      fade: 6.0,                            // 상자 하나가 사라지는 시간 (s)
+      lightIn: 1.5,                         // 다 사라진 뒤 빛이 켜지는 시간 (s)
+    }),
+    light: Object.freeze({ color: '#FFD98A', glow: 1.6, core: 0.06 }),   // 작업대 위 작은 빛 (스프라이트 크기·핵 반지름 m)
+    leaves: Object.freeze({
+      count: 70, halfX: 9, zMin: -9, zMax: 9, top: 8,   // 낙엽 영역 (작품 로컬)
+      fall: 0.55, drift: 0.45, size: 0.14,
+      colors: Object.freeze(['#C8642A', '#A8432A', '#D89A3A', '#8A5A34']),
+    }),
+  }),
 });
