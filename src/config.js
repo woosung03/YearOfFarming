@@ -81,4 +81,37 @@ export const CONFIG = Object.freeze({
     hemi: 0.55,
     key: 1.0, fill: 0.35, rim: 0.6,
   }),
+
+  // --- 9월 고뇌 작품 (design-works m09.md, wt-e) [초안] ---------------------
+  w09: Object.freeze({
+    scarecrow: Object.freeze([0, 0, 0]),   // 작품 로컬 (m)
+    sway: 0.03,                // 허수아비 바람 흔들림 (rad)
+    // 고랑: 부채꼴 쐐기를 따라 지평선까지 (9월만 바깥 경계 없음 → outerR 너머 horizonR까지)
+    furrow: Object.freeze({
+      innerGap: 1.0,           // 마당 가장자리에서 첫 고랑까지 (m)
+      edgeMargin: 1.1,         // 부채꼴 옆 경계(흙길)에서 띄움 (m)
+      horizonR: 520,           // 마지막 고랑의 반지름 (안개 너머)
+      spacing: 0.55,           // 고랑 간격 = 둔덕 밑변 폭 (m)
+      ridgeH: 0.22,            // 둔덕 높이 (m)
+      color: '#C49A52',
+      jitter: 0.07,            // 줄마다 밝기 흔들림
+    }),
+    grass: Object.freeze({
+      count: 900, rMax: 62,    // 마른 풀 포기 수, 마당 중심에서 최대 반지름
+      hMin: 0.3, hMax: 0.75,   // 포기 높이 (m)
+      color: '#CDB46E',
+      amp: 0.14, speed: 1.7,   // 바람 (높이 1 m당 흔들림 m, rad/s)
+    }),
+    plant: Object.freeze({
+      gap: 0.8,                // 허수아비 앞 첫 줄까지 (m)
+      perRow: 10, colGap: 0.42,
+      max: 400,                // 보이는 씨·싹 최대 (카운터는 계속 셈)
+      dropH: 0.7, dropDur: 0.25, growDur: 0.7,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
+      stampAt: 10,             // 이만큼 심으면 수확 도장
+      seed: '#6B4A2E', sprout: '#7FB24A',
+    }),
+    clickPx: 6,                // 이 픽셀 이하로 움직였으면 클릭 (드래그는 궤도 카메라)
+    // FIELD 진입 후 천천히 뒤로·위로 물러남 (ctx.view). target을 밭 바깥쪽(-Z)으로 둬서 헛간이 시야를 가리지 않게
+    view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -52]), distance: 83, height: 13, dur: 12 }),
+  }),
 });
