@@ -17,7 +17,7 @@ description: >-
 - **배치 2 진행 중 (2026-12-04)**: 분리안 승인(추천안 전부) → 스킬 커밋 4e5a627 · 계약 커밋 7fc138b(밭 160 m·카메라 임시 포즈·카드 `algo` 줄·`src/algo/` noise·poisson) → 워크트리 6개 분기
   - wt-a 카메라 부드러운 전환 · wt-b 월드·하늘 160 m(+Poisson 풀·DLA 서리·Curl 연기) · wt-c 작품 3·4 · wt-d 작품 5·6(6월 해바라기) · wt-e 작품 9·10 · wt-f 작품 11·12(xhigh)
   - 결정: 공용 노이즈·Poisson = `src/algo/`(계약) · `works/_lib_d.js`·`_lib_e.js` 배치 2 동안 동결(새 헬퍼는 각 작품 파일 안) · 작품 wt 4개 × 2달
-  - 조율표 `C:\Game\YearOfFarming-wt\PLAN.md` · 다음 = 각 wt 완료 후 "통합해줘"(`worktree-batch` P2, 병합 순서 b → a → c → d → e → f)
+  - 조율표 `C:\Game\YearOfFarming-wt\PLAN.md` · **P2 통합 완료 2026-12-04** `integration/wt-batch-2026-12-04` (통합 수정: 9월 대지 끝 평지로 잦아듦) → 대기: 사용자 브라우저 확인·선택 항목 → "머지해줘"(P3)
   - 계약 시점에 본 것: SELECT 안개 뿌옇고 하늘 돔 위쪽이 검게 잘림(wt-a·wt-b 브리프에 넣음), 작품은 아직 밭 가운데 소품 크기
 - 배치 기록: `C:\Game\YearOfFarming-wt\_archive_2026-12-03\` (배치 1 PLAN·브리프·보고란)
 
@@ -52,4 +52,4 @@ description: >-
 - Three.js 0.187.0 (jsDelivr)
 - 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬, Python 3.12 + playwright
 
-<!-- synced_date: 2026-12-04 (배치 2 분기) -->
+<!-- synced_date: 2026-12-04 (배치 2 통합) -->
