@@ -79,10 +79,12 @@ body {
 #card.show > :nth-child(3) { transition-delay: 0.38s; }
 #card.show > :nth-child(4) { transition-delay: 0.48s; }
 #card.show > :nth-child(5) { transition-delay: 0.56s; }
+#card.show > :nth-child(6) { transition-delay: 0.64s; }
 #card .card-head { margin: 0; color: var(--ink-dim); font-size: 0.9rem; letter-spacing: 0.06em; }
 #card h2 { margin: 0.3rem 0 0.8rem; font-size: 2rem; letter-spacing: 0.04em; }
 #card blockquote { margin: 0 0 1rem; padding-left: 0.8rem; border-left: 2px solid var(--ink-dim); line-height: 1.7; }
 #card-hint { margin: 0 0 1rem; font-size: 0.9rem; color: var(--ink-dim); }
+.card-algo { margin: -0.4rem 0 1rem; font-size: 0.78rem; color: var(--ink-dim); letter-spacing: 0.03em; }
 button {
   font: inherit; color: var(--ink); background: transparent;
   border: 1px solid var(--ink-dim); border-radius: 4px; padding: 0.4rem 0.9rem; cursor: pointer;

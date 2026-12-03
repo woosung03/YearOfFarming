@@ -5,7 +5,7 @@ export const CONFIG = Object.freeze({
   // --- 공간 (design-overview §2-3) ---------------------------------------
   layout: Object.freeze({
     yardR: 15,              // 중앙 원형 마당 반지름 (m)
-    outerR: 60,             // 밭 바깥 반지름 (m)
+    outerR: 160,            // 밭 바깥 반지름 (m) — 배치 2: 60 → 160 (밭 중심 MID_R = 87.5)
     sectorDeg: 45,          // 부채꼴 각도
     // 12시 = 3월, 시계방향. 인덱스 i의 중심 방향 = i * 45° (위에서 볼 때 -Z가 12시)
     months: Object.freeze([3, 4, 5, 6, 9, 10, 11, 12]),
@@ -30,7 +30,7 @@ export const CONFIG = Object.freeze({
       easeOut: 'inOutCubic',// 수평(카메라·시선): 늦게 빠져서 원 그래프 부감을 오래 보여 줌
       easeTwist: 'inOutCubic',
     }),
-    select: Object.freeze({ dist: 90, y: 70 }),   // 마당 중심 축, 정면 밭 반대편
+    select: Object.freeze({ dist: 200, y: 150 }), // 마당 중심 축, 정면 밭 반대편 — 배치 2 계약 임시값(160 m 밭), wt-a가 조정
     rotateDur: 1.2,
     rotateEase: 'inOutCubic',
     dragPxPerSector: 220,   // 드래그 이 픽셀만큼 = 45°
@@ -46,7 +46,7 @@ export const CONFIG = Object.freeze({
       prepRise: 8,          // 준비 끝 높이 = select.y + 이 값
       prepBump: 6,          // 넘어가는 도중 살짝 더 솟는 높이 (sin² 종 모양, 마당 복귀도 같은 값)
       prepEase: 'inOutSine',
-      steps: Object.freeze([40, 18, 7]),          // 78 → 40 → 18 → 7
+      steps: Object.freeze([110, 70, 40]),        // 배치 2 계약 임시값 — wt-a가 부드러운 곡선으로 교체
       stepDur: 0.2, stepHold: 0.3,
       dashEase: 'inQuad',   // 급하강: 가속해 들어가 딱 멈춤
       dashBlurPx: 2.5,      // 급하강 0.2초 동안 블러 펄스 (기본 blurPx에 더함)
@@ -65,11 +65,11 @@ export const CONFIG = Object.freeze({
       shakeJitter: 0.35,    // 바운스 대비 무작위 떨림 비율
     }),
     field: Object.freeze({
-      back: 12,             // 밭 중심에서 마당 쪽으로 물러선 거리
-      eyeY: 2.5, lookY: 1.2,
-      minDist: 4, maxDist: 22,
+      back: 77.5,           // 밭 중심에서 마당 쪽으로 물러선 거리 — 배치 2 계약 임시값: 카메라 ≈ 반지름 10(밭 입구)
+      eyeY: 30, lookY: 0,   // 밭 전체가 보이게 [초안] — wt-a가 조정
+      minDist: 15, maxDist: 110,
       minPolar: 0.35, maxPolar: 1.45,   // rad
-      maxAzimuth: 1.1,                  // 정면 기준 ±rad
+      maxAzimuth: 1.0,                  // 정면 기준 ±rad
       viewDur: 1.2,                     // ctx.view 기본 이동 시간 (s)
     }),
     switchY: 140,                       // SWITCH 호 비행 꼭대기 높이

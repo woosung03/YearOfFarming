@@ -17,6 +17,7 @@ export function createUI() {
     cardText: $('card-text'),
     cardStage: $('card-stage'),
     cardHint: $('card-hint'),
+    cardAlgo: $('card-algo'),
     cardBack: $('card-back'),
     cardSeal: $('card-seal'),
     stamps: $('stamps'),
@@ -66,6 +67,7 @@ export function createUI() {
     el.cardText.textContent = info.text;
     el.cardStage.textContent = info.stage;
     el.cardHint.textContent = info.hint;
+    el.cardAlgo.textContent = info.algo ? `알고리즘 · ${info.algo}` : '';
     el.cardSeal.classList.remove('ui-just');
     el.cardSeal.classList.toggle('on', stamped.has(month));
     cardMonth = month;
