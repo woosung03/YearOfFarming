@@ -6,36 +6,22 @@ description: >-
 
 # Project State
 
-## 1. 지금 단계 (2026-12-03)
-- 배치 1 완료·main 병합·push (merge a1d0af0), Pages 배포 확인(배포본 shot 전체·flow 콘솔 에러 0). 배포 https://woosung03.github.io/YearOfFarming/ · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)
-- **사용자 브라우저 확인 결과 (2026-12-03)** → 배치 2 기획 확정, 스킬에 반영됨(코드 미반영):
-  1. 월별 콘텐츠 퀄업 = 수업 사이트 「Coding Art with Algorithms」 알고리즘을 달마다 주 1 + 보조 1 (`design-works` §2, `algorithms.md`)
-  2. 각 연출이 **밭 전체**를 씀 + 밭 확대 60 → 160 m, 9월만 그 너머 끝없음 (`design-overview` §2-3)
-  3. 6월 톱니 기계 폐기 → **해바라기 두 송이 + Phyllotaxis** (`m06.md`)
-  4. GTA5식 끊김 하강 = 멀미 → **부드러운 곡선 전환** (DROP·RISE·SWITCH, `design-camera` §2)
-  5. 작품 카드에 "알고리즘 · <주> + <보조>" 한 줄 (`design-ui`)
-- **배치 2 진행 중 (2026-12-04)**: 분리안 승인(추천안 전부) → 스킬 커밋 4e5a627 · 계약 커밋 7fc138b(밭 160 m·카메라 임시 포즈·카드 `algo` 줄·`src/algo/` noise·poisson) → 워크트리 6개 분기
-  - wt-a 카메라 부드러운 전환 · wt-b 월드·하늘 160 m(+Poisson 풀·DLA 서리·Curl 연기) · wt-c 작품 3·4 · wt-d 작품 5·6(6월 해바라기) · wt-e 작품 9·10 · wt-f 작품 11·12(xhigh)
-  - 결정: 공용 노이즈·Poisson = `src/algo/`(계약) · `works/_lib_d.js`·`_lib_e.js` 배치 2 동안 동결(새 헬퍼는 각 작품 파일 안) · 작품 wt 4개 × 2달
-  - 조율표 `C:\Game\YearOfFarming-wt\PLAN.md` · **P2 통합 완료 2026-12-04** `integration/wt-batch-2026-12-04` (통합 수정: 9월 대지 끝 평지로 잦아듦) → 대기: 사용자 브라우저 확인·선택 항목 → "머지해줘"(P3)
-  - 계약 시점에 본 것: SELECT 안개 뿌옇고 하늘 돔 위쪽이 검게 잘림(wt-a·wt-b 브리프에 넣음), 작품은 아직 밭 가운데 소품 크기
-- 배치 기록: `C:\Game\YearOfFarming-wt\_archive_2026-12-03\` (배치 1 PLAN·브리프·보고란)
+## 1. 지금 단계 (2026-12-04)
+- **배치 2 완료·main 병합·push (merge fa93778)**. 배포 https://woosung03.github.io/YearOfFarming/ · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)
+- 대기: **사용자 GitHub Pages 브라우저 확인** → 피드백은 `browser-feedback-round`
+  - 확인 항목: ① 카메라 DROP·RISE·SWITCH 멀미 없는지(RISE 2.0 s 속도) ② 실제 GPU fps(가장 큰 위험) ③ 9월 대지 끝(통합 수정 829e7df)이 끝없어 보이는지 ④ 3월 FIELD 옅은 사각 띠(공용 안개 판)·비 농도 ⑤ 12월 SELECT 금빛 안개가 짙어 밭이 잘 안 보임 ⑥ 11월 서리 자람·6월 헛간 연기 ⑦ 달별 손맛(3 가지 자람·4 웅덩이 합쳐짐·5 무너짐·6 누르기/짧은 밤·9 바람 결·10 Boids ≈25 s·11 쟁기/되감기·12 소원 → 씨앗)
+  - 사용자 선택 대기(지금 ★안 적용): 안개 ①×2 / **②×2.5★** / ③×3.25 · 그림자 **①따라감★** / ②원점 고정 · 5월 무너짐 **①startLoad 1.8★** / ②미루기=알 여러 개 / ③+1 그대로(대칭, 수백 클릭)
+  - Claude 판단 확인 대기: INTRO 시작 높이 560 · SELECT 시선 r57 · FIELD 높이 62 · 3월 L-System 마디 고정·공리 5갈래 · 9월 대지 정적 fBm · 12월 작은 밭 r26~68·씨앗은 밭 바깥 · 6월 첫 누름 `ctx.view` 유지 여부
+- 배치 기록: `C:\Game\YearOfFarming-wt\_archive_2026-12-03\`(배치 1) · `_archive_2026-12-04\`(배치 2 PLAN·브리프·보고란·wt-c/wt-f 인터랙션 스크린샷)
 
 ## 2. 배치 결과
 - 배치 0 (merge 1f7556b): 계약·자리표시 흐름·Blender glb 파이프라인·`tools/shot`·Pages
 - 배치 1 계약 (d1d5994): `ctx.view` (FIELD 안 시점 이동)
 - 배치 1 (a1d0af0): wt-a 카메라 연출(`tools/shot/camtrace.py`) · wt-b 파노라마 하늘 A안·날씨(`src/weather.js`)·풀·울타리·그림자 · wt-c 헛간 glb·월별 상태·밭 팻말(`src/signs.js`)·UI(Pretendard) · wt-d 작품 3·4·5·6 · wt-e 작품 9·10·11·12 · 통합: flow 4월 화분 클릭(`__yof.project`), Clock→Timer, PCFSoft→PCF
 - 결정(사용자 2026-12-03): 12월 = 작은 새 헛간 · 손글씨 판독은 지금 문장 · 하늘 A안 · INTRO 끝 시선각 29°
-
-## 3. 배치 2 분리안 (승인 2026-12-04 — 상세 = PLAN.md)
-- **계약 커밋 먼저(main)**: `config.layout.outerR` 160 + `layout.js` 밭 중심 87.5 · `months.js`에 월별 알고리즘 이름(카드 줄) · `ui.js` 카드 알고리즘 줄 — 모든 wt가 새 밭 크기 위에서 작업
-- wt-a 카메라 부드러운 전환 + 160 m에 맞춘 INTRO·SELECT·FIELD 포즈, GTA 코드(dash·탈색·바운스) 제거 — 선행이라 high
-- wt-b 월드·하늘 160 m 재조정(안개·풀·날씨·그림자·울타리) + Poisson 풀 + DLA 서리 + 헛간 Curl Noise 연기
-- 작품 4개 wt × 2개월: 3·4 / 5·6(6월 재작성) / 9·10 / 11·12 — 각 달 `m0X.md` §배치 2 퀄업
-- 배치 1 브라우저 확인 항목(아래 이력)은 새 구조에서 다시 봄
-
-### 이력: 배치 1 브라우저 확인 항목 (2026-12-03)
-1. 9월 금빛 쐐기 → 밭 160 m 확대 뒤 다시 봄 · 2. 카메라 리듬 → 부드러운 전환으로 교체 · 3. 하늘·날씨·가을 역광 · 4. 헛간 보간·팻말 크기 · 5. 작품별 손맛 · 6. 실제 GPU fps
+- 배치 2 계약 (7fc138b): 밭 160 m(`MID_R` 87.5) · 카드 `algo` 줄 · `src/algo/` noise·poisson
+- 배치 2 (fa93778): wt-a 부드러운 곡선 전환·160 m 포즈·far 2400·shot.py 대기열 128 · wt-b 안개 ×2.5·그림자 따라감·하늘 돔 카메라 따라감·Poisson 풀·DLA 서리(`src/frost.js`)·Curl 연기 · wt-c 3 L-System+Curl / 4 Metaballs·Marching Squares+Random Walk · wt-d 5 Sandpile+CA / 6 해바라기 Phyllotaxis+Particle(톱니 폐기) · wt-e 9 fBm+Flow Field+Poisson / 10 Boids+Easing · wt-f 11 WFC+Voronoi / 12 Space Colonization+Shape Morphing · 통합 829e7df: 9월 대지 끝 평지로 잦아듦
+- 결정(사용자 2026-12-04): 공용 노이즈·Poisson = `src/algo/` · `_lib_d/_lib_e` 배치 2 동결 · 작품 wt 4 × 2달
 
 ## 4. 열린 질문
 1. 마감일 · 리포트 제출 여부
@@ -52,4 +38,4 @@ description: >-
 - Three.js 0.187.0 (jsDelivr)
 - 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬, Python 3.12 + playwright
 
-<!-- synced_date: 2026-12-04 (배치 2 통합) -->
+<!-- synced_date: 2026-12-04 (배치 2 병합) -->
