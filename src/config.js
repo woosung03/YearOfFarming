@@ -542,46 +542,101 @@ export const CONFIG = Object.freeze({
     }),
   }),
 
-  // --- 11월 쇄신 작품 (design-works m11.md, wt-e) [초안] --------------------
+  // --- 11월 쇄신 작품 (design-works m11.md, 배치 2 wt-f) [초안] --------------
+  // 작품 로컬: 마당 중심 = (0, 0, +87.5), 부채꼴 반지름 15~160 (sector.contains)
   w11: Object.freeze({
-    // 옛 작물 줄 (X 방향) — 쟁기는 x0 → x1로 지나감
+    // 쟁기: 밭을 가로질러 3줄 왕복 (줄 z = passes, 마당 쪽부터). 줄 끝에서는 흙길을 따라 다음 줄로
+    plow: Object.freeze({
+      passes: Object.freeze([36, -8, -50]), // 갈아엎는 줄의 로컬 z (m)
+      edge: 3,                              // 흙길에서 떨어져 도는 거리 (m)
+      speed: 40, transitSpeed: 80,          // 갈아엎을 때 / 다음 줄로 옮길 때 (m/s, 타임랩스)
+      turn: 0.35,                           // 모서리에서 방향을 트는 시간 반폭 (s)
+      scale: 4,                             // m11_plow.glb (길이 2.5 m) 배율
+      bob: 0.03,                            // 흙 위 덜컹임 (glb 단위)
+      glow: 16, glowColor: '#6FA8FF',       // 밤에 쟁기를 읽히게 하는 밑 빛 (m)
+    }),
+    // 옛 작물: 호를 따라 줄지어 (옛 프로젝트의 정돈된 줄)
     crops: Object.freeze({
-      rows: Object.freeze([-3.2, -1.8, -0.4, 1.0, 2.4]),   // 줄 z
-      xMin: -5, xMax: 5, step: 1.1,                       // 줄 안 간격
-      jitter: 0.18, scaleMin: 0.85, scaleMax: 1.15, lean: 0.18,
-      sinkDur: 0.9,                                       // 흙으로 돌아가는 시간 (s)
-      leftover: 0.2,                                      // 끝내 남는 조각 비율 (아깝지만 버림)
+      r0: 19, r1: 156, rowGap: 5,           // 줄 반지름 범위·간격 (m)
+      gap: 3.8,                             // 줄 안 간격 (m)
+      edge: 2.2,                            // 흙길에서 떨어지는 거리 (m)
+      jitter: 0.7,
+      scaleMin: 2.0, scaleMax: 2.7,         // m11_oldcrop.glb (높이 1.13 m) 배율
+      lean: 0.18,
+      shards: 6,                            // 보조 Voronoi: 작물 하나를 나누는 조각 수
+      breakDur: 1.5,                        // 조각나 가라앉는 시간 (s)
+      jitterAt: 0.25,                       // 같은 땅 조각 안에서 늦는 정도 (s)
+      leftCrops: 0.22,                      // 남는 조각을 가진 작물 비율
+      leftShards: 0.5,                      // 그 작물에서 끝내 남는 조각 비율 (아깝지만 버림)
+      night: '#2A3550', nightGlow: 0.35,    // 밤에도 실루엣이 읽히게 아주 약한 자체 발광
+      glow: '#CFE2FF',                      // 갈라질 때 번쩍임 · 남은 조각 반짝임
     }),
-    // 새 고랑 = 옛 줄 사이 (청사진 윤곽 → 쟁기 뒤로 실제 둔덕이 그려짐)
-    furrows: Object.freeze({
-      rows: Object.freeze([-2.5, -1.1, 0.3, 1.7]),
-      xMin: -5.6, xMax: 5.6, width: 0.6, ridgeH: 0.2,
-      soil: '#7A6654',                                    // 서리 낀 갓 뒤집은 흙 (꼭대기 밝게)
+    // 보조 Voronoi: 옛 밭을 땅 조각으로 나눔 (지터 격자 씨앗) — 쟁기 줄에서 균열이 퍼짐
+    voronoi: Object.freeze({
+      cell: 13, jitter: 0.4,                // 씨앗 격자 간격 (m), 칸 안 흔들림 비율
+      crackSpeed: 24,                       // 쟁기 줄에서 균열이 퍼지는 빠르기 (m/s)
+      crackW: 0.12,                         // 균열 선 반폭 (m)
+      soil: '#2B2420', soilAlpha: 0.42,     // 갈아엎은 흙 (조각이 가라앉은 자리)
+      crack: '#141010', crackHot: '#DDEBFF',
     }),
-    grid: Object.freeze({ xMin: -8, xMax: 8, zMin: -5, zMax: 4, step: 0.5 }),   // 설계도 모눈
-    blueprint: '#6FA8FF', blueprintDim: '#3E5F8A',       // 밝은 윤곽 / 모눈 (palette BLUEPRINT)
-    gridOpacity: 0.32, outlineOpacity: 0.85,
-    plow: Object.freeze({ x0: -7.5, x1: 7.5, z: 3.3, dur: 6.0, bob: 0.03 }),    // 맨 앞줄 앞을 지나감, 지나가는 시간 (s)
-    sparkle: Object.freeze({ wait: 0.6, dur: 3.0, fade: 1.6, size: 0.7, color: '#CFE2FF' }),   // 남은 조각 반짝임
-    rewind: 2.0,                                          // 되감기 속도 배수
-    frost: Object.freeze({ count: 260, halfX: 9, zMin: -6, zMax: 6, top: 3.5, size: 0.09, color: '#E6F0FF', drift: 0.12 }),
+    // 주 WFC: 부채꼴 로그-극좌표 격자 (칸이 거의 정사각, 밭 가운데 ≈ 8 m)
+    wfc: Object.freeze({
+      cols: 8, r0: 15.5, r1: 159.5,         // 각도 칸 수, 격자 반지름 범위 (고리 수는 정사각에 가깝게 자동)
+      // 타일 가중치: 빈 칸 · 직선(지름 방향) · 직선(호 방향) · 굽은 고랑 4 · 교차
+      weights: Object.freeze([2.2, 2.4, 3.4, 1.3, 1.3, 1.3, 1.3, 0.5]),
+      seed: 1111,
+      stepDt: 0.05,                         // 쟁기가 지나는 동안 칸 하나 결정 간격 (s)
+      spreadDur: 3.2,                       // 쟁기가 끝난 뒤 나머지 칸이 다 결정되는 시간 (s)
+      flash: 0.45,                          // 결정 순간 번쩍임 (s)
+      // focus 미리보기: 칸 하나씩 결정 → 잠깐 머묾 → 하나씩 지워짐 → 쉼 (반복)
+      preview: Object.freeze({ step: 0.12, hold: 4, eraseStep: 0.05, rest: 1.5, flashSteps: 2.5, awareLead: 8 }),
+    }),
+    // 바닥 청사진 셰이더 (설계도 모눈 + 격자 + 고랑 선)
+    blueprint: '#6FA8FF', blueprintDim: '#3E5F8A', flash: '#E8F2FF',   // palette BLUEPRINT
+    paperStep: 4,                           // 설계도 모눈 간격 (m)
+    alpha: Object.freeze({ paper: 0.22, grid: 0.4, stub: 0.55 }),
+    pathHalf: 1.0,                          // 흙길 쪽 가장자리를 비우는 거리 (m)
+    fogMix: 0.45,                           // 안개를 덜 받음 (부감에서 청사진이 읽히게)
+    // 남은 조각 빛무리 (Points)
+    sparkle: Object.freeze({ size: 2.4, color: '#CFE2FF', hold: 2.2, fade: 1.6 }),
+    rewind: 2.0,                            // 되감기 속도 배수
     clickPx: 6,
   }),
 
-  // --- 12월 여명 작품 (design-works m12.md, wt-e) [초안] --------------------
+  // --- 12월 여명 작품 (design-works m12.md, 배치 2 wt-f) [초안] --------------
+  // 작품 로컬: 마당 중심 = (0, 0, +87.5), 부채꼴 반지름 15~160 (sector.contains). 작은 새 밭 = 반지름 26~68
   w12: Object.freeze({
-    plot: Object.freeze([0, 0, 4]),         // 작은 새 밭 (m12_plot.glb, 3.4 × 2.4 m) — 관람자 쪽으로 당겨 둠
-    ridgeTop: 0.16,                         // 둔덕 꼭대기 높이 (m12_plot.py와 같은 값)
-    ridgeZ: Object.freeze([-0.81, -0.27, 0.27, 0.81]),   // 둔덕 줄 z — 앞줄(마지막)은 내년 씨앗 자리
-    cropX: Object.freeze([-1.2, -0.4, 0.4, 1.2]),
-    // 작물 배치: 뒤 3줄 × 4 (이름 = m12_crops.glb 노드)
-    cropKinds: Object.freeze(['m12_cabbage', 'm12_carrot', 'm12_barley', 'm12_radish']),
-    stages: 3,                              // 클릭 한 번 = 한 단계, 3단계면 다 자람
-    growDur: 0.55, growStagger: 0.05,       // 타임랩스: 단계 하나가 자라는 시간, 포기마다 늦게
-    // 해 (마우스를 위로 올릴수록 떠오름)
+    // 작은 새 밭 (m12_plot.glb, 원점 = 마당 중심 → 런타임 로컬 (0, 0, 87.5)) — m12_plot.py와 같은 값
+    plot: Object.freeze({ r0: 26, r1: 68, edge: 2.5, board: 0.22, soil: 0.46 }),
+    // 주 Space Colonization: 유인점(할 일) 쪽으로 가지가 뻗고, 닿으면 그 자리에 작물이 맺힘
+    sc: Object.freeze({
+      attractors: 60, inset: 2.2,           // 유인점 수, 밭 틀 안쪽 여백 (m)
+      yMin: 0.95, yMax: 2.4,                // 유인점·가지 높이 범위 (m) — 틀(0.55)보다 위
+      roots: Object.freeze([-0.55, 0, 0.55]),   // 뿌리: 안쪽 틀 바로 바깥 각도 비율 (±1 = 밭 양 끝)
+      influence: 13, kill: 2.2, step: 1.7,  // 영향 반경 · 닿음(제거) 반경 · 한 번에 뻗는 길이 (m)
+      seed: 1212, maxIt: 200,
+      rTip: 0.09, rMax: 0.45,               // 가지 굵기: 끝 · 최대 (파이프 모형 r² = 자식들 r² 합)
+      thicken: 8,                           // 다 굵어지는 데 걸리는 반복 수
+      front: 1.4,                           // 자라는 끝 빛이 식는 빠르기 (1/반복)
+      young: '#B4D486', bark: '#957452', frontGlow: '#FFD58A',
+      night: '#2A3550', nightGlow: 0.35,    // 밤에도 실루엣이 읽히게 아주 약한 자체 발광
+    }),
+    // 클릭 = 성장 단계(타임랩스): 해가 높을수록 한 번에 더 많이 · 더 빨리
+    grow: Object.freeze({ burstMin: 10, burstMax: 18, rateMin: 4, rateMax: 10 }),   // 반복 수 · 반복/s
+    // 가지 끝 작물 (m12_crops.glb 노드, Shape Key 'grow' = 셰이더에서 보간)
+    crop: Object.freeze({
+      kinds: Object.freeze(['m12_cabbage', 'm12_carrot', 'm12_barley', 'm12_radish']),
+      scaleMin: 3.0, scaleMax: 3.8,         // glb(높이 0.3~0.5 m) 배율
+      grow: 1.6,                            // 맺혀서 다 자라는 데 걸리는 반복 수
+    }),
+    attractor: Object.freeze({ size: 2.6, color: '#FFE3A8', seedSize: 6 }),   // 유인점 빛 (m)
+    pull: Object.freeze({ color: '#FFE3A8', opacity: 0.32 }),   // 유인점 → 끌리는 가지 끝 선
+    // focus 미리보기: 처음 몇 반복을 아주 느리게 → 머묾 → 빨리 거둬들임 → 쉼 (반복)
+    preview: Object.freeze({ its: 9, rate: 0.4, hold: 3, retract: 6, rest: 1.5 }),
+    // 해 (마우스를 위로 올릴수록 떠오름) — 바깥 호 너머 지평선
     sun: Object.freeze({
-      dist: 230, x: 18,                     // 밭 바깥쪽(-Z) 거리, 옆으로 비킴 (m)
-      elevMin: -6, elevMax: 12,             // 해 고도 (°) — 12°면 착지 시점 화면 위 끝 안쪽
+      dist: 230, x: 18,                     // 밭 가운데에서 -Z 거리, 옆으로 비킴 (m)
+      elevMin: -6, elevMax: 12,             // 해 고도 (°)
       radius: 7, glow: 90, rays: 150,       // 원반 반지름, 빛무리·광선 스프라이트 크기 (m)
       color: '#FFF1C8', glowColor: '#FFC27A',
       ndcMin: -0.7, ndcMax: 0.7,            // 마우스 ndc.y 이 범위 → 0..1
@@ -593,17 +648,27 @@ export const CONFIG = Object.freeze({
       bottom: Object.freeze(['#1B2A55', '#F2A6A0', '#FFD98A']),
       sunIntensity: Object.freeze([0.25, 0.8, 1.4]),
     }),
-    snow: Object.freeze({ count: 320, halfX: 7, zMin: -5, zMax: 7, top: 6, fall: 0.5, drift: 0.25, size: 0.07, color: '#F4F6F8' }),
-    dew: Object.freeze({ count: 90, size: 0.05, color: '#E8F6FF', from: 0.45, to: 0.85 }),   // 해 진행 from→to에서 나타남
+    // 밭 전체 눈밭: 바닥 반짝임(이슬·눈 결정) + 공중 다이아몬드 더스트 (GPU에서 움직임)
+    glitter: Object.freeze({
+      ground: 2600, air: 500, size: 0.6, airTop: 14, fall: 0.5,
+      night: '#9FB4E8', day: '#FFE2B0',
+    }),
+    tint: Object.freeze({ dawn: '#F2A6A0', day: '#FFD98A', alpha: 0.2 }),   // 해가 오르면 눈밭 분홍 → 금빛 (MAY)
+    // 보조 Shape Morphing: 소원 글자 윤곽 점 → 흩어짐 → 씨앗 모양 → 눈밭에 심김 → 새 유인점
     wish: Object.freeze({
       maxLen: 20,                           // [초안] 글자 수 제한 (저장 안 함)
-      max: 4,                               // 앞줄 씨앗 자리 수
-      slotX: Object.freeze([-1.05, -0.35, 0.35, 1.05]),
-      floatY: 2.0, floatDur: 1.6, dropDur: 1.1, plantDur: 0.8,
-      textH: 0.42,                          // 떠오른 글자 높이 (m)
-      color: '#FFE9C2', seedGlow: '#FFD98A',
-      seedScale: 1.7, seedGlowSize: 0.8,    // 소원 씨앗 크기 배수(glb 9 cm 기준), 빛 스프라이트 (m)
+      max: 4,                               // 씨앗 자리 수
+      points: 1400,                         // 소원 하나의 점 수
+      slotR: 77, slotPhi: Object.freeze([-0.5, -0.17, 0.17, 0.5]),   // 심는 자리: 밭 바깥 눈밭 (반지름 m, 각도 비율)
+      hoverY: 9, textH: 5, textMaxW: 40,    // 글자가 떠오르는 높이 · 글자 높이 · 최대 폭 (m)
+      hoverPull: 0.25,                      // 글자는 밭 가운데 쪽 하늘에 (씨앗 자리 x × 이 값)
+      scatter: 8,                           // 흩어지는 반경 (m)
+      seedBig: 70, seedPlant: 20,           // 씨앗 모양 배율 (glb 9 cm): 떠 있을 때 · 심긴 뒤
+      times: Object.freeze([0.6, 1.9, 2.9, 4.5, 5.8]),   // 나타남 · 글자 끝 · 흩어짐 끝 · 씨앗 모양 끝 · 심김 (s)
+      stagger: 0.35, size: 0.42,
+      color: '#F2A23A', seedGlow: '#FFD98A',     // 글자 점 = 보통 섞기 (밝은 눈밭 위에서도 읽히게)
     }),
+    fogMix: 0.5,                            // 가지·작물·유인점이 안개를 덜 받음 (SELECT 부감)
     clickPx: 6,
   }),
 });
