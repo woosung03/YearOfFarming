@@ -1,4 +1,4 @@
-/* 「한해 농사」 HTML 오버레이 (design-ui). 폰트는 미정 → 시스템 고딕. */
+/* 「한해 농사」 HTML 오버레이 (design-ui). 폰트 = Pretendard (index.html CDN, OFL) → 없으면 시스템 고딕. */
 :root {
   --ink: #f4efe6;
   --ink-dim: rgba(244, 239, 230, 0.7);
@@ -10,7 +10,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
 body {
-  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   color: var(--ink);
   user-select: none;
 }
@@ -26,18 +26,28 @@ body {
 /* ---------- 입구 ---------- */
 .overlay {
   position: fixed; inset: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 0.6rem;
-  background: radial-gradient(ellipse at center, rgba(20, 24, 36, 0.35), rgba(10, 12, 18, 0.75));
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(20, 24, 36, 0.3), rgba(10, 12, 18, 0.78));
   cursor: pointer;
   transition: opacity 1.4s var(--ease);
 }
-#entry h1 { margin: 0; font-size: clamp(2.6rem, 7vw, 5rem); font-weight: 700; letter-spacing: 0.3em; }
-#entry .guide { margin: 0; color: var(--ink-dim); }
-#entry .start { margin-top: 2rem; font-size: 0.95rem; animation: blink 2s infinite; }
+.ui-entry-inner { display: flex; flex-direction: column; align-items: center; gap: 0.7rem; text-align: center; }
+.ui-entry-inner > * { opacity: 0; animation: ui-rise 1.2s var(--ease) forwards; }
+.ui-entry-title {
+  margin: 0; font-size: clamp(2.8rem, 8vw, 5.6rem); font-weight: 700; letter-spacing: 0.32em;
+  padding-left: 0.32em;   /* letter-spacing 꼬리만큼 가운데 보정 */
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.45);
+  animation-delay: 0.1s;
+}
+.ui-entry-sub { margin: 0; font-size: 1.05rem; color: var(--ink-dim); letter-spacing: 0.12em; animation-delay: 0.35s; }
+.ui-entry-sub:empty { display: none; }
+.ui-entry-rule { display: block; width: 3.2rem; height: 1px; margin: 0.6rem 0 0.2rem; background: var(--ink-dim); animation-delay: 0.5s; }
+#entry .guide { margin: 0; color: var(--ink-dim); letter-spacing: 0.04em; animation-delay: 0.65s; }
+#entry .start { margin-top: 2.2rem; font-size: 0.95rem; letter-spacing: 0.2em; animation: ui-rise 1.2s var(--ease) 0.9s forwards, ui-blink 2.4s ease-in-out 2.1s infinite; }
 #entry.fading { opacity: 0; pointer-events: none; }
 #entry.hidden { display: none; }
-@keyframes blink { 50% { opacity: 0.35; } }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(0.6rem); } to { opacity: 1; transform: none; } }
+@keyframes ui-blink { 50% { opacity: 0.35; } }
 
 /* ---------- SELECT 하단 ---------- */
 #hint {
@@ -50,16 +60,27 @@ body {
 #hint-title { margin: 0; font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 700; letter-spacing: 0.08em; }
 #hint .sub { margin: 0.4rem 0 0; color: var(--ink-dim); }
 
-/* ---------- 작품 카드 ---------- */
+/* ---------- 작품 카드 (우측 슬라이드 인·아웃, 내용은 한 줄씩 늦게) ---------- */
 #card {
   position: fixed; top: 8vh; right: 2rem; width: min(360px, 80vw);
   padding: 1.6rem 1.6rem 1.2rem;
-  background: var(--panel); border-radius: 6px; backdrop-filter: blur(4px);
-  transform: translateX(calc(100% + 3rem)); transition: transform 0.6s var(--ease);
+  background: var(--panel); border-radius: 6px; backdrop-filter: blur(6px);
+  border-left: 3px solid rgba(244, 239, 230, 0.18);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  opacity: 0; transform: translateX(calc(100% + 3rem));
+  transition: transform 0.55s var(--ease), opacity 0.4s var(--ease);
+  pointer-events: none;
 }
-#card.show { transform: translateX(0); }
-#card .card-head { margin: 0; color: var(--ink-dim); font-size: 0.9rem; }
-#card h2 { margin: 0.3rem 0 0.8rem; font-size: 2rem; }
+#card.show { opacity: 1; transform: translateX(0); pointer-events: auto; transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.5s var(--ease); }
+#card > :not(.ui-card-seal) { opacity: 0; transform: translateX(1.2rem); transition: opacity 0.25s, transform 0.25s; }
+#card.show > :not(.ui-card-seal) { opacity: 1; transform: none; transition: opacity 0.5s var(--ease), transform 0.5s var(--ease); }
+#card.show > :nth-child(1) { transition-delay: 0.20s; }
+#card.show > :nth-child(2) { transition-delay: 0.28s; }
+#card.show > :nth-child(3) { transition-delay: 0.38s; }
+#card.show > :nth-child(4) { transition-delay: 0.48s; }
+#card.show > :nth-child(5) { transition-delay: 0.56s; }
+#card .card-head { margin: 0; color: var(--ink-dim); font-size: 0.9rem; letter-spacing: 0.06em; }
+#card h2 { margin: 0.3rem 0 0.8rem; font-size: 2rem; letter-spacing: 0.04em; }
 #card blockquote { margin: 0 0 1rem; padding-left: 0.8rem; border-left: 2px solid var(--ink-dim); line-height: 1.7; }
 #card-hint { margin: 0 0 1rem; font-size: 0.9rem; color: var(--ink-dim); }
 button {
@@ -68,7 +89,27 @@ button {
 }
 button:hover { background: rgba(255, 255, 255, 0.1); }
 
-/* ---------- 수확 도장 ---------- */
+/* ---------- 도장 공통 (붉은 인주 원형) ---------- */
+.ui-seal {
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; color: var(--stamp); font-weight: 800;
+  border: 3px solid var(--stamp); box-shadow: inset 0 0 0 2px rgba(184, 64, 47, 0.35);
+  transform: rotate(-12deg);
+}
+.ui-card-seal {
+  position: absolute; right: 1.1rem; top: 1.1rem; width: 4.2rem; height: 4.2rem; font-size: 1.1rem;
+  opacity: 0; pointer-events: none; mix-blend-mode: screen;
+}
+.ui-card-seal.on { opacity: 0.9; }
+.ui-card-seal.ui-just { animation: ui-slam 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards; }
+@keyframes ui-slam {
+  0%   { opacity: 0; transform: scale(2.6) rotate(-24deg); }
+  55%  { opacity: 1; transform: scale(0.9) rotate(-10deg); }
+  75%  { transform: scale(1.06) rotate(-12deg); }
+  100% { opacity: 0.9; transform: scale(1) rotate(-12deg); }
+}
+
+/* ---------- 수확 도장 8칸 ---------- */
 #stamps {
   position: fixed; top: 1.2rem; left: 1.2rem; margin: 0; padding: 0;
   display: grid; grid-template-columns: repeat(8, 2.6rem); gap: 0.3rem; list-style: none;
@@ -80,20 +121,44 @@ button:hover { background: rgba(255, 255, 255, 0.1); }
 }
 #stamps .stamp-month { margin-top: 0.15rem; color: var(--ink-dim); }
 #stamps .stamp-mark {
-  position: absolute; inset: auto 0 0.2rem; text-align: center; font-size: 0.65rem; font-weight: 700;
-  color: var(--stamp); opacity: 0; transform: scale(1.8) rotate(-12deg);
+  position: absolute; left: 50%; bottom: 0.18rem; width: 1.75rem; height: 1.2rem; margin-left: -0.875rem;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.62rem; font-weight: 800; color: var(--stamp);
+  border: 1.5px solid var(--stamp); border-radius: 3px;
+  opacity: 0; transform: scale(1.8) rotate(-12deg);
   transition: opacity 0.3s, transform 0.3s var(--ease);
 }
+#stamps li.stamped { border-color: rgba(184, 64, 47, 0.7); }
 #stamps li.stamped .stamp-mark { opacity: 1; transform: scale(1) rotate(-12deg); }
+#stamps li.ui-just .stamp-mark { animation: ui-slam 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards; }
+#stamps li.ui-just::after {          /* 찍힐 때 번지는 고리 */
+  content: ""; position: absolute; inset: -2px; border-radius: 4px; border: 2px solid var(--stamp);
+  animation: ui-ring 0.7s var(--ease) 0.2s forwards; opacity: 0;
+}
+@keyframes ui-ring { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.6); } }
 
 /* ---------- 헛간 요약 ---------- */
 #summary {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.35); opacity: 0; pointer-events: none; transition: opacity 0.3s;
+  background: rgba(0, 0, 0, 0.4); opacity: 0; pointer-events: none; transition: opacity 0.3s;
 }
 #summary.show { opacity: 1; pointer-events: auto; }
-#summary .panel { background: var(--panel); padding: 1.6rem 2rem; border-radius: 6px; min-width: 280px; }
-#summary h2 { margin: 0 0 1rem; letter-spacing: 0.3em; }
-#summary ul { margin: 0 0 1.2rem; padding: 0; list-style: none; line-height: 2; }
-#summary li b { display: inline-block; width: 3rem; color: var(--ink-dim); font-weight: 400; }
-#summary li .mark { margin-left: 0.8rem; color: var(--stamp); font-weight: 700; font-size: 0.8rem; }
+#summary .panel {
+  background: var(--panel); padding: 1.8rem 2.2rem 1.6rem; border-radius: 6px; min-width: 320px;
+  backdrop-filter: blur(6px); box-shadow: 0 16px 50px rgba(0, 0, 0, 0.45);
+  transform: translateY(0.8rem) scale(0.98); transition: transform 0.4s var(--ease);
+}
+#summary.show .panel { transform: none; }
+#summary h2 { margin: 0; letter-spacing: 0.4em; font-size: 1.8rem; }
+.ui-summary-count { margin: 0.3rem 0 1rem; color: var(--ink-dim); font-size: 0.85rem; letter-spacing: 0.08em; }
+#summary ul { margin: 0 0 1.3rem; padding: 0; list-style: none; }
+#summary li {
+  display: grid; grid-template-columns: 3rem 1fr 2.4rem; align-items: center;
+  padding: 0.38rem 0; border-bottom: 1px solid rgba(244, 239, 230, 0.1);
+  opacity: 0; transform: translateY(0.3rem);
+}
+#summary.show li { animation: ui-rise 0.45s var(--ease) forwards; }
+#summary li b { color: var(--ink-dim); font-weight: 400; }
+#summary li .kw { letter-spacing: 0.04em; }
+#summary li .ui-seal { width: 2.1rem; height: 2.1rem; font-size: 0.58rem; border-width: 2px; justify-self: end; }
+#summary li .ui-seal.off { border-color: rgba(244, 239, 230, 0.18); box-shadow: none; color: transparent; transform: none; }

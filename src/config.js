@@ -179,4 +179,48 @@ export const CONFIG = Object.freeze({
       color: '#6E4D30',
     }),
   }),
+
+  // --- 헛간 glb 월별 상태 (wt-c, design-barn §2) — 표 인덱스 = layout.months 순서 [초안] ---
+  //       3     4     5     6     9     10    11    12
+  barnModel: Object.freeze({
+    path: 'models/barn.glb',
+    doorDeg: Object.freeze([100, 40, 70, 100, 25, 0, 0, 0]),        // 문 열림 각도 (양쪽 끝 공통)
+    // 창 발광 barn_window_0..7 (0-2 = +X 벽, 3-5 = -X 벽, 6 = 앞 박공(3월 쪽), 7 = 뒤 박공)
+    windowGlow: Object.freeze([
+      Object.freeze([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+      Object.freeze([0.7, 0.12, 0.7, 0.7, 0.12, 0.7, 0.5, 0.5]),
+      Object.freeze([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.4, 0.4]),
+      Object.freeze([1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8]),
+      Object.freeze([0, 0, 0, 0, 0, 0, 1.6, 0]),                     // 9월: 혼자 켜진 창 = 앞 박공 (9월 SELECT 카메라 쪽)
+      Object.freeze([0, 0, 0, 0, 0, 0, 0, 0]),
+      Object.freeze([0, 0, 0, 0, 0, 0, 0, 0]),
+      Object.freeze([0, 0, 0, 0, 0, 0, 0, 0]),
+    ]),
+    glow: Object.freeze([1.2, 0.35, 0.6, 1.6, 0.15, 0, 0, 0]),       // 문 안쪽 따뜻한 빛
+    glowColor: '#FFD98A',
+    // 부품 등장 0..1 (회전 중 보간 — 0이면 숨김)
+    parts: Object.freeze({
+      barn_crates:       Object.freeze([0, 0, 1, 1, 1, 0, 0, 0]),
+      barn_lock:         Object.freeze([0, 0, 0, 0, 0, 1, 1, 1]),
+      barn_leaves:       Object.freeze([0, 0, 0, 0, 0, 1, 1, 0]),
+      barn_planks_loose: Object.freeze([0, 0, 0, 0, 0, 0, 1, 1]),
+      barn_blueprint:    Object.freeze([0, 0, 0, 0, 0, 0, 1, 0]),
+      barn_new:          Object.freeze([0, 0, 0, 0, 0, 0, 0, 1]),
+    }),
+    fade: Object.freeze([0, 0.08, 0.15, 0.2, 1, 1, 1, 1]),            // 페인트 바램 (0 = 새 붉은색)
+    fadeColor: '#B58C80',
+    smoke: Object.freeze([0, 0, 0, 1, 0, 0, 0, 0]),                   // 굴뚝 연기
+    smokeCount: 36, smokeRise: 1.6, smokeLife: 4.5, smokeSize: 2.2, smokeSpread: 0.9,
+    newGlow: Object.freeze([0, 0, 0, 0, 0, 0, 0, 1.6]),               // 새 헛간 창 + 첫 햇빛
+    newLight: Object.freeze({ color: '#FFD9A0', intensity: 60, distance: 16 }),
+  }),
+
+  // --- 밭 입구 팻말 (wt-c, design-ui 수확 도장) [초안] -------------------------
+  signs: Object.freeze({
+    path: 'models/barn_sign.glb',
+    r: 16.2,                // 마당 중심에서 거리 (안쪽 호 = layout.yardR 바로 바깥)
+    offsetDeg: 15,          // 부채꼴 중심선에서 시계방향으로 비킴 (SELECT 때 헛간에 가리지 않게)
+    faceW: 1.4, faceH: 0.7, // 판 앞 캔버스 면 (m)
+    stampDur: 0.5,          // 도장 찍히는 시간 (s)
+  }),
 });
