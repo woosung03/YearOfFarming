@@ -35,7 +35,8 @@ export async function createWork(ctx) {
   function taper(x, z) {
     const dEdge = (halfAt(z) - Math.abs(x)) * cosH;
     const dIn = zStart - z;
-    return smooth(dEdge / LD.edgeTaper) * smooth(dIn / LD.innerTaper);
+    const flat = 1 - smooth((Math.hypot(x, R - z) - LD.flatR0) / (LD.flatR1 - LD.flatR0));   // 160 m 너머 평지로
+    return smooth(dEdge / LD.edgeTaper) * smooth(dIn / LD.innerTaper) * flat;
   }
   /** 160 m 너머: 대지가 서서히 world 바닥(평면 y=0) 아래로 가라앉아 바깥 땅으로 이어짐 */
   const sinkAt = (x, z) => LD.sinkDepth * smooth((Math.hypot(x, R - z) - LD.sinkR0) / (LD.sinkR1 - LD.sinkR0));

@@ -444,7 +444,8 @@ export const CONFIG = Object.freeze({
       lift: 0.04,              // world 바닥(y=0) 위로 띄움 — 겹쳐 깜빡임 방지
       edgeTaper: 18,           // 흙길 쪽 가장자리에서 평지로 내려앉는 폭 (m) — 옆 밭에서 둑처럼 보이지 않게
       innerTaper: 7,           // 마당 쪽
-      sinkR0: 175, sinkR1: 245, sinkDepth: 5,   // 이 반지름 사이에서 world 바닥 아래로 가라앉음 (바깥 땅이 지평선을 이어받음)
+      flatR0: 150, flatR1: 178,   // 이 반지름 사이에서 fBm 굴곡이 평지로 잦아듦 (통합: 굴곡째 가라앉으면 끝이 톱니 덩어리로 보임)
+      sinkR0: 178, sinkR1: 245, sinkDepth: 5,   // 이 반지름 사이에서 world 바닥 아래로 가라앉음 (바깥 땅이 지평선을 이어받음)
       fogR0: 150, fogR1: 215,  // 이 반지름 사이에서 색이 안개색으로 녹음 (바깥 땅과 이음매 없이)
       cols: 97,                // 가로 정점 수 (줄 = 고랑 반 간격)
       colorLow: '#8A6534', colorHigh: '#DDB868', contrast: 1.9,   // 낮은 곳 → 높은 곳 색, 대비
