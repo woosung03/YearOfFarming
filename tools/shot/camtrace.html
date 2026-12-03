@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>camtrace — 카메라 궤적 (렌더링 없이 고정 dt)</title>
+  <link rel="icon" href="data:,">
+  <style>html,body{margin:0;background:#222;color:#eee;font:13px monospace}</style>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<pre id="info">tracing…</pre>
+<script type="module">
+// 헤드리스 렌더링은 프레임이 느려(dt 0.1 상한) 0.2초 단계가 2프레임으로 뭉개진다.
+// 여기선 src/camera.js director만 가짜 캔버스·컨트롤로 1/60초씩 돌려 궤적을 기록한다.
+// 결과 = window.__trace { dt, samples: [t, x, y, z, pitch°, sat, blur, state], events: [t, name, info] }
+// 사용: tools/shot/camtrace.py (그래프 PNG)
+import * as THREE from 'three';
+import { CONFIG } from '../../src/config.js';
+import { createCameraDirector, STATE } from '../../src/camera.js';
+
+const DT = 1 / 60;
+const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, CONFIG.camera.near, CONFIG.camera.far);
+const canvas = { style: { filter: '' } };
+const controls = { target: new THREE.Vector3(), enabled: false, update() {}, minDistance: 0, maxDistance: 0 };
+const samples = [];
+const events = [];
+let t = 0;
+const director = createCameraDirector({
+  camera, canvas, controls,
+  hooks: {
+    onState: (s, i) => events.push([t, `state:${s}`, i]),
+    onSfx: (name, info) => events.push([t, `sfx:${name}`, info.phase ?? info.to ?? info.y ?? '']),
+  },
+});
+
+const dir = new THREE.Vector3();
+function sample() {
+  camera.getWorldDirection(dir);
+  const f = canvas.style.filter;
+  const sat = f === 'none' || !f ? 1 : parseFloat(/saturate\(([\d.]+)\)/.exec(f)[1]);
+  const blur = f === 'none' || !f ? 0 : parseFloat(/blur\(([\d.]+)px\)/.exec(f)[1]);
+  samples.push([t, camera.position.x, camera.position.y, camera.position.z,
+    THREE.MathUtils.radToDeg(Math.asin(-dir.y)), sat, blur, director.state]);
+}
+function step(sec) { for (let n = Math.round(sec / DT); n > 0; n--) { t += DT; director.update(DT); sample(); } }
+function until(pred, max = 30) { const end = t + max; while (!pred() && t < end) step(DT); }
+const idle = () => !director.busy();
+
+const params = new URLSearchParams(location.search);
+const scenario = params.get('s') || 'flow';
+sample();
+if (scenario === 'flow') {
+  director.startIntro(); until(() => director.state === STATE.SELECT); step(0.5);
+  director.rotate(+1); until(idle); step(0.5);
+  director.drop(); until(() => director.state === STATE.FIELD); step(0.8);
+  director.switchTo(+1); until(() => director.state === STATE.FIELD && idle()); step(0.8);
+  director.rise(); until(() => director.state === STATE.SELECT && idle()); step(0.5);
+} else if (scenario === 'skip') {
+  director.startIntro(); step(2.0); director.skipIntro(); until(() => director.state === STATE.SELECT); step(0.5);
+} else if (scenario === 'drag') {
+  director.jump(STATE.SELECT, 0); step(0.2);
+  director.dragStart();
+  for (let px = 0; px <= 160; px += 16) { director.dragMove(px); step(DT); }   // 빠르게 끌다 바로 놓기(플릭)
+  director.dragEnd(); until(idle); step(0.5);
+}
+window.__trace = { dt: DT, scenario, samples, events };
+document.getElementById('info').textContent = `${scenario}: ${samples.length} samples, ${events.length} events, ${t.toFixed(2)} s`;
+</script>
+</body>
+</html>

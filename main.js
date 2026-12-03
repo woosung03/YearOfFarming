@@ -81,6 +81,9 @@ const director = createCameraDirector({
       works[index]?.onExit?.();
       sky.override(null);
     },
+    // 효과음 자리 (design-camera §3: 사운드 미정). name = 'whoosh'(단계 급하강/상승) | 'thud'(단계 정지)
+    //   | 'swoop'(호: info.phase = prep·land·rise·return·switch) | 'land'(착지 완료)
+    onSfx(name, info) {},
   },
 });
 
@@ -181,6 +184,19 @@ window.addEventListener('pointerup', (ev) => {
   if (director.state === STATE.FIELD) forwardToWork('up', ev);
 });
 
+// 마우스 휠 = SELECT 회전 (deltaY 누적, 전환 중엔 버림 — 큐잉 없음). FIELD 휠은 OrbitControls 줌.
+let wheelAcc = 0;
+canvas.addEventListener('wheel', (ev) => {
+  if (director.state !== STATE.SELECT) { wheelAcc = 0; return; }
+  ev.preventDefault();
+  if (director.busy()) { wheelAcc = 0; return; }
+  wheelAcc += ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
+  if (Math.abs(wheelAcc) >= C.wheelPerSector) {
+    director.rotate(wheelAcc > 0 ? +1 : -1);
+    wheelAcc = 0;
+  }
+}, { passive: false });
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -221,5 +237,10 @@ if (SHOT) {
     goto(state, month = 3) { director.jump(state, indexOfMonth(month)); },
     /** 그 달 작품의 ctx (예: __yof.ctx(9).view({ target: [0,0,0], distance: 60 })) */
     ctx(month) { return ctxs[indexOfMonth(month)]; },
+    /** 카메라 궤적 기록용: [x, y, z, 시선 pitch(°), canvas filter] */
+    get cam() {
+      const d = camera.getWorldDirection(new THREE.Vector3());
+      return [...camera.position.toArray(), THREE.MathUtils.radToDeg(Math.asin(-d.y)), canvas.style.filter];
+    },
   };
 }
