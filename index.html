@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>한해 농사</title>
   <link rel="icon" href="data:,">
+  <!-- Pretendard (SIL OFL 1.1, 상업 이용 무료) — design-ui -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     {
@@ -20,9 +22,13 @@
 
   <!-- 입구 (design-ui) -->
   <section id="entry" class="overlay">
-    <h1>한해 농사</h1>
-    <p class="guide">← → 로 밭을 고르고 Enter로 내려가세요</p>
-    <p class="start">클릭하여 입장</p>
+    <div class="ui-entry-inner">
+      <h1 class="ui-entry-title">한해 농사</h1>
+      <p class="ui-entry-sub" id="entry-sub"></p><!-- 부제 미정: 비어 있으면 숨김 -->
+      <span class="ui-entry-rule" aria-hidden="true"></span>
+      <p class="guide">← → 로 밭을 고르고 Enter로 내려가세요</p>
+      <p class="start">클릭하여 입장</p>
+    </div>
   </section>
 
   <!-- SELECT 하단 안내 -->
@@ -38,6 +44,7 @@
     <blockquote id="card-text"></blockquote>
     <p id="card-hint"></p>
     <button id="card-back" type="button">마당으로 (Esc)</button>
+    <div id="card-seal" class="ui-seal ui-card-seal" aria-hidden="true"><span>수확</span></div>
   </aside>
 
   <!-- 수확 도장 8칸 -->
@@ -47,6 +54,7 @@
   <div id="summary">
     <div class="panel">
       <h2>한해</h2>
+      <p class="ui-summary-count" id="summary-count"></p>
       <ul id="summary-list"></ul>
       <button id="summary-close" type="button">닫기 (Esc)</button>
     </div>
