@@ -49,7 +49,7 @@ description: >-
 - 배치 1 작품은 밭 가운데 소품 위주 — 배치 2에서 밭 전체 + 알고리즘으로 확장. 각 mXX.md 앞 절(배치 1 결정)은 §배치 2 퀄업과 다르면 퀄업이 이김
 
 ## 5. 코드 위치
-- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
+- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh, 지면 빛·등고선·가지 = 작품 안 셰이더 · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
 - 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js`·`m12.js` 구현됨 (각 보조 파일 §파일). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
 - 모든 달 구현됨 (배치 1). `works/_placeholder.js`는 남아 있으나 쓰는 작품 없음
 

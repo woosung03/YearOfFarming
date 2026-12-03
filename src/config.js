@@ -264,15 +264,18 @@ export const CONFIG = Object.freeze({
     }),
     rain: Object.freeze({ count: 900, speed: 9, len: 0.8, color: '#DCE6EE', opacity: 0.22,
       center: Object.freeze([0, 9, 38]), box: Object.freeze([90, 18, 80]) }),
-    fog: Object.freeze({ count: 9, size: 42, color: '#FBE3D0', opacity: 0.08, drift: 0.05, y: 5, maxZ: 45 }),   // 안개 판은 카메라 가까이(z > maxZ) 두지 않음
+    fog: Object.freeze({ count: 6, size: 42, color: '#FBE3D0', opacity: 0.08, drift: 0.05, y: 9, maxZ: 45 }),   // 안개 판: 아래 끝(y − size·0.2)이 땅 위 · 카메라 가까이(z > maxZ) 두지 않음
   }),
 
   // --- 작품 4월 공허함 (wt-d, design-works m04.md) ---------------------------
   w04: Object.freeze({
+    // 배치 2 퀄업: 두 랜턴 = 메타볼 장 원천, Marching Squares 등고선 빛 웅덩이, Random Walk 먼지 (m04.md §배치 2 퀄업)
     timeScale: 0.3,                          // 전체 움직임 0.3배 (먼지·흙덩이·랜턴 깜빡임·피로)
-    potPos: Object.freeze([-2.1, 0, 4.4]), potYaw: 0.5,
-    lanternPos: Object.freeze([Object.freeze([2.0, 0, 4.6]), Object.freeze([2.75, 0, 4.0])]),   // 팀원, 나
-    lanternYaw: Object.freeze([0.3, -0.5]),
+    potPos: Object.freeze([0, 0, 10]), potYaw: 0.5, potScale: 3,   // 랜턴 사이 (shot.py --flow가 potPos + 높이 0.35를 클릭)
+    potHitR: 1.6,                            // 화분 클릭 판정 원기둥 반지름 (m, 보이지 않음)
+    lanternPos: Object.freeze([Object.freeze([-20, 0, 10]), Object.freeze([20, 0, 10])]),   // 팀원, 나 (거리 40 m, 밭 가운데보다 조금 안쪽 — 여기 반폭 ≈ 29.6 m)
+    lanternYaw: Object.freeze([0.3, -0.5]), lanternScale: 4,
+    lanternHitR: 4,                          // 호버 판정 구 반지름 (m, 보이지 않음)
     lanternColor: '#FFD27A', lanternBright: 2.4,      // emissiveIntensity 최대
     lanternGlassOff: '#3E3628',              // 꺼진 유리 기본색 (밝기는 emissive만으로)
     lanternFloor: 0.07,                      // 다 어두워졌을 때 (0..1)
@@ -280,12 +283,33 @@ export const CONFIG = Object.freeze({
     tireDur: 12,                             // 피로 0 → 1 (0.3배 시간 기준 s → 실제 40 s)
     hoverRise: 3.5, hoverFall: 0.45,         // 마우스를 올리면 밝아지는 / 떼면 다시 어두워지는 속도 (1/s)
     flicker: 0.08, flickerFreq: 2.2,
-    haloColor: '#FFCF80', haloSize: 1.7, haloOpacity: 0.6,
-    looseAmp: 0.05, looseRot: 0.07, looseFreq: 0.5,   // 흐트러진 흙덩이 어긋남 (m, rad, Hz·0.3)
-    look: Object.freeze({ y: 0.14, distance: 1.7, height: 1.55, dur: 2.4 }),   // 화분 속 들여다보기 (ctx.view)
+    haloColor: '#FFCF80', haloSize: 7, haloOpacity: 0.6,
+    // 메타볼 (#21): 장 F = Σ rᵢ²/dᵢ², rᵢ = lerp(rMin, rMax, 랜턴 밝기). 바깥 등고선(0.8)이 하나로 이어지는 r ≈ 12.6 m (거리 40 m)
+    pool: Object.freeze({
+      rMin: 4, rMax: 21,
+      levels: Object.freeze([0.8, 1.3, 2.2, 4.0]),   // 등고선 4겹 (바깥 → 안)
+      color: '#FFC873', gain: 0.45,          // 지면(고랑·흙 바닥) emissive 채움
+      breathe: 0.12, breatheFreq: 0.08,      // focus: r이 숨 쉬듯 ±12 % (Hz)
+    }),
+    // Marching Squares (#37): 밭 전체 격자 → 등고선 리본
+    contour: Object.freeze({
+      grid: 128, width: 0.7, minPx: 3, y: 0.28, color: '#FFE0A0', opacity: 0.9,   // 폭 m · 멀리서 최소 폭 (픽셀, 720 px 화면 기준)
+      levelGain: Object.freeze([0.45, 0.65, 0.85, 1.0]),   // 등고선 밝기 (바깥 → 안)
+      fieldHz: 20, focusHz: 6,               // 다시 계산하는 빈도 (FIELD / focus)
+      depthPull: 0.003,                      // 리본을 눈 쪽으로 당기는 비율 (300 m에서 ≈ 0.9 m)
+      maxSegs: 16000,
+    }),
+    furrow: Object.freeze({
+      rows: 56, startR: Object.freeze([15, 20, 40, 80]), margin: 0.9, seg: 4,   // m03과 같은 줄 배치
+      gap: 0.12,                             // 토막이 빠진 비율 (관리 못한 빈 고랑)
+      yawJitter: 0.06,                       // 토막마다 어긋난 각 (rad)
+      bedColor: '#7A6550', bedY: 0.03, tint: 0.1,
+    }),
+    clods: Object.freeze({ minDist: 3.2, scale: Object.freeze([0.8, 1.6]), amp: 0.18, rot: 0.12, freq: 0.5 }),   // 흐트러진 흙덩이 (Poisson, 노이즈로 어긋남 m, rad, Hz·0.3)
+    look: Object.freeze({ y: 0.14, distance: 1.7, height: 1.55, dur: 2.4 }),   // 화분 속 들여다보기 (화분 1배 기준, × potScale)
     lookHold: 8,                             // 들여다본 뒤 자동 복귀 (s)
-    area: Object.freeze({ center: Object.freeze([0, 1.6, 0.8]), box: Object.freeze([11, 3.2, 11]) }),
-    dust: Object.freeze({ count: 90, size: 0.07, color: '#D8CFC0', opacity: 0.4, speed: 0.35 }),
+    // Random Walk (#44) 먼지: 0.3배 속도, 등고선 밖 어둠에서만 보임
+    dust: Object.freeze({ count: 1000, size: 0.35, color: '#D8CFC0', opacity: 0.55, step: 1.6, height: Object.freeze([0.2, 5]) }),
   }),
 
   // --- 작품 5월 인내의 시간 (wt-d, design-works m05.md) ----------------------
