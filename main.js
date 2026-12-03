@@ -60,7 +60,7 @@ async function loadWorks() {
 
 // ---------- 카메라 감독 ----------
 const director = createCameraDirector({
-  camera, canvas, controls,
+  camera, controls,
   hooks: {
     onState(state, index) {
       if (state === STATE.SELECT) {
@@ -81,8 +81,8 @@ const director = createCameraDirector({
       works[index]?.onExit?.();
       sky.override(null);
     },
-    // 효과음 자리 (design-camera §3: 사운드 미정). name = 'whoosh'(단계 급하강/상승) | 'thud'(단계 정지)
-    //   | 'swoop'(호: info.phase = prep·land·rise·return·switch) | 'land'(착지 완료)
+    // 효과음 자리 (design-camera §3: 사운드 미정). name = 'swoop'(전환 곡선 시작: info.phase = drop·rise·switch)
+    //   | 'land'(DROP·SWITCH 착지 완료)
     onSfx(name, info) {},
   },
 });
@@ -246,10 +246,10 @@ if (SHOT) {
       const r = canvas.getBoundingClientRect();
       return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
     },
-    /** 카메라 궤적 기록용: [x, y, z, 시선 pitch(°), canvas filter] */
+    /** 카메라 궤적 기록용: [x, y, z, 시선 pitch(°)] */
     get cam() {
       const d = camera.getWorldDirection(new THREE.Vector3());
-      return [...camera.position.toArray(), THREE.MathUtils.radToDeg(Math.asin(-d.y)), canvas.style.filter];
+      return [...camera.position.toArray(), THREE.MathUtils.radToDeg(Math.asin(-d.y))];
     },
   };
 }

@@ -2,25 +2,26 @@
 //
 // 포즈 = { h, s, y, ls, ly } : heading h 방향 수평선 위에서
 //   카메라 = polar(h, s, y), 시선 = polar(h, ls, ly). s<0이면 마당 반대편.
-// 키프레임 세그먼트를 순서대로 재생한다 (design-camera §공통). 세그먼트 종류:
-//   포즈 보간   { to, dur, ease(이름 | 채널별 {h,s,y,ls,ly}), hold, bump{y} }
-//   호(arc)     { to, arc: true, arcEase{ang,r,look}, fromOrbit } — 시선점 기준 구면 보간
-//               (착지 스윕·상승 시작: 출발점이 궤도 카메라라 자유로운 구간)
-//   준비·마당 복귀는 포즈 보간 + bump(높이 sin² 종 모양) — 밭 중심을 보며 마당 위를 넘어감
-//   단계(dash)  { dash: ±1 } — 급하강/급상승 + 정지(hold) 동안 관성 바운스·흔들림, 휙 훅
-// 탈색·블러는 CSS 트랜지션이 아니라 여기서 프레임마다 단계에 맞춰 쓴다 (fadeFilter·writeFilter).
+// 키프레임 세그먼트를 순서대로 재생한다 (design-camera §공통). 세그먼트 두 종류:
+//   포즈 보간 { to, dur, ease(이름 | 채널별 {h,s,y,ls,ly}) | vel(에르미트) } — INTRO(·단축)·SELECT 회전·드래그 스냅
+//   곡선     { to, curve: { c1, c2 }, dur, fromOrbit } — DROP·RISE·SWITCH.
+//            포즈 공간 3차 베지어 하나를 ease 하나(기본 'smoother' = 5차 최소 저크)로 재생 →
+//            위치·시선 모두 속도·가속도 0에서 출발·도착, 중간 정지·끊김 없음.
+//            fromOrbit = 출발이 궤도 카메라(사용자가 돌려 본 위치)면 기본 시점과의 차이를
+//            같은 진행도로 줄여 나감 (출발 순간 위치·시선 연속).
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { MID_R, SECTOR_COUNT, SECTOR_RAD, indexOfHeading, polar } from './layout.js';
 
 const C = CONFIG.camera;
-const D = C.drop;
+const M = C.move;
 
 const EASE = {
   linear: (k) => k,
   inOut: (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2),
   inOutCubic: (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
   inOutSine: (k) => -(Math.cos(Math.PI * k) - 1) / 2,
+  smoother: (k) => k * k * k * (k * (6 * k - 15) + 10),
   in: (k) => k * k * k,
   inQuad: (k) => k * k,
   out: (k) => 1 - Math.pow(1 - k, 3),
@@ -33,9 +34,8 @@ export const STATE = Object.freeze({
   FIELD: 'FIELD', RISE: 'RISE', SWITCH: 'SWITCH',
 });
 
-const selectPose = (h) => ({ h, s: -C.select.dist, y: C.select.y, ls: MID_R, ly: 0 });
-const topPose = (h, y) => ({ h, s: MID_R, y, ls: MID_R + 0.05, ly: 0 });
-const fieldPose = (h) => ({ h, s: MID_R - C.field.back, y: C.field.eyeY, ls: MID_R, ly: C.field.lookY });
+const selectPose = (h) => ({ h, s: -C.select.back, y: C.select.y, ls: C.select.lookR, ly: 0 });
+const fieldPose = (h) => ({ h, s: C.field.camR, y: C.field.eyeY, ls: MID_R, ly: C.field.lookY });   // 시선 = 밭 중심 = 궤도 중심
 const introPose = () => ({ h: C.intro.twist, s: 0, y: C.introStartY, ls: 0.05, ly: 0 });
 
 function poseToCart(p, pos = new THREE.Vector3(), look = new THREE.Vector3()) {
@@ -45,14 +45,37 @@ function poseToCart(p, pos = new THREE.Vector3(), look = new THREE.Vector3()) {
 }
 
 const POSE_KEYS = ['h', 's', 'y', 'ls', 'ly'];
-const shortAngle = (d) => Math.atan2(Math.sin(d), Math.cos(d));
+
+/** 포즈 공간 3차 베지어: 제어점 = 직선의 1/3·2/3 지점 + c1·c2 (빈 오프셋 = 직선 등속) */
+function curvePose(a, b, c1, c2, u) {
+  const o = {};
+  const v = 1 - u;
+  const w0 = v * v * v, w1 = 3 * v * v * u, w2 = 3 * v * u * u, w3 = u * u * u;
+  for (const key of POSE_KEYS) {
+    const d = b[key] - a[key];
+    const p1 = a[key] + d / 3 + (c1?.[key] ?? 0);
+    const p2 = a[key] + (2 * d) / 3 + (c2?.[key] ?? 0);
+    o[key] = w0 * a[key] + w1 * p1 + w2 * p2 + w3 * b[key];
+  }
+  return o;
+}
+
+/** 5차 에르미트: a에서 속도 vel(단위/초)로 출발 → b에 속도·가속도 0으로 도착 (dur초, 진행 k) */
+function hermitePose(a, b, vel, dur, k) {
+  const o = {};
+  const k3 = k * k * k, k4 = k3 * k, k5 = k4 * k;
+  const hp = 10 * k3 - 15 * k4 + 6 * k5;            // 위치 a → b
+  const hv = k - 6 * k3 + 8 * k4 - 3 * k5;          // 출발 속도
+  for (const key of POSE_KEYS) o[key] = a[key] + (b[key] - a[key]) * hp + dur * vel[key] * hv;
+  return o;
+}
 
 /**
- * @param deps { camera, canvas, controls, hooks }
+ * @param deps { camera, controls, hooks }
  *   hooks: { onState(state, index), onLanded(index), onLeaveField(index), onDrag(index),
  *            onSfx(name, info) — 효과음 자리 (사운드 미정, 지금은 빈 훅) }
  */
-export function createCameraDirector({ camera, canvas, controls, hooks }) {
+export function createCameraDirector({ camera, controls, hooks }) {
   let state = STATE.ENTRY;
   let index = 0;              // 현재(정면) 밭 인덱스
   let pose = introPose();     // 마지막으로 계산한 포즈 (FIELD 중엔 착지 포즈)
@@ -61,12 +84,9 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
   let seg = null;
   let segT = 0;
 
-  const shake = new THREE.Vector3();
-  let bounce = null;          // { t, dur, amp, dir } — 단계 정지 순간의 관성 바운스
-
   const _pos = new THREE.Vector3();
   const _look = new THREE.Vector3();
-  const lookNow = new THREE.Vector3();   // 세그먼트가 마지막으로 바라본 점 (호 시작점)
+  const lookNow = new THREE.Vector3();   // 마지막으로 바라본 점
   let view = null;            // FIELD 안 시점 이동 트윈 (ctx.view) { fromPos, fromLook, toPos, toLook, dur, t, orbitWas, resolve }
   const _a = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
 
@@ -77,62 +97,10 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
 
   function sfx(name, info) { hooks.onSfx?.(name, { state, index, ...info }); }
 
-  // ---------- 탈색·블러 (단계 동기) ----------
-  // sat·blur는 각자 from→to 선형 페이드, 단계 급하강 동안엔 블러 펄스(sin)를 더한다.
-  const filt = {
-    sat: { v: 1, from: 1, to: 1, t: 0, dur: 0 },
-    blur: { v: 0, from: 0, to: 0, t: 0, dur: 0 },
-    str: '',
-  };
-  function fadeFilter(on, dur = C.filterMs / 1000, blurDur = dur) {
-    const set = (ch, to, d) => { ch.from = ch.v; ch.to = to; ch.t = 0; ch.dur = d; };
-    set(filt.sat, on ? C.desat : 1, dur);
-    set(filt.blur, on ? C.blurPx : 0, blurDur);
-  }
-  function snapFilter(on) {
-    fadeFilter(on, 0, 0);
-    stepFilter(0);
-    writeFilter(0);
-  }
-  function stepFilter(dt) {
-    for (const ch of [filt.sat, filt.blur]) {
-      ch.t += dt;
-      const k = ch.dur > 0 ? Math.min(1, ch.t / ch.dur) : 1;
-      ch.v = ch.from + (ch.to - ch.from) * EASE.inOutSine(k);
-    }
-  }
-  function writeFilter(pulse) {
-    const sat = filt.sat.v;
-    const blur = filt.blur.v + D.dashBlurPx * pulse;
-    const str = sat > 0.995 && blur < 0.02 ? 'none' : `saturate(${sat.toFixed(3)}) blur(${blur.toFixed(2)}px)`;
-    if (str !== filt.str) { canvas.style.filter = str; filt.str = str; }
-  }
-
-  // ---------- 흔들림: 단계 정지 순간 관성 바운스 ----------
-  // 진행 방향으로 조금 더 밀렸다가 감쇠 진동하며 돌아온다 (0에서 시작 → 위치 연속).
-  // 진폭 = 기본 + 높이 비례 (낮을수록 같은 m가 크게 보이므로).
-  function startBounce(dir, y, dur) {
-    bounce = { t: 0, dur: Math.max(dur, 0.15), amp: D.shake + D.shakeRel * y, dir };
-    sfx('thud', { y });
-  }
-  function stepShake(dt) {
-    if (!bounce) { shake.set(0, 0, 0); return; }
-    bounce.t += dt;
-    const b = bounce;
-    if (b.t >= b.dur) { bounce = null; shake.set(0, 0, 0); return; }
-    const env = Math.exp(-b.t / (b.dur * D.shakeDecay));
-    const a = b.amp * env;
-    const j = a * D.shakeJitter;
-    shake.set(
-      (Math.random() - 0.5) * j,
-      b.dir * a * Math.sin(Math.PI * 2 * D.shakeHz * b.t) + (Math.random() - 0.5) * j,
-      (Math.random() - 0.5) * j,
-    );
-  }
-
-  function apply(p) {
+  function apply(p, offPos = null, offLook = null, k = 0) {
     poseToCart(p, _pos, _look);
-    camera.position.copy(_pos).add(shake);
+    if (offPos) { _pos.addScaledVector(offPos, k); _look.addScaledVector(offLook, k); }
+    camera.position.copy(_pos);
     camera.lookAt(_look);
     lookNow.copy(_look);
   }
@@ -143,13 +111,13 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     seg = queue.shift() || null;
     segT = 0;
     if (!seg) return;
-    if (seg.arc) {
-      const fromLook = seg.fromOrbit ? controls.target : lookNow;
-      seg.from = { pos: camera.position.clone().sub(shake), look: fromLook.clone() };
-    } else {
-      seg.from = { ...pose };
+    seg.from = { ...pose };
+    if (seg.curve) {
+      // 실제 출발 위치·시선과 곡선 출발점의 차이 (궤도 카메라·ctx.view로 옮긴 시점)
+      poseToCart(seg.from, _a.pos, _a.look);
+      seg.offPos = camera.position.clone().sub(_a.pos);
+      seg.offLook = (seg.fromOrbit ? controls.target : lookNow).clone().sub(_a.look);
     }
-    if (seg.dash) sfx('whoosh', { to: seg.to.y });
     seg.start?.();
   }
 
@@ -168,71 +136,36 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     return ks;
   }
 
-  // 호(arc): 시선점은 직선, 카메라는 시선점 기준 구면 좌표(거리·천정각·방위)로 보간.
-  const _offA = new THREE.Vector3();
-  const _offB = new THREE.Vector3();
-  const _toPos = new THREE.Vector3();
-  const _toLook = new THREE.Vector3();
-  function arcStep(s, k) {
-    poseToCart(s.to, _toPos, _toLook);
-    const ae = s.arcEase || {};
-    const kAng = ease(ae.ang || 'inOutSine')(k);
-    const kR = ease(ae.r || 'inOutSine')(k);
-    const kLook = ease(ae.look || 'inOutSine')(k);
-    _offA.copy(s.from.pos).sub(s.from.look);
-    _offB.copy(_toPos).sub(_toLook);
-    const rA = _offA.length(), rB = _offB.length();
-    const thA = Math.acos(THREE.MathUtils.clamp(_offA.y / rA, -1, 1));
-    const thB = Math.acos(THREE.MathUtils.clamp(_offB.y / rB, -1, 1));
-    const azA = Math.atan2(_offA.x, _offA.z);
-    const azB = Math.atan2(_offB.x, _offB.z);
-    const r = rA + (rB - rA) * kR;
-    const th = thA + (thB - thA) * kAng;
-    const az = azA + shortAngle(azB - azA) * kAng;
-    _look.lerpVectors(s.from.look, _toLook, kLook);
-    _pos.set(Math.sin(th) * Math.sin(az), Math.cos(th), Math.sin(th) * Math.cos(az)).multiplyScalar(r).add(_look);
-    camera.position.copy(_pos).add(shake);
-    camera.lookAt(_look);
-    lookNow.copy(_look);
-  }
-
   let clock = 0;              // director 시계 (드래그 속도 측정용)
   function update(dt) {
     clock += dt;
-    stepShake(dt);
-    stepFilter(dt);
     if (view) updateView(dt);
     if (dragging) updateDrag(dt);
     if (!seg && queue.length) next();
+    if (!seg) return;
 
-    let pulse = 0;
-    if (seg) {
-      segT += dt;
-      const move = seg.dur;
-      const k = move > 0 ? Math.min(1, segT / move) : 1;
-
-      if (seg.arc) {
-        arcStep(seg, k);
-        if (k >= 1) pose = { ...seg.to };
-      } else {
-        pose = lerpPose(seg.from, seg.to, channelK(seg.ease || 'inOut', k));
-        if (seg.bump) pose.y += seg.bump.y * Math.sin(Math.PI * k) ** 2;
-        apply(pose);
-      }
-      if (seg.introFade) introMix = seg.introFrom * (1 - ease(seg.ease?.y || 'inOut')(k));
-      if (seg.dash) {
-        if (segT < move) pulse = Math.sin(Math.PI * Math.min(1, segT / move));
-        else if (!seg._bounced) { seg._bounced = true; startBounce(seg.dash, seg.to.y, seg.hold || 0); }
-      }
-
-      if (segT >= move + (seg.hold || 0)) {
-        const done = seg;
-        seg = null;
-        done.end?.();
-        if (queue.length) next();
-      }
+    segT += dt;
+    const k = seg.dur > 0 ? Math.min(1, segT / seg.dur) : 1;
+    if (seg.curve) {
+      const u = ease(seg.ease || M.ease)(k);
+      pose = curvePose(seg.from, seg.to, seg.curve.c1, seg.curve.c2, u);
+      apply(pose, seg.offPos, seg.offLook, 1 - u);
+    } else if (seg.vel) {
+      pose = hermitePose(seg.from, seg.to, seg.vel, seg.dur, k);
+      apply(pose);
+    } else {
+      pose = lerpPose(seg.from, seg.to, channelK(seg.ease || 'inOut', k));
+      apply(pose);
     }
-    writeFilter(pulse);
+    if (seg.introFade) introMix = seg.introFrom * (1 - ease(seg.vel ? 'out' : seg.ease?.y || 'inOut')(k));
+
+    if (k >= 1) {
+      const done = seg;
+      seg = null;
+      pose = { ...done.to };
+      done.end?.();
+      if (queue.length) next();
+    }
   }
 
   function busy() { return seg !== null || queue.length > 0 || view !== null || dragging; }
@@ -312,12 +245,18 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     });
   }
 
-  /** 남은 진행을 introSkipDur 안에 끝냄 — 지금 속도를 살려 감속(ease out)하며 도착 */
+  /** 남은 진행을 introSkipDur 안에 끝냄 — 지금 속도에서 그대로 이어(5차 에르미트) 감속하며 도착 */
   function skipIntro() {
     if (state !== STATE.INTRO || !seg || seg.skipped) return;
+    // 채널별 지금 속도 (단위/초) = 원래 보간의 수치 미분
+    const k = Math.min(1, segT / seg.dur);
+    const dk = 1e-3;
+    const ahead = lerpPose(seg.from, seg.to, channelK(seg.ease, Math.min(1, k + dk)));
+    const vel = {};
+    for (const key of POSE_KEYS) vel[key] = (ahead[key] - pose[key]) / (dk * seg.dur);
     seg.from = { ...pose };
+    seg.vel = vel;
     seg.introFrom = introMix;
-    seg.ease = { all: 'out', y: 'out' };
     seg.dur = C.introSkipDur;
     seg.skipped = true;
     segT = 0;
@@ -352,29 +291,12 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     rotateSeg(pose.h + d * SECTOR_RAD, C.rotateDur * Math.min(2, Math.abs(d) ** 0.5), thenDrop);
   }
 
-  const dashSeg = (h, y, dir) => ({ to: topPose(h, y), dur: D.stepDur, ease: D.dashEase, hold: D.stepHold, dash: dir });
-
-  /** 준비(호) → 끊김 하강 3단 → 착지 스윕(호). prep=false면 이미 밭 위 부감(SWITCH) */
-  function dropSegments(h, prep = true) {
-    if (prep) {
-      push({
-        to: topPose(h, C.select.y + D.prepRise), dur: D.prepDur, ease: D.prepEase, bump: { y: D.prepBump },
-        start: () => { fadeFilter(true, D.prepDur); sfx('swoop', { phase: 'prep' }); },
-      });
-    }
-    for (const y of D.steps) push(dashSeg(h, y, -1));
-    push({
-      to: fieldPose(h), dur: D.landDur, arc: true, arcEase: D.landEase,
-      start: () => { fadeFilter(false, D.landDur, D.landBlurDur); sfx('swoop', { phase: 'land' }); },
-      end: () => { sfx('land'); land(h); },
-    });
-  }
-
   function land(h) {
     pose = fieldPose(h);
     poseToCart(pose, _pos, _look);
     controls.target.copy(_look);
     camera.position.copy(_pos);
+    camera.lookAt(_look);
     lookNow.copy(_look);
     controls.update();
     // 정면 기준 좌우 회전 제한
@@ -386,10 +308,16 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     hooks.onLanded?.(index);
   }
 
+  /** SELECT → FIELD: 곡선 하나 (마당 위를 지나 밭 입구로 내려감) */
   function drop() {
     if (state !== STATE.SELECT) return;
     setState(STATE.DROP);
-    dropSegments(pose.h, true);
+    const h = pose.h;
+    push({
+      to: fieldPose(h), dur: M.drop.dur, curve: { c1: M.drop.c1, c2: M.drop.c2 },
+      start: () => sfx('swoop', { phase: 'drop' }),
+      end: () => { sfx('land'); land(h); },
+    });
   }
 
   function leaveField(nextState) {
@@ -400,46 +328,36 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
     setState(nextState);
   }
 
-  /** 상승 스윕(호, 궤도 카메라 위치에서) → 끊김 상승 3단 (7 → 18 → 40 → 70) */
-  function riseSegments(h) {
-    const low = D.steps[D.steps.length - 1];
-    push({
-      to: topPose(h, low), dur: D.riseDur, arc: true, fromOrbit: true, arcEase: D.riseEase,
-      start: () => { fadeFilter(true); sfx('swoop', { phase: 'rise' }); },
-    });
-    const ups = [...D.steps].reverse().slice(1).concat([C.select.y]);
-    for (const y of ups) push(dashSeg(h, y, +1));
-  }
-
+  /** FIELD → SELECT(같은 달): DROP 곡선을 거꾸로, 지금 궤도 위치에서 출발 */
   function rise() {
     if (state !== STATE.FIELD || busy()) return;
     leaveField(STATE.RISE);
     const h = pose.h;
-    riseSegments(h);
     push({
-      to: selectPose(h), dur: D.returnDur, ease: D.returnEase, bump: { y: D.prepBump },
-      start: () => { fadeFilter(false, D.returnDur); sfx('swoop', { phase: 'return' }); },
+      to: selectPose(h), dur: M.rise.dur, curve: { c1: M.drop.c2, c2: M.drop.c1 }, fromOrbit: true,
+      start: () => sfx('swoop', { phase: 'rise' }),
       end: () => enterSelect(),
     });
   }
 
-  /** RISE 3단 → 한 번의 호 비행(heading 이동 + y 70→140→70 종 모양) → DROP 3단 → 착지 */
+  /** FIELD → 옆 달 FIELD: 마당 둘레를 따라 heading 45°를 이어서 도는 호 하나 (높이 살짝 올림) */
   function switchTo(dir) {
     if (state !== STATE.FIELD || busy()) return;
     leaveField(STATE.SWITCH);
-    const h = pose.h;
-    riseSegments(h);
-    const h2 = h + dir * SECTOR_RAD;
+    const h2 = pose.h + dir * SECTOR_RAD;
+    // 베지어 꼭대기(u=0.5) 높이 = 직선 + 0.75 × 제어점 오프셋 → lift·back이 그대로 꼭대기 값이 되게
+    const up = M.switch.lift / 0.75;
+    const back = -M.switch.back / 0.75;
+    const c = { y: up, s: back };
     push({
-      to: topPose(h2, C.select.y), dur: C.switchDur,
-      ease: { all: C.switchEase }, bump: { y: C.switchY - C.select.y },
+      to: fieldPose(h2), dur: M.switch.dur, curve: { c1: c, c2: c }, fromOrbit: true,
       start: () => {
         index = ((index + dir) % SECTOR_COUNT + SECTOR_COUNT) % SECTOR_COUNT;
         hooks.onState?.(STATE.SWITCH, index);
         sfx('swoop', { phase: 'switch' });
       },
+      end: () => { sfx('land'); land(normH(h2)); },
     });
-    dropSegments(h2, false);
   }
 
   function normH(h) {
@@ -504,8 +422,7 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
 
   // ---------- 스크린샷용 즉시 이동 ----------
   function jump(target, i = 0) {
-    queue.length = 0; seg = null; shake.set(0, 0, 0); bounce = null; dragging = false;
-    snapFilter(false);
+    queue.length = 0; seg = null; dragging = false;
     if (state === STATE.FIELD) leaveField(STATE.SELECT);
     index = i;
     const h = i * SECTOR_RAD;
@@ -520,7 +437,6 @@ export function createCameraDirector({ camera, canvas, controls, hooks }) {
   }
 
   apply(pose);
-  snapFilter(false);
 
   return {
     get state() { return state; },

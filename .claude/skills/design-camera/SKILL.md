@@ -1,7 +1,7 @@
 ---
 name: design-camera
 description: >-
-  한해 농사 카메라 SoT — 항공뷰 하강, 방향키 회전 선택, 부드러운 하강(DROP)·밭 뷰·상승·옆 달 전환, 입력. Triggers: 카메라, 시점, 하강, 회전, GTA, 전환, 방향키, /design-camera. NOT: design-sky-season, design-ui.
+  한해 농사 카메라 SoT — 항공뷰 하강, 방향키 회전 선택, 부드러운 곡선 하강(DROP)·밭 뷰·상승·옆 달 전환, 입력. Triggers: 카메라, 시점, 하강, 회전, GTA, 전환, 방향키, /design-camera. NOT: design-sky-season, design-ui.
 ---
 
 # Design: 카메라
@@ -23,33 +23,35 @@ FIELD --Esc--> RISE --> SELECT(같은 달)
 FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 ```
 ### INTRO
-- 밭 확대(160 m) 뒤: 시작 높이·끝 포즈는 새 SELECT 포즈에 맞춰 다시 잡음 [초안: 시작 y ≈750] — 아래 수치는 배치 1 기준
-- 시작 = 정수리 부감 y≈320, 시선 수직 아래(원 전체가 원 그래프로 보임)
-- 6초 ease-in-out: y 320 → 70, 시선각 90° → 29°(= SELECT 포즈 y70·거리 127.5), 3월 정면에서 멈춤 → SELECT — 사용자 확정 2026-12-03: SELECT 포즈 유지, 기획서의 35°는 29°로 정정
-  - 구현(배치 1): 높이 먼저(inOutSine)·수평은 늦게(inOutCubic) → 원 그래프 부감을 오래 보여 준 뒤 기울어짐. 시작 heading −0.35 rad에서 3월 정면으로 살짝 감아 돎(`intro.twist`, 0 = 끔) [Claude 추가 — 사용자 눈 확인]
-- 클릭/아무 키 = 1초로 단축 (지금 속도를 살려 ease-out 감속 도착, 하늘 intro 색도 그 자리에서 이어서 걷힘)
+- 시작 = 정수리 부감 **y 560**, 시선 수직 아래 — 160 m 원 + 울타리 전체가 원 그래프로 화면에 들어옴 (배치 2, 스크린샷 `intro.png`로 조정. 브리프 초안 ≈750은 원이 화면의 절반도 안 돼 낮춤)
+- 6초 ease-in-out: y 560 → SELECT 포즈(아래), 3월 정면에서 멈춤 → SELECT — 사용자 확정 2026-12-03: INTRO 끝 = SELECT 포즈
+  - 구현(배치 1~): 높이 먼저(inOutSine)·수평은 늦게(inOutCubic) → 원 그래프 부감을 오래 보여 준 뒤 기울어짐. 시작 heading −0.35 rad에서 3월 정면으로 살짝 감아 돎(`intro.twist`, 0 = 끔) [Claude 추가 — 사용자 눈 확인]
+- 클릭/아무 키 = 1초로 단축. 배치 2: 지금 속도를 그대로 이어받아(5차 에르미트) 속도·가속도 0으로 도착 — 이전 ease-out 재시작의 속도 튐 제거. 하늘 intro 색도 그 자리에서 이어서 걷힘
 
 ### SELECT
-- 마당 중심 축, 정면 부채꼴(반지름 15~160)을 비스듬히 내려봄, 헛간이 화면 아래 가운데. 거리·높이 = 밭 확대에 맞춰 다시 잡음 [초안: 높이 ≈150, 거리 ≈200 — 정면 밭 전체 + 양옆 밭 일부가 보이게, 구현 때 스크린샷으로 조정]
+- 마당 중심 축, 정면 부채꼴(반지름 15~160) 전체 + 양옆 밭 일부, 헛간 = 화면 아래 가운데(하단 "N월 · 키워드" 안내 바로 위), 맨 위에 하늘 띠
+  - 수치(배치 2, 스크린샷 조정): 카메라 = 정면 반대쪽으로 **110 m** 물러나 **높이 150**, 시선 = 정면 **반지름 57** 지면 (pitch ≈42°). 시선을 밭 중심(87.5)에 두면 헛간이 하단 안내에 가려져 마당 쪽으로 당김
 - → 다음 달 / ← 이전 달 (3→4→5→6→9→10→11→12→3 순환), 45° 회전 1.2초 ease-in-out(cubic). 마우스 휠도 회전(누적 deltaY 80 = 한 칸)
 - 회전 중 하늘·헛간 상태를 다음 달로 보간. 완료 후 정면 밭 하이라이트 + 하단 "N월 · 키워드" + "Enter로 내려가기"
 - 드래그 회전 → 놓으면 가장 가까운 45°로 스냅. 부채꼴 클릭 = 그 달로 회전 후 바로 DROP
   - 구현(배치 1): 드래그는 포인터 목표를 시간상수 0.08초로 따라감(무게감). 놓을 때 속도 × 0.12초 앞을 보고 스냅(플릭하면 다음 칸), 스냅 시간 0.35 + 0.35×거리(칸) ≤ 0.8초 ease-out(quint)
 
 ### DROP (부드러운 하강, 사용자 2026-12-03)
-- SELECT → FIELD 기본 시점까지 **곡선 하나** ≈2.5초 [초안], ease-in-out. 위치는 마당 위를 지나 밭 입구 쪽으로 내려가는 베지어/호, 시선은 밭 중심으로 매끄럽게 옮김
-- 탈색·블러·흔들림·단계 정지 없음. 도착 직전 감속만. 착지 완료 시 HTML 카드 슬라이드 인
+- SELECT → FIELD 기본 시점까지 **곡선 하나 2.5초**, ease = smoother(5차 최소 저크: 속도·가속도 0에서 출발·도착). 위치는 마당 위를 지나 밭 입구로 내려가고 끝에서 수평에 가깝게 미끄러져 들어감(제어점 c1 y+8 · c2 y−24), 시선은 반지름 57 → 밭 중심 87.5로 같은 진행도로 옮김
+- 탈색·블러·흔들림·단계 정지 없음. 착지 완료 시 HTML 카드 슬라이드 인 (`onLanded`)
+- camtrace(배치 2): 최고 속도 ≈121 m/s(곡선 중간, 높이 ≈100), 시선 회전 ≤ 9°/s, pitch 42° → 37° 거의 그대로
 
 ### FIELD
-- 기본 시점 = 밭 입구(마당 쪽 안쪽 호) 바로 위에서 **밭 전체가 보이는** 높이·거리 [초안: 시선 = 밭 중심(반지름 ≈87), 카메라 = 반지름 ≈10, 높이 ≈30] — 작품이 밭 전체를 씀(`design-works` §2)
-- OrbitControls(밭 중심 기준, 회전·줌 제한): 휠·드래그로 가까이 보기 [초안: 거리 15~110, 좌우 ±1.0 rad, 밭 밖·지면 아래로 못 감]
-- 작품 인터랙션 활성. 작품이 시점을 옮기려면 `ctx.view` (m04 화분·m09 물러나기 등)
-- Esc / "마당으로" = RISE: DROP의 역방향 곡선 ≈2.0초 → SELECT(같은 달)
-- ← / → = SWITCH: 높이를 살짝 올리며 마당 둘레를 따라 **이어지는 호 하나**로 옆 밭 FIELD 기본 시점까지 ≈2.2초 [초안], 계절(하늘·헛간) 보간은 heading으로 자연히. 중간 정지 없음
+- 기본 시점 = 밭 입구 바로 위: 카메라 **반지름 6 · 높이 62**, 시선 = **밭 중심(반지름 87.5) 지면** (pitch ≈37°, 거리 ≈ 99). 반지름 ≈42 ~ 160 울타리까지 화면에 (입구 쪽 좁은 끝 15~42는 아래로 빠짐 — 면적 ≈5%) — 작품이 밭 전체를 씀(`design-works` §2)
+- OrbitControls(밭 중심 기준): 거리 15~110, 좌우 ±1.0 rad, 천정각 0.35~1.4 rad(최대 거리에서도 지면 위 ≈18 m). 정면 기준 ±1.0 rad라 카메라는 늘 마당 쪽 반원 → 바깥 울타리(160) 밖으로 못 나감. 팬 없음
+- 작품 인터랙션 활성. 작품이 시점을 옮기려면 `ctx.view` (m04 화분·m09 물러나기 등 — 새 FIELD 포즈에서 flow 통과, `view(null)` 복귀 확인)
+- Esc / "마당으로" = RISE: DROP 곡선을 **거꾸로 2.0초** → SELECT(같은 달). 지금 궤도 위치(돌려 본 시점·`ctx.view` 시점)에서 출발해 기본 시점과의 차이를 같은 진행도로 줄여 나감
+- ← / → = SWITCH: 마당 둘레를 따라 heading 45°를 **이어서 도는 호 하나 2.2초** — 꼭대기에서 높이 +14 m·마당 쪽으로 6 m 물러남, 시선은 밭 중심 반지름을 따라 옆 밭 중심으로. 중간 정지 없음. 계절(하늘·헛간) 보간은 heading으로 자연히
+  - 카메라가 마당 가장자리(반지름 6)에 있어 이동량은 작고(최고 ≈25 m/s) 시선 회전이 주 움직임(최고 ≈29°/s, 종 모양 하나)
 
 ### 공통
-- 구현 = 카메라 키프레임 배열 `[{pos, lookAt, dur, ease, hold}]` 순차 재생
-- 전환 이동은 위치·시선 모두 연속(속도 0에서 출발·도착), 가속도 튀지 않게. 캔버스 filter 효과 쓰지 않음
+- 구현 = 카메라 세그먼트 큐 순차 재생. 전환(DROP·RISE·SWITCH) = **포즈 공간 3차 베지어 하나 × ease 하나(smoother)** — 위치·시선 모두 속도·가속도 0에서 출발·도착, 가속도 튀지 않음
+- 캔버스 filter 효과·흔들림·바운스·단계 정지 쓰지 않음. FOV 고정 45°
 - 전환 중 입력 무시(큐잉 없음)
 
 ## 3. UNRESOLVED
@@ -57,20 +59,22 @@ FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 
 ## 4. 충돌 주의
 - 밭길 따라 걷기·트랙터 운전 이동 폐기/보류
-- GTA5식 끊김 하강(배치 1 구현: 준비·3단 dash·바운스·블러 펄스·탈색) 폐기 2026-12-03 — 배치 2에서 코드 제거. 원래 문구 "GTA5 캐릭터 변경처럼"은 `reference/기획서_v2.md`에만 남음
+- GTA5식 끊김 하강(배치 1 구현: 준비·3단 dash·바운스·블러 펄스·탈색) 폐기 2026-12-03 → **배치 2에서 코드 제거 완료**: `dash` 세그먼트·호(arc)·bump·`fadeFilter`/`writeFilter`·config `drop`(steps·dash·shake 키)·`desat`·`blurPx`·`filterMs`·`switchY`·`style.css` `#scene` filter 주석·`__yof.cam` filter 열·camtrace 채도/블러 그래프. 효과음 훅 `whoosh`·`thud` 제거. 원래 문구 "GTA5 캐릭터 변경처럼"은 `reference/기획서_v2.md`에만 남음
+- 하늘 돔은 원점 중심 반지름 `camera.far × 0.9`(`src/sky.js`) → 카메라가 원점에서 `0.1 × far` 넘게 떨어지면 반대편 돔이 잘려 검게 보임. SELECT 포즈를 멀리 빼거나 far를 줄일 때 같이 볼 것
 
 ## 5. 코드 위치
-- ⚠ 아래는 배치 1 구현 사실(끊김 하강). 배치 2에서 §2 부드러운 전환으로 교체 예정 — dash·탈색·바운스·`camtrace`의 채도/블러 그래프는 제거 대상
-- `src/camera.js` — 포즈 `{h, s, y, ls, ly}`(heading 방향 직선 위 카메라·시선 거리, s<0 = 마당 반대편) 세그먼트 큐 재생. 상태 ENTRY(입구 대기) 추가. 세그먼트 3종: 포즈 보간(채널별 ease + `bump` 높이 종 모양) · 호 `arc`(시선점 기준 구면 보간: 착지·상승 시작) · 단계 `dash`(정지 순간 바운스 + 블러 펄스)
-- 수치·ease 이름 = `src/config.js` `camera`(`intro`·`drag`·`drop`·`switchDur` 등) · 입력 배선(키·클릭·드래그·휠) = `main.js` · 탈색 = `fadeFilter`·`writeFilter`가 `canvas.style.filter`에 직접 씀(`style.css` `#scene`은 transition none)
-- 효과음 훅 `hooks.onSfx(name, info)`: `whoosh`(단계 시작) · `thud`(단계 정지) · `swoop`(info.phase = prep·land·rise·return·switch) · `land`(착지 완료)
-- 구현 사실: 착지 후 OrbitControls 좌우 ±1.1 rad·거리 4~22 제한. 드래그 중에도 `busy()` = true(키·휠 회전 무시). 드래그 속도는 director 시계(update dt 누적)로 잼
+- `src/camera.js` — 포즈 `{h, s, y, ls, ly}`(heading 방향 직선 위 카메라·시선 거리, s<0 = 마당 반대편) 세그먼트 큐 재생. 상태 ENTRY(입구 대기) 포함. 세그먼트 2종: 포즈 보간(채널별 ease — INTRO·회전·드래그 스냅, INTRO 단축은 `vel` 5차 에르미트) · 곡선 `curve{c1,c2}`(`curvePose` 포즈 공간 3차 베지어, 제어점 = 직선 1/3·2/3 + 오프셋; `fromOrbit`면 출발 오프셋 `offPos`·`offLook`을 (1 − u)로 줄임). `drop()`·`rise()`·`switchTo()`가 곡선 하나씩 push
+- 수치·ease 이름 = `src/config.js` `camera`: `introStartY`·`intro`·`select{back,y,lookR}`·`field{camR,eyeY,lookY,minDist,maxDist,minPolar,maxPolar,maxAzimuth,viewDur}`·`move{ease, drop{dur,c1,c2}, rise{dur}, switch{dur,lift,back}}`·`far`. `sky.js`가 `select.y`(안개 기준 높이)·`far`(돔 반지름)를 읽음 → 키 이름 유지. 입력 배선(키·클릭·드래그·휠) = `main.js`
+- 효과음 훅 `hooks.onSfx(name, info)`: `swoop`(전환 곡선 시작, info.phase = drop·rise·switch) · `land`(DROP·SWITCH 착지 완료)
+- 착지(`land`) 후 OrbitControls 좌우 ±`maxAzimuth`·거리 15~110 제한. 드래그 중에도 `busy()` = true(키·휠 회전 무시). 드래그 속도는 director 시계(update dt 누적)로 잼
 - FIELD 안 시점 이동 = `director.fieldView(i, opts)` ← 작품은 `ctx.view`로만 (`design-overview` §2-5). 트윈 중엔 `busy()` = true(전환 입력 무시). 시그니처 유지
-- 리듬 확인 도구 = `python tools/shot/camtrace.py [flow|skip|drag]` → `tools/shot/out/camtrace_*.png`(높이·pitch·채도/블러 시간 그래프, 렌더링 없이 1/60초 고정 dt)
+- 리듬 확인 도구 = `python tools/shot/camtrace.py [flow|skip|drag|orbit]` → `tools/shot/out/camtrace_*.png`(높이·pitch·이동 속도 m/s·시선 회전 °/s 시간 그래프 + 구간별 최고 속도·출발/도착 속도 요약, 렌더링 없이 1/60초 고정 dt). `orbit` = 궤도 카메라를 돌려 둔 채 SWITCH·RISE (그래프의 FIELD 구간 뾰족한 점 = 시나리오의 순간이동이지 버그 아님)
 
 ## 6. 알려진 함정
-- 헤드리스 스크린샷은 프레임이 느려(dt 0.1 상한) 시간 기준 대기가 어긋난다 → `tools/shot`은 `window.__yof.state`로 기다림. 같은 이유로 0.2초 단계는 정지 화면·프레임 기록으로 판단 불가 → `camtrace.py`
-- 시선점 기준 구면 호는 큰 각도(SELECT ↔ 밭 위 부감, 61°)를 돌면 꼭대기가 96m까지 솟거나 거리 ease에 따라 꺼진다 → 준비·복귀는 포즈 보간 + bump로 둠
+- 헤드리스 스크린샷은 초당 2~5프레임(dt 0.1 상한) → 6초 INTRO가 실제 30초 넘게 걸림. `tools/shot`은 `window.__yof.state`·`__yof.cam`(높이)으로 기다리고 대기 한도 120초. 곡선 리듬은 정지 화면으로 판단 불가 → `camtrace.py`
+- `shot.py` 로컬 서버 listen 대기열 기본 5 → 모듈 수십 개 동시 요청(다른 wt가 동시에 찍을 때)에 ERR_CONNECTION_REFUSED → `request_queue_size = 128`
+- SWITCH 이동 속도 그래프는 꼭대기에서 0 근처로 꺼짐(높이·반지름 변화가 꼭대기에서 방향을 바꿈) — 시선 회전이 그때 최고라 화면은 멈추지 않음
+- INTRO 단축은 높은 곳(560)에서 1초 안에 끝내므로 최고 ≈560 m/s·시선 회전 ≈90°/s — 사용자가 직접 누른 단축이라 허용, 멀미 나면 `introSkipDur`를 늘림
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |
@@ -79,4 +83,4 @@ FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 | `design-ui` | 하단 안내·카드 |
 | `design-works` | FIELD 진입 시 onEnter/onExit |
 
-<!-- provenance: reference/기획서_v2.md §3 / synced_date: 2026-12-03 (배치 2 기획: 부드러운 전환·밭 확대) -->
+<!-- provenance: reference/기획서_v2.md §3 / synced_date: 2026-12-04 (배치 2 wt-a: 부드러운 곡선 전환 구현·160 m 포즈) -->

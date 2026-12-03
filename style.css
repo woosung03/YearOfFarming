@@ -19,8 +19,6 @@ body {
   display: block;
   width: 100vw;
   height: 100vh;
-  /* 탈색·블러 filter는 src/camera.js가 단계에 맞춰 프레임마다 쓴다 → CSS 트랜지션 없음 (CONFIG.camera.filterMs) */
-  transition: none;
 }
 
 /* ---------- 입구 ---------- */

@@ -20,8 +20,10 @@ export const CONFIG = Object.freeze({
 
   // --- 카메라 (design-camera §2) -----------------------------------------
   camera: Object.freeze({
-    fov: 45, near: 0.1, far: 1200,
-    introStartY: 320,
+    // far: 하늘 돔(src/sky.js) = 원점 중심 반지름 far × 0.9 → 카메라가 원점에서 0.1 × far 넘게 떨어지면
+    //      반대편 돔이 far 밖으로 잘려 검게 보인다 (배치 2: 1200 → 2400, SELECT 카메라 = 원점에서 ≈ 186 m)
+    fov: 45, near: 0.1, far: 2400,
+    introStartY: 560,       // 정수리 부감 — 160 m 원 + 울타리 전체가 화면에 들어오는 높이
     introDur: 6.0,
     introSkipDur: 1.0,
     intro: Object.freeze({
@@ -30,7 +32,10 @@ export const CONFIG = Object.freeze({
       easeOut: 'inOutCubic',// 수평(카메라·시선): 늦게 빠져서 원 그래프 부감을 오래 보여 줌
       easeTwist: 'inOutCubic',
     }),
-    select: Object.freeze({ dist: 200, y: 150 }), // 마당 중심 축, 정면 밭 반대편 — 배치 2 계약 임시값(160 m 밭), wt-a가 조정
+    // SELECT: 마당 중심 축, 카메라 = 정면 밭 반대쪽으로 back m 물러나 높이 y, 시선 = 정면 반지름 lookR 지면
+    //   → 정면 부채꼴 15~160 전체 + 양옆 밭 일부, 헛간 = 화면 아래 가운데(하단 달 안내 바로 위)
+    //   (sky.js가 select.y를 안개 기준 높이로 읽음 — 키 이름 유지)
+    select: Object.freeze({ back: 110, y: 150, lookR: 57 }),
     rotateDur: 1.2,
     rotateEase: 'inOutCubic',
     dragPxPerSector: 220,   // 드래그 이 픽셀만큼 = 45°
@@ -41,42 +46,28 @@ export const CONFIG = Object.freeze({
       snapEase: 'outQuint',
     }),
     wheelPerSector: 80,     // SELECT 마우스 휠 누적 deltaY 이만큼 = 한 칸 회전
-    drop: Object.freeze({
-      prepDur: 0.45,        // 정면 → 밭 중심 수직 위로 넘어감 (시선은 밭 중심 고정)
-      prepRise: 8,          // 준비 끝 높이 = select.y + 이 값
-      prepBump: 6,          // 넘어가는 도중 살짝 더 솟는 높이 (sin² 종 모양, 마당 복귀도 같은 값)
-      prepEase: 'inOutSine',
-      steps: Object.freeze([110, 70, 40]),        // 배치 2 계약 임시값 — wt-a가 부드러운 곡선으로 교체
-      stepDur: 0.2, stepHold: 0.3,
-      dashEase: 'inQuad',   // 급하강: 가속해 들어가 딱 멈춤
-      dashBlurPx: 2.5,      // 급하강 0.2초 동안 블러 펄스 (기본 blurPx에 더함)
-      landDur: 0.7,         // 착지 스윕: 수직 부감 → 눈높이, 시선점 기준 호
-      landBlurDur: 0.25,    // 착지 때 블러는 먼저 걷히고 채도는 landDur 동안 복원
-      // 호 ease: ang = 천정각, r = 시선점까지 거리, look = 시선점. r을 늦게(착지)/먼저(상승) 바꿔 높이가 되솟지 않게
-      landEase: Object.freeze({ ang: 'inOutSine', r: 'in', look: 'inOutCubic' }),
-      riseDur: 0.6,         // 상승 시작: 궤도 위치 → 밭 중심 수직 위 7m (착지의 역)
-      riseEase: Object.freeze({ ang: 'inOutSine', r: 'out', look: 'inOutSine' }),
-      returnDur: 0.6,       // RISE 끝: 밭 위 70 → SELECT 정면 (준비의 역)
-      returnEase: 'inOutSine',
-      shake: 0.12,          // 단계 정지 바운스 진폭 = shake + shakeRel × 높이 (m)
-      shakeRel: 0.012,
-      shakeHz: 5,           // 바운스 진동수
-      shakeDecay: 0.35,     // 감쇠 시간상수 = hold × 이 값
-      shakeJitter: 0.35,    // 바운스 대비 무작위 떨림 비율
-    }),
+    // FIELD 기본 시점: 카메라 = 반지름 camR(밭 입구 안쪽 호 15 m 바로 앞) 높이 eyeY, 시선 = 밭 중심(MID_R 87.5) 높이 lookY
+    //   → 반지름 ≈42 ~ 160 울타리까지 화면에 (입구 쪽 좁은 끝 15~42는 아래로 빠짐)
     field: Object.freeze({
-      back: 77.5,           // 밭 중심에서 마당 쪽으로 물러선 거리 — 배치 2 계약 임시값: 카메라 ≈ 반지름 10(밭 입구)
-      eyeY: 30, lookY: 0,   // 밭 전체가 보이게 [초안] — wt-a가 조정
-      minDist: 15, maxDist: 110,
-      minPolar: 0.35, maxPolar: 1.45,   // rad
+      camR: 6, eyeY: 62, lookY: 0,
+      minDist: 15, maxDist: 110,        // OrbitControls (밭 중심 기준)
+      minPolar: 0.35, maxPolar: 1.4,    // rad — 1.4 = 최대 거리에서도 지면 위 ≈18 m
       maxAzimuth: 1.0,                  // 정면 기준 ±rad
       viewDur: 1.2,                     // ctx.view 기본 이동 시간 (s)
     }),
-    switchY: 140,                       // SWITCH 호 비행 꼭대기 높이
-    switchDur: 1.4,                     // 70 → 140 → 70 + 수평 45° 한 동작
-    switchEase: 'inOutCubic',           // 수평(heading) 진행 — 높이는 sin² 종 모양
-    desat: 0.25, blurPx: 2,             // 전환 중 캔버스 filter
-    filterMs: 300,                      // 기본 탈색 페이드 (JS가 프레임마다 씀, CSS 트랜지션 없음)
+    // 전환(DROP·RISE·SWITCH) = 포즈 공간 3차 베지어 곡선 하나 + ease 하나 (design-camera §2 공통).
+    //   제어점 = 직선의 1/3·2/3 지점 + c1·c2 오프셋 {h, s, y, ls, ly} (0이면 직선 등속 경로).
+    //   ease 'smoother'(5차, 최소 저크) = 속도·가속도 모두 0에서 출발·도착.
+    //   출발이 궤도 카메라(RISE·SWITCH)면 기본 시점과의 차이를 같은 진행도로 줄여 나감.
+    move: Object.freeze({
+      ease: 'smoother',
+      // SELECT → FIELD: 마당 위를 지나며 내려가 끝에서 수평에 가깝게 미끄러져 들어감
+      drop: Object.freeze({ dur: 2.5, c1: Object.freeze({ y: 8 }), c2: Object.freeze({ y: -24 }) }),
+      // FIELD → SELECT: DROP 곡선을 거꾸로 (c1·c2 = drop의 c2·c1)
+      rise: Object.freeze({ dur: 2.0 }),
+      // FIELD → 옆 FIELD: heading 45°를 이어서 돌며 높이 lift m·뒤로 back m 살짝 (꼭대기 기준)
+      switch: Object.freeze({ dur: 2.2, lift: 14, back: 6 }),
+    }),
   }),
 
   // --- 하늘·계절 (design-sky-season §2) — 인덱스 = layout.months 순서 -----
