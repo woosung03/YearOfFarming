@@ -7,8 +7,8 @@ description: >-
 # Project State
 
 ## 1. 지금 단계 (2026-12-03)
-- **배치 0 구현 완료** — 브랜치 `feature/batch0-contract` (커밋·main 병합은 사용자 지시 대기)
-- `main` = 최초 세팅 커밋, origin = https://github.com/woosung03/YearOfFarming (push 완료). `_setup/`은 gitignore (사용자 승인)
+- **배치 0 완료·main 병합·push** (2026-12-03, merge 1f7556b). origin = https://github.com/woosung03/YearOfFarming. `_setup/`은 gitignore (사용자 승인)
+- 대기: 사용자 브라우저 확인(카메라 리듬·그림자 줄무늬), GitHub Pages 켜기(사용자), 배치 1 분리안 승인
 
 ## 2. 배치 0 결과
 1. ✅ 최초 커밋 + push. ⬜ GitHub Pages 설정 (main 병합 후, 사용자가 Settings → Pages → main / root)
