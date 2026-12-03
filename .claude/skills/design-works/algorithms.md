@@ -16,7 +16,7 @@
 | 10 | 28 Boids / Flocking | 03 Easing & Interpolation | 놓아준 상자들이 무리 지어 하늘로 / 흩어진 뒤 정적 |
 | 11 | 42 Wave Function Collapse | 15 Voronoi Diagram | 새 고랑 청사진이 칸칸이 결정됨 / 옛 작물이 조각나 흙으로 |
 | 12 | 13 Space Colonization | 38 Shape Morphing | 유인점이 적어 빨리 완성되는 작물 / 소원 글자 → 씨앗 |
-| 공용 | 20 Poisson Disk (풀·소품 배치) · 07 Curl Noise (헛간 굴뚝 연기) · 14 DLA (11월 서리 성에) · 27 Harmonograph (엔딩, 배치 2 이후) | | |
+| 공용 | 20 Poisson Disk (풀·소품 배치) · 07 Curl Noise (헛간 굴뚝 연기) · 14 DLA (11월 서리 성에) · 27 Harmonograph (엔딩, 배치 2 이후) | | 구현(배치 2 wt-b): `src/world.js` createGrass · `src/barn.js` createSmoke · `src/frost.js` |
 
 ## 전체 목록
 | no | name | tags |
