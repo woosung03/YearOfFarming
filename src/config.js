@@ -119,4 +119,28 @@ export const CONFIG = Object.freeze({
     area: Object.freeze({ center: Object.freeze([0, 1.6, 0.8]), box: Object.freeze([11, 3.2, 11]) }),
     dust: Object.freeze({ count: 90, size: 0.07, color: '#D8CFC0', opacity: 0.4, speed: 0.35 }),
   }),
+
+  // --- 작품 5월 인내의 시간 (wt-d, design-works m05.md) ----------------------
+  w05: Object.freeze({
+    rows: Object.freeze([-2.4, -0.8, 0.8, 2.4]),   // 작물 이랑 x (m05_bed.py ROWS와 같게)
+    rowY: 0.1,                                     // 이랑 꼭대기
+    cropZ: Object.freeze([3.0, -3.8]), cropStep: 0.97,   // 이랑마다 앞 → 뒤 (8포기)
+    cropScale: 1.5,
+    weedArea: Object.freeze({ x: Object.freeze([-3.3, 3.3]), z: Object.freeze([-4.0, 3.4]) }),
+    weedGap: 0.5, cropGap: 0.32,                   // 새 잡초 최소 간격 (잡초끼리, 작물과)
+    weedScale: Object.freeze([1.6, 2.2]), urgentScale: Object.freeze([1.0, 1.3]),   // glb 높이 0.28 / 0.72 m
+    goal: 5,                                       // 급한 잡초 n개 뽑으면 도장 (사용자 2026-12-03)
+    spawnPeriod: 2.5, urgentRatio: 0.3,            // 2.5 s마다 1포기, 30%가 급한 것
+    maxLive: 24,                                   // 밭에 살아 있는 잡초 상한 = 한계
+    startWeeds: 9, startUrgent: 3,                 // 처음부터 돋아 있는 것
+    pileMax: 90,                                   // 미뤄서 쌓인 잡초 칸
+    growDur: 0.7, pullDur: 0.8, pullHeight: 1.4, shakeDur: 0.5, shakeAmp: 0.3,
+    slideDur: 0.6, slideArc: 0.45,
+    pickR: 0.35, pickY: 0.18,                      // 클릭 판정: 잡초 중심(높이 pickY×크기)에서 광선까지 거리
+    pushSide: 0.25,                                // 미룬 잡초 = 가까운 작물 이랑으로 밀림 (이랑 x ± 이만큼)
+    pileSnap: 0.55,                                // 미룬 잡초는 이랑 위 이 간격 자리에 모여 쌓임
+    pileNear: 0.3, pileStack: 0.13,                // 같은 자리에 쌓인 수만큼 위로 겹침
+    pileScale: 1.3, pileTilt: Object.freeze([0.45, 0.9]),   // 쌓인 잡초 크기 배율·기울기 (rad)
+    coverR: 0.6, coverFull: 2, coverScale: 0.3,    // 작물 주변 쌓인 잡초 수 → 가려짐 (coverFull개면 다 가려짐)
+  }),
 });

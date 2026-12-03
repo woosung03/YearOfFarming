@@ -40,7 +40,7 @@ description: >-
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 중 v2에 없는 것은 폐기
 
 ## 5. 코드 위치
-- 3·4월 = `works/m03.js`·`m04.js` (상세 = 각 mXX.md §파일). 5·6월 작업 중 (wt-d) · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·dispose)
+- 3·4·5월 = `works/m03.js`·`m04.js`·`m05.js` (상세 = 각 mXX.md §파일). 6월 작업 중 (wt-d) · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
 - 나머지 `works/mXX.js` = 배치 0 자리표시(`works/_placeholder.js` 받침 + 큐브, 클릭 → 도장). 계약 = `design-overview` §2-5 · `src/ctx.js`
 
 ## 6. 알려진 함정

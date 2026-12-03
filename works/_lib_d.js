@@ -107,6 +107,36 @@ export function part(root, name) {
   return o;
 }
 
+/**
+ * glb 하나(root)를 인스턴스 모양으로: root 안의 Mesh마다 InstancedMesh 하나(재질이 여럿이면 여럿).
+ * 같은 instanceId = 같은 포기. 안 쓰는 칸은 크기 0 행렬. bound = 레이캐스트·컬링용 고정 구 (작품 로컬)
+ */
+export function instancedParts(THREE, root, capacity, bound) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const meshes = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const im = new THREE.InstancedMesh(g, o.material, capacity);
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.castShadow = true;
+    im.receiveShadow = true;
+    im.boundingSphere = bound.clone();   // 행렬이 매 프레임 바뀌므로 다시 계산하지 않게
+    meshes.push(im);
+  });
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const api = {
+    meshes,
+    set(i, m) { for (const im of meshes) im.setMatrixAt(i, m); },
+    hide(i) { api.set(i, zero); },
+    commit() { for (const im of meshes) im.instanceMatrix.needsUpdate = true; },
+  };
+  for (let i = 0; i < capacity; i++) api.hide(i);
+  api.commit();
+  return api;
+}
+
 /** o 아래 모든 Mesh 재질을 복제 (같은 glb를 두 번 쓰거나 색을 바꿀 때 캐시 공유 끊기) */
 export function ownMaterials(o) {
   o.traverse((m) => {
