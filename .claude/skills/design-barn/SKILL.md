@@ -24,6 +24,7 @@ description: >-
 | 10 | 문 닫힘, 자물쇠, 지붕 위 낙엽 |
 | 11 | 판자 일부 해체, 옆에 새 설계 청사진 선 |
 | 12 | 옆에 작은 새 헛간(온실 아님 — 사용자 확정 2026-12-03), 새 헛간 창에 첫 햇빛 |
+- 굴뚝 연기(6월 중심) = **Curl Noise (#07)** 장을 따라 오르는 입자 (배치 2, 사용자 승인 2026-12-03 — `design-works/algorithms.md` 공용)
 - 구현: 헛간 glb 1개 + 상태 부품(문 회전, 자물쇠, 상자, 해체 판자, 굴뚝 연기 파티클, 창 발광, 새 헛간)을 켜고 끔. 상태별 glb 8개 아님
 - Blender 이름 규칙(확정, 배치 1): `barn_body`(벽 재질 `barn_red` = 9월 바램 대상) · `barn_door_L/R`(앞 박공 = 12시) · `barn_door_BL/BR`(뒤 박공) — 원점 = 경첩 · `barn_window_0..7`(0-2 +X 벽, 3-5 -X 벽, 6 앞 박공, 7 뒤 박공) · `barn_glow`(문 안쪽 빛) · `barn_crates` · `barn_lock` · `barn_leaves` · `barn_planks_loose` · `barn_blueprint` · `barn_new`(재질 `barn_new_glow` = 창) · 빈 노드 `barn_smoke`(굴뚝 끝) · `barn_newlight`(새 헛간 앞) — 런타임이 이름으로 찾음
 - **문은 양쪽 박공에**: SELECT 카메라는 늘 고른 밭의 반대편에서 헛간을 보므로 3월(뒤 박공)·9월(앞 박공) 모두 문이 보이게. 9월 "혼자 켜진 창" = 앞 박공 창(9월 카메라 쪽)
@@ -52,4 +53,4 @@ description: >-
 | `blender-model` | 헛간 glb 생성 |
 | `design-ui` | 요약 카드 |
 
-<!-- provenance: reference/기획서_v2.md §2 / synced_date: 2026-12-03 (배치 1 wt-c) -->
+<!-- provenance: reference/기획서_v2.md §2 / synced_date: 2026-12-03 (배치 2 기획: Curl Noise 연기) -->

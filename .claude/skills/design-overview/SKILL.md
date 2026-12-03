@@ -36,7 +36,9 @@ description: >-
 (판독 확인 대기: 6월 "아트 디렉팅", 9월 "광활한 대지에 혼자 농사짓는 기분" — `project-state`)
 
 ### 2-3. 공간 치수 (초안 수치 — 구현 시 `src/config.js`에)
-- 마당 반지름 15 m, 밭 바깥 반지름 60 m, 부채꼴 45°, 경계 = 방사형 흙길(길가 풀) + 바깥 호의 낮은 나무 울타리(배치 1 wt-b, `src/world.js`), 입구에 팻말(wt-c `src/signs.js`)
+- **밭 확대 (사용자 2026-12-03, 배치 2)**: 밭 바깥 반지름 **60 → 160 m** (부채꼴 면적 약 7배). 울타리 = 160 m 호. 9월만 그 너머 지평선까지(끝없음 유지). 밭 중심(작품 원점) 반지름 37.5 → **87.5 m**. 카메라 거리·안개·풀·날씨 범위가 같이 바뀜(`design-camera`·`design-sky-season`)
+- **작품은 부채꼴 전체를 쓴다 (사용자 2026-12-03)**: 가운데 소품 하나가 아니라 각 달의 알고리즘이 `sector.contains(x,z)` 영역 전체에 펼쳐짐 (`design-works` §2)
+- 마당 반지름 15 m, 밭 바깥 반지름 60 m(배치 1 — 배치 2에서 160), 부채꼴 45°, 경계 = 방사형 흙길(길가 풀) + 바깥 호의 낮은 나무 울타리(배치 1 wt-b, `src/world.js`), 입구에 팻말(wt-c `src/signs.js`)
 - 9월 부채꼴만 바깥 울타리 없음 — 바깥 땅에 9월 계절색이 이어짐(지평선 고랑은 m09 작품)
 
 ### 2-4. 기술 스택
@@ -62,7 +64,7 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 - **ctx** = `{ THREE, month, info{month,keyword,text,stage,hint}, sector{index,month,heading,span,innerR,outerR,center,rotationY,contains(x,z)}, config(읽기 전용), loadGLB(path), sky.override(params|null), ui.stamp() / ui.hasStamp() / ui.setHint(text), orbit(enabled), view(opts|null), audio:null }`. scene은 주지 않는다
 - **ctx.view** (배치 1 계약, 2026-12-03 사용자 승인 — m04 화분 들여다보기·m09 뒤로 물러나기용): `view({ target:[x,y,z](작품 로컬), distance?, height?, dur? })` → Promise. 그 작품이 FIELD일 때만 동작(아니면 바로 resolve). 이동 중 궤도 카메라 꺼짐·끝나면 이전 상태, 거리 제한은 distance를 담도록 넓혀짐. `view(null)` = 착지 시점 복귀. FIELD 이탈 시 자동 정리(다음 착지는 기본 시점). 기본 시간 `config.camera.field.viewDur`
 - 스크린샷 도구용: `?shot`에서 `__yof.ctx(month)`로 그 달 ctx를 얻는다, `__yof.project(month, [x,y,z])` = 작품 로컬 좌표 → 화면 픽셀 (`tools/shot` flow가 4월 화분 클릭에 씀)
-- **작품 로컬 좌표**: 원점 = 밭 중심(반지름 37.5) 지면, **+Z = 마당 쪽(관람자)**, +X = 관람자 오른쪽, +Y = 위. glb 정면(+Z, Blender −Y)이 그대로 관람자를 본다. 쓸 수 있는 영역 = `sector.contains(x, z)`
+- **작품 로컬 좌표**: 원점 = 밭 중심(반지름 37.5 → 배치 2부터 87.5) 지면, **+Z = 마당 쪽(관람자)**, +X = 관람자 오른쪽, +Y = 위. glb 정면(+Z, Blender −Y)이 그대로 관람자를 본다. 쓸 수 있는 영역 = `sector.contains(x, z)`
 - **방향 규칙**: heading h = 위에서 볼 때 −Z(12시)에서 시계방향. 밭 i 중심 = i×45°, 3월 = 0
 - 작품은 자기 group 밖을 건드리지 않는다. 하늘·카드·도장은 `ctx` 호출로만. `sky.override`는 onExit에서 main이 null로 되돌린다
 - 좌드래그는 OrbitControls도 받는다 → 작품이 드래그를 써야 하면 `ctx.orbit(false)`
@@ -92,4 +94,4 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 | `design-camera` | 관람 동선 |
 | `project-state` | 열린 질문·다음 배치 |
 
-<!-- provenance: reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-03 (배치 0) -->
+<!-- provenance: reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-03 (배치 2 기획: 밭 160 m) -->

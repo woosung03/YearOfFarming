@@ -7,9 +7,16 @@ description: >-
 # Project State
 
 ## 1. 지금 단계 (2026-12-03)
-- **배치 1 완료·main 병합·push** (2026-12-03, merge a1d0af0). 배포 https://woosung03.github.io/YearOfFarming/ (`main` / root). 배포본 검사 = `python tools/shot/shot.py --base <주소>` (+ `--flow`)
-- 대기: 사용자 브라우저(Pages) 확인 → 피드백은 `browser-feedback-round`
-- 배치 기록: `C:\Game\YearOfFarming-wt\_archive_2026-12-03\` (PLAN.md·wt-a~e.md 보고란 = 사용자 눈 확인 항목 원본)
+- 배치 1 완료·main 병합·push (merge a1d0af0), Pages 배포 확인(배포본 shot 전체·flow 콘솔 에러 0). 배포 https://woosung03.github.io/YearOfFarming/ · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)
+- **사용자 브라우저 확인 결과 (2026-12-03)** → 배치 2 기획 확정, 스킬에 반영됨(코드 미반영):
+  1. 월별 콘텐츠 퀄업 = 수업 사이트 「Coding Art with Algorithms」 알고리즘을 달마다 주 1 + 보조 1 (`design-works` §2, `algorithms.md`)
+  2. 각 연출이 **밭 전체**를 씀 + 밭 확대 60 → 160 m, 9월만 그 너머 끝없음 (`design-overview` §2-3)
+  3. 6월 톱니 기계 폐기 → **해바라기 두 송이 + Phyllotaxis** (`m06.md`)
+  4. GTA5식 끊김 하강 = 멀미 → **부드러운 곡선 전환** (DROP·RISE·SWITCH, `design-camera` §2)
+  5. 작품 카드에 "알고리즘 · <주> + <보조>" 한 줄 (`design-ui`)
+- 대기: 배치 2 분리안(`worktree-task-split`) 승인 — **새 터미널에서 진행** (사용자 2026-12-04)
+- 인계: 배치 2 기획 스킬 변경 16개 파일(이 파일 포함, `design-works/algorithms.md` 새 파일)은 main 작업 트리에 **커밋 안 됨**. 워크트리는 커밋에서 갈라지므로 계약 커밋 전에 사용자 허락을 받아 먼저 커밋
+- 배치 기록: `C:\Game\YearOfFarming-wt\_archive_2026-12-03\` (배치 1 PLAN·브리프·보고란)
 
 ## 2. 배치 결과
 - 배치 0 (merge 1f7556b): 계약·자리표시 흐름·Blender glb 파이프라인·`tools/shot`·Pages
@@ -17,28 +24,29 @@ description: >-
 - 배치 1 (a1d0af0): wt-a 카메라 연출(`tools/shot/camtrace.py`) · wt-b 파노라마 하늘 A안·날씨(`src/weather.js`)·풀·울타리·그림자 · wt-c 헛간 glb·월별 상태·밭 팻말(`src/signs.js`)·UI(Pretendard) · wt-d 작품 3·4·5·6 · wt-e 작품 9·10·11·12 · 통합: flow 4월 화분 클릭(`__yof.project`), Clock→Timer, PCFSoft→PCF
 - 결정(사용자 2026-12-03): 12월 = 작은 새 헛간 · 손글씨 판독은 지금 문장 · 하늘 A안 · INTRO 끝 시선각 29°
 
-## 3. 브라우저 확인 대기 (배치 1)
-1. 9월 고랑이 원 그래프 밖 금빛 쐐기(반지름 440)로 INTRO·SELECT에서 크게 보임 — 유지 vs 부감에서 줄이기
-2. 카메라 리듬: INTRO·회전·DROP(≈2.65 s, 기획 2.4)·RISE·SWITCH(≈5.9 s)
-3. 하늘 보간·날씨 속도, 9·10·11월 역광으로 작품이 어두움
-4. 헛간 회전 중 부품 보간, 밭 팻말이 SELECT 거리에서 작음
-5. 작품별 손맛(각 mXX.md 결정 [초안] 수치), 12월 한글 입력
-6. 실제 GPU fps (헤드리스 5~8)
+## 3. 배치 2 분리안 초안 (승인 전 — `worktree-task-split` 형식으로 다시 출력)
+- **계약 커밋 먼저(main)**: `config.layout.outerR` 160 + `layout.js` 밭 중심 87.5 · `months.js`에 월별 알고리즘 이름(카드 줄) · `ui.js` 카드 알고리즘 줄 — 모든 wt가 새 밭 크기 위에서 작업
+- wt-a 카메라 부드러운 전환 + 160 m에 맞춘 INTRO·SELECT·FIELD 포즈, GTA 코드(dash·탈색·바운스) 제거 — 선행이라 high
+- wt-b 월드·하늘 160 m 재조정(안개·풀·날씨·그림자·울타리) + Poisson 풀 + DLA 서리 + 헛간 Curl Noise 연기
+- 작품 4개 wt × 2개월: 3·4 / 5·6(6월 재작성) / 9·10 / 11·12 — 각 달 `m0X.md` §배치 2 퀄업
+- 배치 1 브라우저 확인 항목(아래 이력)은 새 구조에서 다시 봄
+
+### 이력: 배치 1 브라우저 확인 항목 (2026-12-03)
+1. 9월 금빛 쐐기 → 밭 160 m 확대 뒤 다시 봄 · 2. 카메라 리듬 → 부드러운 전환으로 교체 · 3. 하늘·날씨·가을 역광 · 4. 헛간 보간·팻말 크기 · 5. 작품별 손맛 · 6. 실제 GPU fps
 
 ## 4. 열린 질문
 1. 마감일 · 리포트 제출 여부
 2. 사운드 넣을지 (훅 = main.js `hooks.onSfx`)
 3. 제목 「한해 농사」 확정 여부, 입구 부제(지금 빈 칸)
-4. m06 톱니 = 1학기 「111번의 커밋」 모양 자료 (받으면 `m06_machine.py` gear()만 교체)
-5. 12월 씨앗을 3월 씨앗 모양과 맞출지 (지금 m12 = 물방울형)
-6. 생성기 지역 색 상수 → `palette.py` 이관 여부 · 쓰지 않는 `CONFIG.barn` 삭제
-7. 도장 localStorage 저장 여부 (지금 메모리만)
-- 배치 2 후보: 브라우저 피드백 반영, 엔딩, 사운드, 위 정리, 리포트
-- ~~12월 새 헛간 vs 온실~~ → 새 헛간 · ~~손글씨 판독~~ → 지금 문장 · ~~하늘 수치~~ → A안 (사용자 2026-12-03)
+4. 12월 씨앗을 3월 씨앗 모양과 맞출지 (지금 m12 = 물방울형)
+5. 생성기 지역 색 상수 → `palette.py` 이관 여부 · 쓰지 않는 `CONFIG.barn` 삭제
+6. 도장 localStorage 저장 여부 (지금 메모리만)
+- 배치 3 후보: 엔딩(Harmonograph), 사운드, 위 정리, 리포트
+- ~~12월 새 헛간 vs 온실~~ → 새 헛간 · ~~손글씨 판독~~ → 지금 문장 · ~~하늘 수치~~ → A안 (사용자 2026-12-03) · ~~m06 톱니 자료~~ → 6월 해바라기 재기획으로 불필요
 
 ## 5. 환경
 - Blender 4.5.12 LTS (Farmdefense 파이프라인과 같은 버전, 업그레이드 안 함 — 사용자 2026-12-03)
 - Three.js 0.187.0 (jsDelivr)
 - 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬, Python 3.12 + playwright
 
-<!-- synced_date: 2026-12-03 (배치 1) -->
+<!-- synced_date: 2026-12-03 (배치 2 기획) -->
