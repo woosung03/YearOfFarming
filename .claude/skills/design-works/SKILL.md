@@ -66,7 +66,7 @@ description: >-
 - 배치 1 작품은 밭 가운데 소품 위주 — 배치 2에서 밭 전체 + 알고리즘으로 확장. 각 mXX.md 앞 절(배치 1 결정)은 §배치 2 퀄업과 다르면 퀄업이 이김
 
 ## 5. 코드 위치
-- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh, 지면 빛·등고선·가지 = 작품 안 셰이더 · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
+- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 3 (wt-a): 3월 = 단면 판 셰이더 + 뿌리 L-System(`_tree.js` turtle·pipeRadii → createBranches) + 물기 Curl 입자, `ctx.view` 지면 바로 아래 시점 · 4월 = L-System 2세대 나무 + 잎 마스크 아틀라스(벌레 Random Walk가 파먹음) + 랜턴 드러남 셰이더(`onBeforeCompile`, 잎·가지·땅 공통 uniform) (`m03.md`·`m04.md` §결정 (배치 3 구현)) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh, 지면 빛·등고선·가지 = 작품 안 셰이더 · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
 - 배치 2 (wt-d): 5월 = 부채꼴 격자 Sandpile + CA (`m05.md` §구현 결정) · 6월 = 해바라기 무리 + 두 송이 Phyllotaxis + 입자 (`m06.md` §구현 결정). 두 작품 모두 클릭 판정을 광선 계산으로 직접 하고 메시 `raycast`를 끔
 - 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js`·`m12.js` 구현됨 (각 보조 파일 §파일). 배치 2 wt-e: m09 = fBm 대지 메시·Flow Field 유선 셰이더·Poisson Bridson 한 걸음, m10 = 인스턴싱 선 상자·Boids(격자 버킷)·Easing 고요 (`m09.md`·`m10.md` §구현). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
 - 모든 달 구현됨 (배치 1). `works/_placeholder.js`는 남아 있으나 쓰는 작품 없음
@@ -87,4 +87,4 @@ description: >-
 | `blender-model` | [B] 오브젝트 생성 |
 | `design-ui` | 카드·도장 |
 
-<!-- provenance: reference/기획서_v2.md §5 / synced_date: 2026-12-04 (배치 2 wt-f m11·m12) -->
+<!-- provenance: reference/기획서_v2.md §5 / synced_date: 2026-12-04 (배치 3 wt-a m03·m04·_tree.js) -->

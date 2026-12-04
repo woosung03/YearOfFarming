@@ -100,8 +100,20 @@ def wait_state(page, state, timeout=120000):
     settle(page, 400)
 
 
+def wait_still(page, polls=3, timeout=60):
+    """카메라가 polls번 연속(0.5 s 간격) 그대로일 때까지 (ctx.view 이동 끝)"""
+    prev, same = None, 0
+    for _ in range(int(timeout / 0.5)):
+        cam = page.evaluate("window.__yof.cam")
+        same = same + 1 if prev and max(abs(a - b) for a, b in zip(cam, prev)) < 1e-4 else 0
+        if same >= polls:
+            return
+        prev = cam
+        page.wait_for_timeout(500)
+
+
 def run_flow(page, base, errors):
-    """실제 입력 흐름: 입구 → INTRO → SELECT → 회전 → DROP → FIELD → 클릭(도장) → SWITCH → RISE.
+    """실제 입력 흐름: 입구 → INTRO → SELECT → 회전 → DROP → FIELD → 4월 랜턴 두 개 호버(도장) → SWITCH → RISE.
     intro_mid는 시간 기준, drop_mid는 카메라가 SELECT·FIELD 높이 중간을 지날 때."""
     page.goto(f"{base}/index.html?shot&flow")
     page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
@@ -123,15 +135,22 @@ def run_flow(page, base, errors):
     wait_state(page, "FIELD")
     settle(page, 600)
     page.screenshot(path=str(OUT / "flow_5_field_m04.png"))
-    # 4월 = 화분 클릭 → ctx.view로 들여다봄 → 도착하면 도장 (works/m04.js). 화분 위치는 config.w04.potPos
-    pot = page.evaluate("(() => { const p = window.__yof.ctx(4).config.w04.potPos; return window.__yof.project(4, [p[0], 0.35, p[2]]); })()")
-    page.mouse.click(pot[0], pot[1])
+    # 4월 = 랜턴 두 개를 차례로 호버 → 둘 다 켜 보면 도장 (works/m04.js). 착지 뒤 ctx.view로 나무 앞까지 다가가므로
+    # 카메라가 config.w04.view 높이까지 내려와 멈춘 뒤 랜턴 좌표(config.w04.lanternPos·lanternHitY)를 화면으로 옮겨 마우스를 올림
+    view_y = page.evaluate("(() => { const v = window.__yof.ctx(4).config.w04.view; return v.target[1] + v.height + 1; })()")
+    page.wait_for_function(f"window.__yof.cam[1] < {view_y}", timeout=120000)
+    wait_still(page)
+    for i in (0, 1):
+        pt = page.evaluate(f"(() => {{ const c = window.__yof.ctx(4).config.w04; const p = c.lanternPos[{i}]; return window.__yof.project(4, [p[0], c.lanternHitY, p[2]]); }})()")
+        page.mouse.move(pt[0], pt[1])
+        page.wait_for_function(f"document.querySelector('#card') && document.querySelector('#card').innerText.includes('({i + 1} / 2)')", timeout=120000)
     try:
         page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=120000)
     except Exception:  # noqa: BLE001 - reported below as a flow error
         pass
+    page.mouse.move(VIEW["width"] / 2, VIEW["height"] - 20)
     settle(page, 400)
-    page.screenshot(path=str(OUT / "flow_6_field_click.png"))
+    page.screenshot(path=str(OUT / "flow_6_field_lanterns.png"))
     page.wait_for_function("!window.__yof.busy", timeout=120000)
     page.keyboard.press("ArrowRight")
     wait_state(page, "SWITCH")
@@ -144,7 +163,7 @@ def run_flow(page, base, errors):
     stamps = page.eval_on_selector_all("#stamps li.stamped", "els => els.map(e => e.dataset.month)")
     print(f"  flow stamped months: {stamps}  (expect ['4'])")
     if stamps != ["4"]:
-        errors.append(f"flow: stamp after clicking the 4월 pot = {stamps}, expected ['4']")
+        errors.append(f"flow: stamp after hovering both 4월 lanterns = {stamps}, expected ['4']")
 
 
 def run_calibration(page, base, errors):
