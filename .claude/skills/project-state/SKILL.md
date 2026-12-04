@@ -12,7 +12,7 @@ description: >-
   - 1학기(3·4·5·6) = **한 그루 이야기**: 3 씨앗 심기 → `ctx.view` 단면(지상·지하) 시점 → 뿌리 L-System 자동 성장 / 4 3월 씨앗이 자란 방치된 어린 나무(죽은 잎·벌레 구멍 Random Walk·메마른 땅), 랜턴 2개 호버 / 5 Differential Growth 덩굴이 나무를 감음 + CA 가뭄, 급한(붉은 꽃) 덩굴만 끊김 / 6 Space Colonization 두 큰 가지 폭발 성장 + Particle, 과열 → 짧은 밤
   - 9 씨앗 → TSP Art 한붓 고랑 · 11 쟁기 따라가는 카메라·흙 뒤집힘 파도·쟁기 크게·느리게 · 12 Reaction-Diffusion 눈 녹음 + Shape Morphing 3월 씨앗(소원 입력칸 폐기) · 10 유지
 - 배치 3 기획 스킬 변경 10개 파일 커밋됨 (사용자 허락 2026-12-04)
-- **다음 = §3 배치 3 분리안 초안을 사용자에게 다시 보이고 미정 3개 답 받기 → 계약 커밋 → 워크트리·브리프** (`worktree-batch` P1, 지난 배치 형식 = `C:\Game\YearOfFarming-wt\_archive_2026-12-04\`)
+- **배치 3 P1 완료 (2026-12-04)**: 계약 d2aa46d (`works/_tree.js`·`config.tree`·카드 algo·안내·4월 stage) · 워크트리 `wt-a`~`wt-d` 분기 d2aa46d · 조율표 `C:\Game\YearOfFarming-wt\PLAN.md` · **다음 = 사용자가 4개 터미널 실행 → "다 돌았다" → P2 통합** (`integration/wt-batch-2026-12-04b`, 순서 a → b → c → d)
 - 배치 2 사용자 선택 미응답(지금 ★ 적용 중, 그대로 두면 됨): 안개 ×2.5 · 그림자 따라감. Claude 판단 수치(INTRO 560·SELECT 시선 r57·FIELD 높이 62)도 이의 없음
 - 배치 기록: `C:\Game\YearOfFarming-wt\_archive_2026-12-03\`(배치 1) · `_archive_2026-12-04\`(배치 2)
 
@@ -22,10 +22,11 @@ description: >-
 - 배치 1 (a1d0af0): wt-a 카메라 연출(`tools/shot/camtrace.py`) · wt-b 파노라마 하늘 A안·날씨(`src/weather.js`)·풀·울타리·그림자 · wt-c 헛간 glb·월별 상태·밭 팻말(`src/signs.js`)·UI(Pretendard) · wt-d 작품 3·4·5·6 · wt-e 작품 9·10·11·12 · 통합: flow 4월 화분 클릭(`__yof.project`), Clock→Timer, PCFSoft→PCF
 - 결정(사용자 2026-12-03): 12월 = 작은 새 헛간 · 손글씨 판독은 지금 문장 · 하늘 A안 · INTRO 끝 시선각 29°
 - 배치 2 계약 (7fc138b): 밭 160 m(`MID_R` 87.5) · 카드 `algo` 줄 · `src/algo/` noise·poisson
+- 배치 3 계약 (d2aa46d): 1학기 공용 나무 키트 `works/_tree.js`·`config.tree` · 카드 algo 3·4·5·6·9·12 · 안내 3·5·6·9 · 4월 stage
 - 배치 2 (fa93778): wt-a 부드러운 곡선 전환·160 m 포즈·far 2400·shot.py 대기열 128 · wt-b 안개 ×2.5·그림자 따라감·하늘 돔 카메라 따라감·Poisson 풀·DLA 서리(`src/frost.js`)·Curl 연기 · wt-c 3 L-System+Curl / 4 Metaballs·Marching Squares+Random Walk · wt-d 5 Sandpile+CA / 6 해바라기 Phyllotaxis+Particle(톱니 폐기) · wt-e 9 fBm+Flow Field+Poisson / 10 Boids+Easing · wt-f 11 WFC+Voronoi / 12 Space Colonization+Shape Morphing · 통합 829e7df: 9월 대지 끝 평지로 잦아듦
 - 결정(사용자 2026-12-04): 공용 노이즈·Poisson = `src/algo/` · `_lib_d/_lib_e` 배치 2 동결 · 작품 wt 4 × 2달
 
-## 3. 배치 3 분리안 (승인 2026-12-04)
+## 3. 배치 3 분리안 (승인 2026-12-04, 진행 중 — 상세 = `PLAN.md`)
 - **계약 커밋(main, Claude)**:
   - `months.js`: 카드 `algo` 3·4·5·6·9·12월 (`algorithms.md` 배치 3 변경 표) · 안내 3 "밭을 클릭해 씨앗을 심어 보세요." / 5 "붉은 꽃이 핀 덩굴을 끊어 보세요." / 6 "나무를 누르고 있어 보세요." / 9 "클릭할 때마다 고랑을 이어 냅니다." · 4월 stage(미정 1)
   - 새 `works/_tree.js` (1학기 공용 나무 키트): 씨앗 로드(`m03_seed`) · 나무껍질·잎 재질(싱싱/마름/죽음) · 가지 선분 → 원통 InstancedMesh · 잎 InstancedMesh. 색 = config 새 `tree` 절. 소유 wt-a(추가만, 시그니처 불변), wt-b·d는 import만
