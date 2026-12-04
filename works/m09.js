@@ -1,9 +1,9 @@
-// 9월 · 고뇌 — 광활한 대지에 혼자 농사짓는 기분. 설계 = .claude/skills/design-works/m09.md (§배치 2 퀄업)
+// 9월 · 고뇌 — 광활한 대지에 혼자 농사짓는 기분. 설계 = .claude/skills/design-works/m09.md (§배치 3 재기획)
 // 주 fBm(#06): 대지 높이 = 옥타브 합. 부채꼴 + 160 m 너머까지 낮게 출렁이고, 고랑 둔덕이 그 위를 따라 휨 (작품 자체 메시).
 // 보조 Flow Field(#01): 같은 fBm 높이의 회전(등고선 방향) + 바람 → 벡터장. 마른 풀 결 수천 줄이 그 위를 흐름 (셰이더, CPU 0).
-// 보조 Poisson Disk(#20): 클릭마다 허수아비에서 번져 나가는 Bridson 한 걸음 → 최소 간격을 지키는 다음 자리에 씨 한 알.
-// FIELD 진입 → 카메라가 천천히 물러남(ctx.view). 10알이면 도장. "심은 칸 n / 끝없음".
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+// 보조 TSP Art(#31): 대지 위 앞으로 갈 지점(Poisson 말뚝 200개)을 허수아비(나)에서 시작하는 한붓 경로로 미리 이음
+//   (가까운 점 잇기 + 2-opt). 클릭마다 다음 한 구간이 고랑으로 파임 → 부감에서 광활한 대지 위 가는 선 하나.
+// FIELD 진입 → 카메라가 천천히 물러남(ctx.view). 10구간이면 도장. "고랑 n m / 끝없음".
 import { createNoise } from '../src/algo/noise.js';
 import { PoissonSampler } from '../src/algo/poisson.js';
 import { rng, clickTracker, smooth, disposeTree } from './_lib_e.js';
@@ -16,7 +16,6 @@ export async function createWork(ctx) {
   const LD = W.land;
   const F = W.furrow;
   const FL = W.flow;
-  const P = W.plant;
   const R = ctx.sector.center.length();          // 밭 중심 반지름 (로컬 원점 → 마당 중심 거리)
   const tanH = Math.tan(ctx.sector.span / 2);
   const cosH = Math.cos(ctx.sector.span / 2);
@@ -219,88 +218,136 @@ export async function createWork(ctx) {
   flow.frustumCulled = false;
   group.add(flow);
 
-  // ---------- 씨 (Poisson Disk: Bridson 한 걸음씩) ----------
-  const sampler = new PoissonSampler({
-    minDist: P.minDist,
-    bounds: { minX: sx - P.range, maxX: sx + P.range, minZ: sz - P.range, maxZ: sz + P.range },
-    contains: (x, z) => ctx.sector.contains(x, z) && Math.abs(x) < halfAt(z) - 1 && Math.hypot(x - sx, z - sz) <= P.range,
-    seed: P.seed,
-  });
-  sampler.add(sx, sz);                     // 허수아비 자리 = 첫 점 (씨는 허수아비에서 minDist 이상)
-  const active = [0];                      // Bridson 활성 목록
-  const prand = rng(P.seed + 1);
-  /** 활성 점 하나의 고리 [r, 2r]에서 자리 찾기. 심는 줄 = 가장 가까운 둔덕 꼭대기 (간격 검사도 그 자리로) */
-  function nextSpot() {
-    while (active.length) {
-      const ai = Math.floor(prand() * active.length);
-      const p = active[ai];
-      const px = sampler.points[p * 2], pz = sampler.points[p * 2 + 1];
-      for (let t = 0; t < P.tries; t++) {
-        const a = prand() * Math.PI * 2;
-        const d = P.minDist * (1 + prand());
-        const x = px + Math.cos(a) * d;
-        const z = ridgeZ(pz + Math.sin(a) * d);
-        if (sampler.fits(x, z)) { active.push(sampler.add(x, z)); return [x, z]; }
+  // ---------- 보조 TSP Art (#31): 앞으로 갈 지점(말뚝) + 허수아비에서 시작하는 한붓 고랑 ----------
+  // 말뚝 = Poisson Disk로 대지 위에 고르게 흩음(희미하게). 경로 = 가까운 점 잇기 → 2-opt 다듬기 (열린 경로, 시작 고정).
+  const SK = W.stakes;
+  const TS = W.tsp;
+  const stakePts = stakeSpots();
+  const order = tspPath(stakePts, TS.twoOptPasses);              // order[0] = 허수아비
+  const NODES = order.length;
+  const nodeX = (k) => stakePts[order[k] * 2];
+  const nodeZ = (k) => stakePts[order[k] * 2 + 1];
+
+  /** 허수아비 둘레 대지에 Poisson 말뚝 — 넘치면 허수아비에서 먼 것부터 버림. 반환 납작 [x0, z0(허수아비), x1, z1, …] */
+  function stakeSpots() {
+    const ps = new PoissonSampler({
+      minDist: SK.minDist,
+      bounds: { minX: sx - SK.range, maxX: sx + SK.range, minZ: sz - SK.range, maxZ: sz + SK.range },
+      contains: (x, z) => {
+        const r = Math.hypot(x, R - z);
+        return r > ctx.sector.innerR + SK.innerGap && r < SK.rMax && Math.abs(x) < halfAt(z) - SK.edge
+          && Math.hypot(x - sx, z - sz) <= SK.range;
+      },
+      seed: SK.seed,
+    });
+    ps.add(sx, sz);
+    ps.fill({ k: 30 });
+    const rest = [];
+    for (let i = 1; i < ps.count; i++) rest.push([ps.points[i * 2], ps.points[i * 2 + 1]]);
+    rest.sort((a, b) => Math.hypot(a[0] - sx, a[1] - sz) - Math.hypot(b[0] - sx, b[1] - sz));
+    rest.length = Math.min(rest.length, SK.count);
+    return Float64Array.from([sx, sz, ...rest.flat()]);
+  }
+
+  // 고랑 띠: 경로를 따라 step m마다 대지 높이에 붙인 리본. 정점 셰이더가 폭을 펼치고(멀면 최소 화면 폭), aS ≤ 판 길이만 보임
+  const segEnd = new Float32Array(NODES);                         // segEnd[k] = 노드 k까지 누적 길이 (m)
+  const fp = [], fperp = [], fside = [], fs = [], fidx = [];
+  let acc = 0;
+  for (let k = 1; k < NODES; k++) {
+    const ax = nodeX(k - 1), az = nodeZ(k - 1), bx = nodeX(k), bz = nodeZ(k);
+    const len = Math.hypot(bx - ax, bz - az);
+    const nx = -(bz - az) / len, nz = (bx - ax) / len;
+    const steps = Math.max(1, Math.ceil(len / TS.step));
+    const base = fs.length;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
+      const y = heightAt(x, z) + TS.lift;
+      for (const side of [-1, 1]) {
+        fp.push(x, y, z); fperp.push(nx, nz); fside.push(side); fs.push(acc + len * u);
       }
-      active[ai] = active[active.length - 1];
-      active.pop();
+      if (s > 0) {
+        const a = base + (s - 1) * 2;
+        fidx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      }
     }
-    return null;
+    acc += len;
+    segEnd[k] = acc;
   }
+  const furrowGeo = new THREE.BufferGeometry();
+  furrowGeo.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+  furrowGeo.setAttribute('aPerp', new THREE.Float32BufferAttribute(fperp, 2));
+  furrowGeo.setAttribute('aSide', new THREE.Float32BufferAttribute(fside, 1));
+  furrowGeo.setAttribute('aS', new THREE.Float32BufferAttribute(fs, 1));
+  furrowGeo.setIndex(fidx);
+  furrowGeo.computeBoundingSphere();
+  const dugU = { value: 0 };
+  const furrowMat = new THREE.MeshLambertMaterial({ color: '#FFFFFF', side: THREE.DoubleSide });
+  furrowMat.onBeforeCompile = (sh) => furrowShader(sh, TS, dugU);
+  furrowMat.customProgramCacheKey = () => 'm09-furrow';
+  const furrow = new THREE.Mesh(furrowGeo, furrowMat);
+  furrow.name = 'm09_furrow';
+  furrow.frustumCulled = false;
+  furrow.receiveShadow = true;
+  furrow.renderOrder = 1;
+  group.add(furrow);
 
-  const mkIM = (geo, color, name) => {
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), P.max);
-    im.count = 0;
-    im.frustumCulled = false;
-    im.castShadow = true;
-    im.name = name;
-    group.add(im);
-    return im;
-  };
-  const clods = mkIM(new THREE.SphereGeometry(P.clodR, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1), P.clod, 'm09_clods');
-  const seeds = mkIM(new THREE.SphereGeometry(0.05, 8, 6).scale(1, 0.75, 1.3), P.seedColor, 'm09_seeds');
-  const sprouts = mkIM(sproutGeo(THREE), P.sprout, 'm09_sprouts');
-  clods.castShadow = false;
-  clods.receiveShadow = true;
-
-  const m4 = new THREE.Matrix4();
-  const anims = [];   // { i, t, x, y, z }
-  let planted = 0;
-
-  function setPlant(a) {
-    const tDrop = Math.min(1, a.t / P.dropDur);
-    const tGrow = smooth((a.t - P.dropDur) / P.growDur);
-    const tClod = smooth(a.t / P.dropDur);
-    m4.makeScale(tClod, tClod, tClod).setPosition(a.x, a.y - 0.02, a.z);
-    clods.setMatrixAt(a.i, m4);
-    m4.makeTranslation(a.x, a.y + P.clodR * 0.4 + (1 - tDrop * tDrop) * P.dropH, a.z);
-    seeds.setMatrixAt(a.i, m4);
-    const s = Math.max(1e-3, tGrow) * P.sproutScale;
-    m4.makeScale(s, s, s).setPosition(a.x, a.y + P.clodR * 0.3, a.z);
-    sprouts.setMatrixAt(a.i, m4);
+  // 말뚝: 앞으로 갈 지점 (희미) → 다음 지점 (밝게) → 지나온 지점 (짙은 나무색)
+  const stakeGeo = new THREE.CylinderGeometry(SK.r * 0.7, SK.r, SK.h, 5).translate(0, SK.h / 2 - 0.1, 0);
+  const stakes = new THREE.InstancedMesh(stakeGeo, new THREE.MeshLambertMaterial({ color: '#FFFFFF' }), NODES - 1);
+  stakes.name = 'm09_stakes';
+  stakes.castShadow = true;
+  stakes.frustumCulled = false;
+  const sm4 = new THREE.Matrix4();
+  const sq = new THREE.Quaternion();
+  const se = new THREE.Euler();
+  const srand = rng(SK.seed + 3);
+  for (let k = 1; k < NODES; k++) {
+    const x = nodeX(k), z = nodeZ(k);
+    se.set((srand() - 0.5) * SK.lean, srand() * 6.28, (srand() - 0.5) * SK.lean);
+    sm4.compose(new THREE.Vector3(x, heightAt(x, z), z), sq.setFromEuler(se), new THREE.Vector3(1, 0.8 + srand() * 0.4, 1));
+    stakes.setMatrixAt(k - 1, sm4);
   }
-  const commitPlants = () => {
-    for (const im of [clods, seeds, sprouts]) im.instanceMatrix.needsUpdate = true;
-  };
+  const cFar = new THREE.Color(SK.colorFar), cNext = new THREE.Color(SK.colorNext), cDone = new THREE.Color(SK.colorDone);
+  function paintStakes(reached) {
+    for (let k = 1; k < NODES; k++) stakes.setColorAt(k - 1, k <= reached ? cDone : k === reached + 1 ? cNext : cFar);
+    stakes.instanceColor.needsUpdate = true;
+  }
+  group.add(stakes);
 
-  function plant() {
-    planted++;
-    ctx.ui.setHint(`심은 칸 ${planted} / 끝없음`);
-    if (planted === P.stampAt) ctx.ui.stamp();
-    const i = clods.count;
-    if (i >= P.max) return;                // 보이는 것은 여기까지, 카운터는 계속
-    const spot = nextSpot();
-    if (!spot) return;                     // 허수아비 둘레가 다 찼으면 셈만
-    const a = { i, t: 0, x: spot[0], y: heightAt(spot[0], spot[1]), z: spot[1] };
-    clods.count = seeds.count = sprouts.count = i + 1;
-    setPlant(a);
-    anims.push(a);
+  let reached = 0;        // 고랑이 닿은 노드 수 (클릭 수, 경로 끝에서 멈춤)
+  let clicks = 0;         // 클릭 수 (끝없음 — 경로가 끝나도 셈)
+  let dug = 0;            // 지금 판 길이 (m)
+  let digFrom = 0;
+  let digT = -1;          // ≥0 이면 파는 중 (s)
+  paintStakes(0);
+  const hintNow = () => `고랑 ${Math.round(dug)} m / 끝없음`;
+
+  function dig() {
+    clicks++;
+    if (clicks === TS.stampAt) ctx.ui.stamp();
+    if (reached < NODES - 1) {
+      reached++;
+      digFrom = dug;
+      digT = 0;
+      paintStakes(reached);
+    }
+    ctx.ui.setHint(hintNow());
+  }
+  function stepDig(dt) {
+    digT += dt;
+    const k = smooth(Math.min(1, digT / TS.digDur));
+    dug = digFrom + (segEnd[reached] - digFrom) * k;
+    dugU.value = dug;
+    ctx.ui.setHint(hintNow());
+    if (k >= 1) digT = -1;
   }
 
   // ---------- 상태 ----------
   const click = clickTracker(W.clickPx);
   let viewIn = -1;   // >0 이면 물러나기까지 남은 초
   let swayT = 0;
+  let yaw = 0;       // 허수아비가 바라보는 쪽 (+Z = 관람자 쪽)
 
   return {
     group,
@@ -309,42 +356,126 @@ export async function createWork(ctx) {
       flowT.value += dt * (state === 'field' ? 1 : FL.focusRate);
       swayT += dt;
       scarecrow.rotation.z = Math.sin(swayT * 0.9) * W.sway;
-      if (viewIn > 0 && state === 'field') {
+      if (state !== 'field') return;
+      if (viewIn > 0) {
         viewIn -= dt;
         if (viewIn <= 0) {
           const v = W.view;
           ctx.view({ target: [sx + v.target[0], v.target[1], sz + v.target[2]], distance: v.distance, height: v.height, dur: v.dur });
         }
       }
-      if (anims.length) {
-        for (let k = anims.length - 1; k >= 0; k--) {
-          const a = anims[k];
-          a.t += dt;
-          setPlant(a);
-          if (a.t >= P.dropDur + P.growDur) anims.splice(k, 1);
-        }
-        commitPlants();
+      if (digT >= 0) stepDig(dt);
+      // 허수아비(나)는 고랑이 향하는 다음 말뚝 쪽을 바라봄
+      if (reached > 0) {
+        const want = Math.atan2(nodeX(reached) - sx, nodeZ(reached) - sz);
+        yaw += Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw)) * Math.min(1, dt * W.turnRate);
+        scarecrow.rotation.y = yaw;
       }
     },
     onEnter() {
-      ctx.ui.setHint(planted ? `심은 칸 ${planted} / 끝없음` : ctx.info.hint);
+      ctx.ui.setHint(clicks ? hintNow() : ctx.info.hint);
       viewIn = W.view.delay;
     },
     onExit() {
       viewIn = -1;
       click.reset();
-      // 진행 중이던 씨는 다 자란 모습으로
-      for (const a of anims) { a.t = P.dropDur + P.growDur; setPlant(a); }
-      anims.length = 0;
-      commitPlants();
+      // 파던 구간은 끝까지 판 모습으로
+      if (digT >= 0) { digT = TS.digDur; stepDig(0); }
     },
     onPointer(ev) {
       if (ev.button !== 0) return;
       if (ev.type === 'down') click.down(ev);
-      else if (ev.type === 'up' && click.up(ev)) plant();
+      else if (ev.type === 'up' && click.up(ev)) dig();
     },
     dispose() { disposeTree(group); },
   };
+}
+
+// =====================================================================================
+// 보조 알고리즘: TSP Art (#31) — 열린 경로, 시작점 고정
+// =====================================================================================
+/**
+ * pts = 납작 [x0, z0, x1, z1, …], 0번 = 시작(허수아비). 가까운 점 잇기로 초기 경로 → 2-opt(구간 뒤집기)로
+ * 교차를 풀며 다듬음. 열린 경로라 마지막 점은 돌아오지 않음 (끝 간선 없음). 반환 = 방문 순서 (order[0] = 0)
+ */
+function tspPath(pts, passes) {
+  const n = pts.length / 2;
+  const d = (a, b) => Math.hypot(pts[a * 2] - pts[b * 2], pts[a * 2 + 1] - pts[b * 2 + 1]);
+  const order = [0];
+  const used = new Uint8Array(n);
+  used[0] = 1;
+  for (let k = 1; k < n; k++) {
+    const last = order[k - 1];
+    let best = -1, bd = Infinity;
+    for (let j = 0; j < n; j++) if (!used[j]) { const dd = d(last, j); if (dd < bd) { bd = dd; best = j; } }
+    used[best] = 1;
+    order.push(best);
+  }
+  // 2-opt: 간선 (i-1,i)·(j,j+1)을 (i-1,j)·(i,j+1)로 — order[i..j] 뒤집기. j가 끝이면 뒤 간선 없음
+  for (let pass = 0; pass < passes; pass++) {
+    let improved = false;
+    for (let i = 1; i < n - 1; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = order[i - 1], b = order[i], c = order[j], e = j + 1 < n ? order[j + 1] : -1;
+        const before = d(a, b) + (e >= 0 ? d(c, e) : 0);
+        const after = d(a, c) + (e >= 0 ? d(b, e) : 0);
+        if (after < before - 1e-6) {
+          for (let l = i, r = j; l < r; l++, r--) { const tmp = order[l]; order[l] = order[r]; order[r] = tmp; }
+          improved = true;
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  return order;
+}
+
+/**
+ * 고랑 띠 셰이더: 정점마다 경로 가운데 + 옆 방향(aPerp)·쪽(aSide). 반폭 = max(설정 반폭, 거리 × screenHalf) →
+ * 부감에서도 몇 px 선 하나로 남음. aS(누적 길이) > 판 길이면 버림. 가운데 = 속흙(짙음), 가장자리 = 파 올린 흙(밝음),
+ * 막 판 자리 = 젖은 흙빛. 안개는 fogK만큼만 받음 (먼 데서도 선이 읽히게)
+ */
+function furrowShader(sh, TS, dugU) {
+  const f = (v) => Number(v).toFixed(5);
+  const col = (h) => {
+    const c = parseInt(h.slice(1), 16);
+    return `vec3(${f(((c >> 16) & 255) / 255)}, ${f(((c >> 8) & 255) / 255)}, ${f((c & 255) / 255)})`;
+  };
+  sh.uniforms.uDug = dugU;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>
+      attribute vec2 aPerp;
+      attribute float aSide;
+      attribute float aS;
+      uniform float uDug;
+      varying float vSide;
+      varying float vCut;
+      varying float vNear;`)
+    .replace('#include <beginnormal_vertex>', `vec3 objectNormal = vec3(0.0, 1.0, 0.0);
+      #ifdef USE_TANGENT
+        vec3 objectTangent = vec3(1.0, 0.0, 0.0);
+      #endif`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      float m09d = -(modelViewMatrix * vec4(position, 1.0)).z;
+      float m09hw = max(${f(TS.halfW)}, m09d * ${f(TS.screenHalf)});
+      transformed.xz += aPerp * aSide * m09hw;
+      vSide = aSide;
+      vCut = uDug - aS;
+      vNear = ${f(TS.halfW)} / m09hw;`);
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying float vSide;
+      varying float vCut;
+      varying float vNear;`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      if (vCut < 0.0) discard;
+      float m09e = smoothstep(0.45, 0.8, abs(vSide)) * vNear;
+      vec3 m09c = mix(${col(TS.trench)}, ${col(TS.berm)}, m09e);
+      m09c = mix(m09c, ${col(TS.fresh)}, (1.0 - m09e) * exp(-vCut / ${f(TS.freshLen)}));
+      diffuseColor.rgb *= m09c;`)
+    .replace('#include <fog_fragment>', `#ifdef USE_FOG
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * ${f(TS.fogK)});
+      #endif`);
 }
 
 /**
@@ -368,12 +499,4 @@ function yardFade(sh, r0, r1, alpha) {
           gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ${k});
         #endif
         #include <fog_fragment>`);
-}
-
-/** 작은 싹: 줄기 + 잎 두 장 (높이 ~0.2 m, 인스턴스가 키움) */
-function sproutGeo(THREE) {
-  const stem = new THREE.CylinderGeometry(0.01, 0.015, 0.17, 5).translate(0, 0.085, 0);
-  const leaf = (sx) => new THREE.SphereGeometry(0.06, 6, 4)
-    .scale(1, 0.25, 0.55).rotateZ(sx * 0.5).translate(sx * 0.05, 0.17, 0);
-  return mergeGeometries([stem, leaf(1), leaf(-1)]);
 }

@@ -1,15 +1,16 @@
-"""12월 여명 - 새로 낸 작은 밭 한 뙈기 (배치 2: 부채꼴 밭 안쪽 1/3을 따르는 돋운 밭).
+"""12월 여명 - 새로 낸 작은 밭 한 뙈기 (배치 3: 눈 녹는 작은 밭).
 
-Used by: works/m12.js (design-works m12.md). Space Colonization branches grow over this bed.
-Shape: raised bed following the 12월 sector - inner arc r 26, outer arc r 68 (around the yard
-       center), radial sides 2.5 m inside the sector edges (parallel to them). Low plank frame
-       (continuous swept boards), soil bed with ridges along the arcs (snow on the crests),
-       corner / arc posts with snow caps, a few snow drifts against the boards.
+Used by: works/m12.js (design-works m12.md §배치 3 재기획). The runtime snow cover (Reaction-Diffusion
+       melt texture) lies on top of the soil; where it melts this bare soil and the sprouts show.
+Shape: raised bed following the 12월 sector - inner arc r 46, outer arc r 82 (around the yard
+       center), radial sides 3 m inside the sector edges (parallel to them). Low plank frame
+       (continuous swept boards, snow on top), bare soil bed with ridges along the arcs (no snow -
+       the snow is the runtime cover), corner / arc posts with snow caps, snow drifts against the boards.
 Origin: the YARD CENTER on the ground (z 0) - arcs are centered on the origin, the bed lies
        toward Blender +Y (= Three.js -Z, away from the yard). Runtime puts the glb at work-local
        (0, 0, 87.5) with no rotation. Front (yard side) = Blender -Y -> Three.js +Z.
-Numbers shared with src/config.js w12.plot: r0 26, r1 68, edge 2.5, soil 0.46 (crest).
-Bounding box ~ x -23.6..23.6, y 24.5..68.5, z -0.1..0.9.
+Numbers shared with src/config.js w12.plot: r0 46, r1 82, edge 3, soil 0.46 (crest).
+Bounding box ~ x -30..30, y 41..82.5, z -0.1..0.9.
 
 Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/Blender/build_asset.ps1 -Item m12_plot
 """
@@ -23,17 +24,17 @@ from common.generator import finalize_single, run_generator
 from common.palette import FENCE_POST, SNOW, mat
 
 FRAME_WOOD = "#9C7A52"     # local colors (palette.py locked for this worktree)
-BED_SOIL = "#8A6E58"
+BED_SOIL = "#5E4836"       # dark damp soil (reads against the melting snow)
 
 HALF = math.radians(22.5)  # sector half angle
-R0, R1 = 26.0, 68.0        # inner / outer arc (outer face of the boards)
-EDGE = 2.5                 # sides: perpendicular distance from the sector edge rays
+R0, R1 = 46.0, 82.0        # inner / outer arc (outer face of the boards)
+EDGE = 3.0                 # sides: perpendicular distance from the sector edge rays
 T = 0.22                   # board thickness
 H = 0.55                   # arc board top
 H_SIDE = H - 0.03          # side boards a bit lower (no coplanar tops at the corners)
 Z0, Z1 = 0.24, 0.46        # soil trough / ridge crest
 PERIOD = 3.0               # ridge spacing along the radius
-NA = 20                    # angular segments (soil, arc boards)
+NA = 24                    # angular segments (soil, arc boards)
 
 
 def _i(verts, i):
@@ -84,11 +85,11 @@ def side_band(bm, s, d0, d1, z0, z1, idx):
 
 
 def soil(bm):
-    """Bed surface: ridges along the arcs (crest faces = snow), corrugated profile along the radius."""
+    """Bed surface: bare soil ridges along the arcs, corrugated profile along the radius."""
     rs, re = R0 + T, R1 - T
     n = max(1, round((re - rs) / PERIOD))
     per = (re - rs) / n
-    prof = []          # (r, z, crest face follows)
+    prof = []          # (r, z, crest face follows - unused since 배치 3)
     for k in range(n):
         base = rs + k * per
         prof += [(base, Z0, False), (base + 0.3 * per, Z1, True), (base + 0.7 * per, Z1, False)]
@@ -98,10 +99,9 @@ def soil(bm):
         lim = side_phi(r, EDGE + T)
         rows.append([bm.verts.new(pt(r, -lim + 2 * lim * k / NA, z)) for k in range(NA + 1)])
     for j in range(len(rows) - 1):
-        crest = prof[j][2]
         for k in range(NA):
             f = bm.faces.new((rows[j][k], rows[j][k + 1], rows[j + 1][k + 1], rows[j + 1][k]))
-            f.material_index = 3 if crest else 1
+            f.material_index = 1
 
 
 def post(bm, r, phi, h=0.85):
@@ -134,7 +134,7 @@ def build():
     for k in (-2, -1, 1, 2):
         post(bm, R1 - T / 2, lim * k / 3.0, h=0.78)
     # 3 snow drifts against the outside of the boards (lower half under the ground)
-    for k in range(12):
+    for k in range(16):
         side = k % 3
         if side == 0:      # outer arc
             r, a = R1 + 0.35, rnd.uniform(-0.9, 0.9) * lim
@@ -155,4 +155,4 @@ def build():
     ])
 
 
-run_generator("m12_plot", build, expected_dims=None, sane_dims=(30.0, 60.0), max_tris=5000)
+run_generator("m12_plot", build, expected_dims=None, sane_dims=(30.0, 70.0), max_tris=5000)
