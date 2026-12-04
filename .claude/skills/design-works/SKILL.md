@@ -70,7 +70,7 @@ description: >-
 - 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js`·`m12.js` 구현됨 (각 보조 파일 §파일). 배치 2 wt-e: m09 = fBm 대지 메시·Flow Field 유선 셰이더·Poisson Bridson 한 걸음, m10 = 인스턴싱 선 상자·Boids(격자 버킷)·Easing 고요 (`m09.md`·`m10.md` §구현). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
 - 모든 달 구현됨 (배치 1). `works/_placeholder.js`는 남아 있으나 쓰는 작품 없음
 - 배치 2 wt-f: `m11.js` = WFC 풀이기 + 바닥 셰이더(데이터 텍스처 `texelFetch`) + 작물 3D Voronoi 조각 정점 셰이더 — 상세 `m11.md` §알고리즘·§파일
-- 배치 2 wt-f: `m12.js` = Space Colonization 풀이기(결정적, `uGrow` 하나로 재생) + 가지·작물 InstancedMesh 정점 셰이더 + 소원 글자 → 씨앗 Shape Morphing 점 셰이더 — 상세 `m12.md` §알고리즘·§파일
+- ~~배치 2 wt-f: `m12.js` = Space Colonization + 소원 글자 → 씨앗~~ → 배치 3 wt-d: `m12.js` = Gray-Scott CPU 격자(`createGrayScott`) → R8 DataTexture → 눈 덮개 셰이더 `discard` + 새싹 InstancedMesh + 새싹 끝 빛 점 → 3월 씨앗(`_tree.js` `loadSeed`) Shape Morphing 점 셰이더 — 상세 `m12.md` §배치 3 구현
 
 ## 6. 알려진 함정
 - 헤드리스 스크린샷은 ~6 fps + main의 dt 상한 0.1 s → 시뮬 시간이 실제보다 느림 (ctx.view 2.4 s 이동 ≈ 실제 4 s). 인터랙션 촬영 때 기다리는 시간을 넉넉히
