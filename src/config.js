@@ -396,60 +396,61 @@ export const CONFIG = Object.freeze({
     cut: Object.freeze({ tipDur: 1.8, rootDur: 4, respawn: 7 }),   // 잘린 쪽·뿌리 쪽 시드는 시간, 새 덩굴이 돋기까지 (s)
   }),
 
-  // --- 작품 6월 열의 (wt-d, design-works m06.md) -----------------------------
+  // --- 작품 6월 열의 (wt-b 배치 3, design-works m06.md §배치 3 재기획) -------------
+  // 한여름 나무의 폭발 성장: Space Colonization(#13) 두 큰 가지 + Particle System(#22) [초안]
   w06: Object.freeze({
-    // 배치 2 재기획 = 해바라기 두 송이 + Phyllotaxis(#04) + Particle System(#22) (+ Trigonometric Wave #02) [초안]
     seed: 606,
-    stemH: 2.2, diskR: 0.26, diskT: 0.035,         // m06_sunflower.py STEM_H·DISK_R·DISK_T와 같게 (glb 단위)
-    // 배경 해바라기 무리 (Poisson Disk, 인스턴싱)
-    crowd: Object.freeze({
-      minDist: 3.6, maxCount: 600,                 // 줄기 간격 (m), 상한 (400~600)
-      edge: 2.2, heroClear: 8,                     // 흙길에서 띄움, 주인공 둘레 빈 자리 (m)
-      sNear: 1.2, sFar: 0.6,                       // 키 배율: 마당 쪽 → 바깥 호 (2.6 m → 1.3 m, 아지랑이 속으로)
-      headScale: 1.35,                             // 배경 꽃 머리 과장 (멀리서 읽히게)
-      yawJitter: 0.35, pitch: -0.25,               // 고개: 관람자 쪽 ± 흔들림, 살짝 위(해)
-      seedDots: 240,                               // 배경 꽃판 텍스처의 나선 점 수
+    // 나무 = 5월과 같은 골격(config.w05.tree, 같은 시드) 위에 아래 값만 덮어씀
+    tree: Object.freeze({
+      grow: 1.2,                                   // 한여름 크기 배율 (5월 나무 × 1.2)
+      leaves: 520, leafScale: 2.4, leafTint: Object.freeze([0, 0.1]),   // 싱싱한 잎 가득
     }),
-    // 주인공 두 송이 (밭 가운데쯤, 관람자를 향함). [x, z, yaw]
-    heroes: Object.freeze([Object.freeze([-3.7, 2, 0.12]), Object.freeze([3.7, 0.5, -0.1])]),
-    heroStalk: Object.freeze([2.4, 2.1, 2.4]),     // 줄기 배율 (x, y, z) → 키 ≈ 4.6 m
-    heroHead: 5.8,                                 // 머리 배율 → 꽃판 지름 ≈ 3 m
-    heroPitch: -0.42,                              // 꽃판을 위로 젖힘 (rad) — 위에서 보는 카메라 쪽
-    // Phyllotaxis: n번째 씨앗 = 각 n·137.5°, 반지름 c·√n (c = 꽃판 반지름 / √max)
-    phyllo: Object.freeze({
-      angle: 137.508, max: 1200, rate: 120,        // 꽃판당 최대 알, 누르는 동안 초당 알 (두 송이 동시)
-      fillR: 0.95,                                 // 꽃판 반지름 중 씨앗이 차는 비율
-      seedSize: 0.8,                               // 씨앗 크기 = c × 이 값 (glb 단위)
-      popDur: 0.2,                                 // 새 씨앗이 돋는 시간 (s)
-      focusRate: 14, focusMax: 260,                // focus 미리보기: 느리게 이만큼까지
-      brown: '#9A6A34', dark: '#6A4320', hot: '#FF7A1A',   // 씨앗 색 · 열이 오르면 바깥 테두리 주황
-      hotBand: 260,                                // 가장 최근 알 몇 개가 주황 테두리인가
-      sparkle: '#FFC860', sparkleHz: 3.2,          // 꽃판이 끝까지 차면 반짝임
-      doneBow: 0.22,                               // 완성 → 꽃판이 무거워져 고개 숙임 (rad)
+    // Space Colonization: 유인점(할 일) 두 덩어리 → 큰 가지 두 개 (k = 0 버그 수정 / 1 아트 디렉팅)
+    sc: Object.freeze({
+      clumps: Object.freeze([                      // 타원체 가운데·반지름 (작품 로컬 m), 유인점 수
+        Object.freeze({ c: Object.freeze([-8, 15, 1.5]), r: Object.freeze([5.5, 4.5, 5]), n: 260 }),
+        Object.freeze({ c: Object.freeze([8, 16, -1.5]), r: Object.freeze([5.5, 4.5, 5]), n: 260 }),
+      ]),
+      roots: Object.freeze([                       // 줄기 높이 비율, 처음 방향, 처음 마디 수
+        Object.freeze({ y: 0.86, dir: Object.freeze([-0.75, 0.65, 0.12]), seed: 4 }),
+        Object.freeze({ y: 0.95, dir: Object.freeze([0.75, 0.65, -0.12]), seed: 4 }),
+      ]),
+      step: 0.6, influence: 8, kill: 1.2, jitter: 0.12,   // 마디 길이, 유인점이 끄는 거리, 닿으면 사라지는 거리 (m), 방향 흔들림
+      rate: 4.5,                                   // 누르는 동안 초당 세대 (계속 6 s ≈ 27세대 → 수관 대부분)
+      focusRate: 0.35, focusMax: 5,                // focus 미리보기: 아주 느리게 몇 세대만 (그 뒤 FIELD는 거기서 이어짐)
+      tipR: 0.05, pipe: 2.4, maxR: 0.6,            // 파이프 모델: 굵기 = tipR × 끝수^(1/pipe)
+      maxNodes: 3500, doneFrac: 0.97,              // 유인점 97%가 닿으면 수관 완성
+      leafTips: 3, leavesPer: 2, leafScale: 2.2, maxLeaves: 5200,   // 끝 수 ≤ leafTips인 마디에 잎
     }),
+    attractors: Object.freeze({ show: true, color: '#FFF0B8', size: 0.6, opacity: 0.55 }),   // 유인점 = 희미한 빛 점
+    sparkle: Object.freeze({ color: '#FFF4C0', hz: 2.4, max: 0.28 }),   // 수관 완성 → 잎 반짝임 (emissive)
+    grass: Object.freeze({
+      count: 3200, h: Object.freeze([0.5, 1.3]), edge: 2.2, clear: 1.6,   // 풀 포기 수·키 (m), 흙길·줄기에서 띄움
+      denseR: 25, nearBias: 0.35,                  // 나무 둘레 denseR m 안이 빽빽, 먼 곳은 nearBias 비율
+      colors: Object.freeze(['#5E9A3A', '#6FAE42', '#4E8A34', '#88B04A', '#A3B856']),
+    }),
+    pick: Object.freeze({ trunk: 2.2, crown: 6, crownY: 2 }),   // 누르기 판정: 줄기 선분·수관 구 (m)
     heatTime: 6,                                   // 계속 누름 6 s → 열 1 = 짧은 밤 (사용자 2026-12-03)
     coolTime: 5,                                   // 놓으면 1 → 0까지
     nightDur: 4,                                   // 짧은 밤 = 1.5시간 수면 (사용자 2026-12-03)
     night: Object.freeze({
       top: '#0A1230', bottom: '#24304E', sunElev: -10, sunIntensity: 0.08,
       dawnTop: '#4A5A92', dawnBottom: '#F3A574', dawnElev: 4, dawnIntensity: 0.8,
-      bow: 1.05,                                   // 밤에 모든 해바라기가 고개 숙임 (rad)
+      leafDroop: 0.85,                             // 밤에 잎이 아래로 처지는 정도 (방향 섞기)
     }),
     sky: Object.freeze({ bottom: '#FFFFFF', weight: 0.35 }),   // 뜨거울수록 지평선이 하얗게 (FIELD에서만, 최대 0.35)
-    turn: 0.85,                                    // 열 1일 때 배경 해바라기가 두 송이 쪽으로 돌리는 비율
-    wave: Object.freeze({ amp: 0.06, hz: 0.55, k: 0.045, heatAmp: 0.08 }),   // Trigonometric Wave: 고개 흔들림 (rad, Hz, 위치 위상 1/m)
-    // Particle System: 이미터 = 두 꽃판
+    // Particle System: 이미터 = 가장 최근 마디(가지 끝)
     particles: Object.freeze({
       count: 700, rate: 150, burst: 3.5, burstHeat: 0.82,   // 초당 방출 × (0.3 + 열), 열 > burstHeat면 × burst (폭주)
-      life: 2.4, speed: 2.2, lift: 0.9, drag: 0.7, spread: 0.9,   // 수명 s, 초속 m/s, 위로 뜨는 가속(음의 중력), 감쇠 1/s
-      size: 0.55, pollen: '#FFD54A', heat: '#FFF1D2', heatShare: 0.35,
-      overheatBurst: 160,                          // 열 1 순간 한꺼번에
+      life: 2.4, speed: 2.4, lift: 0.9, drag: 0.7, spread: 0.9,   // 수명 s, 초속 m/s, 위로 뜨는 가속(음의 중력), 감쇠 1/s
+      size: 0.6, pollen: '#FFD54A', heat: '#FFF1D2', heatShare: 0.35,
+      recent: 160, overheatBurst: 160,             // 이미터 후보 = 최근 마디 수, 열 1 순간 한꺼번에
     }),
     shimmer: Object.freeze({
       color: '#FFF4DA', base: 0.05, hot: 0.22, speed: 2.2,
       planes: Object.freeze([[0, 6, -6, 22, 9], [-14, 5, -30, 40, 10], [16, 6, -48, 50, 12], [0, 7, -66, 80, 14]]),   // [x, y, z, 폭, 높이]
     }),
-    closeView: Object.freeze({ distance: 24, height: 9, dur: 1.4 }),   // 첫 누름 → 두 송이 가까이 (ctx.view)
+    closeView: Object.freeze({ y: 10, distance: 50, height: 12, dur: 1.4 }),   // 첫 누름 → 나무 가까이 (ctx.view)
     hintEvery: 0.2,                                // 안내 줄(열기) 갱신 간격 (s)
   }),
 
