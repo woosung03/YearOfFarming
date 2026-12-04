@@ -18,6 +18,17 @@
 | 12 | 13 Space Colonization | 38 Shape Morphing | 유인점이 적어 빨리 완성되는 작물 / 소원 글자 → 씨앗 |
 | 공용 | 20 Poisson Disk (풀·소품 배치) · 07 Curl Noise (헛간 굴뚝 연기) · 14 DLA (11월 서리 성에) · 27 Harmonograph (엔딩, 배치 2 이후) | | 구현(배치 2 wt-b): `src/world.js` createGrass · `src/barn.js` createSmoke · `src/frost.js` |
 
+## 배치 3 변경 (사용자 승인 2026-12-04 — 위 표와 다르면 이 표가 이김, 상세 = 각 mXX.md §배치 3 재기획)
+| 월 | 주 | 보조 | 한 줄 |
+|---|---|---|---|
+| 3 | 09 L-System | 07 Curl Noise | 땅속 뿌리가 시간에 따라 세대 진행 / 흙 속 물기가 뿌리 끝으로 |
+| 4 | 09 L-System | 44 Random Walk | 덜 자란 세대의 왜소한 나무 / 벌레가 잎을 파먹은 길 |
+| 5 | 12 Differential Growth | 10 Cellular Automata | 덩굴이 구불구불 밀고 들어와 나무를 감음 / 가뭄이 칸칸이 번짐 |
+| 6 | 13 Space Colonization | 22 Particle System | 두 큰 가지가 할 일(유인점) 쪽으로 폭발 성장 / 열기 |
+| 9 | 06 fBm + 01 Flow Field | 31 TSP Art | (대지·바람 유지) / 혼자 이어 긋는 한붓 고랑 |
+| 12 | 11 Reaction-Diffusion | 38 Shape Morphing | 해가 오를수록 빨리 녹는 눈 무늬 / 새싹 빛이 3월 씨앗으로 |
+- 10·11월 = 배치 2 그대로. 카드 줄(`months.js` `algo`)은 배치 3 계약 커밋에서 갱신
+
 ## 전체 목록
 | no | name | tags |
 |---|---|---|
