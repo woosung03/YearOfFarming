@@ -476,19 +476,30 @@ export const CONFIG = Object.freeze({
       nearFade: Object.freeze([5, 16]),   // 카메라에서 이 거리 사이 줄은 흐리게 (m)
       color: '#F6E2A8', opacity: 0.9,
     }),
-    // Poisson Disk (#20): 허수아비에서 번지는 Bridson, 클릭 한 번 = 한 걸음
-    plant: Object.freeze({
+    // TSP Art (#31): 앞으로 갈 지점 = Poisson 말뚝 (희미). 허수아비에서 시작하는 한붓 경로를 미리 계산
+    stakes: Object.freeze({
       seed: 919,
-      minDist: 1.6,            // 씨 사이 최소 간격 (m)
-      range: 40,               // 허수아비에서 이 반지름 안
-      tries: 30,               // 활성 점 하나당 고리 시도 수 (Bridson k)
-      max: 400,                // 보이는 씨·싹 최대 (카운터는 계속 셈)
-      dropH: 0.9, dropDur: 0.3, growDur: 0.8,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
-      clodR: 0.3,              // 씨 자리 흙덩이 반지름 (m) — 멀리서 점으로 읽힘
-      sproutScale: 1.8,
-      stampAt: 10,             // 이만큼 심으면 수확 도장
-      clod: '#4E3A26', seedColor: '#6B4A2E', sprout: '#8CCB4E',
+      count: 200,              // 말뚝 수 (허수아비 제외, 넘치면 먼 것부터 버림)
+      minDist: 7.5,            // 말뚝 사이 최소 간격 (m) — 구간 하나 ≈ 이 정도
+      range: 95,               // 허수아비에서 이 반지름 안
+      rMax: 150,               // 마당 중심에서 이 반지름 안 (fBm 대지가 평지로 잦아들기 전)
+      innerGap: 6,             // 마당 가장자리에서 띄움 (m)
+      edge: 2.5,               // 흙길에서 띄움 (m)
+      r: 0.05, h: 0.75, lean: 0.25,   // 말뚝 반지름·높이 (m), 기울기 (rad)
+      colorFar: '#E9D7A6', colorNext: '#FFF6DA', colorDone: '#5C4630',   // 앞으로 갈 · 다음 · 지나온 말뚝
     }),
+    tsp: Object.freeze({
+      twoOptPasses: 12,        // 2-opt 다듬기 최대 반복
+      step: 0.3,               // 고랑 띠가 대지 높이를 따라가는 간격 (m)
+      lift: 0.05,              // 대지 위로 띄움 (m)
+      halfW: 0.35,             // 고랑 반폭 (m) — 가까이에서
+      screenHalf: 0.0028,      // 거리 1 m당 최소 반폭 (≈ 2.4 px @ 720p, fov 45) — 부감에서도 가는 선 하나
+      digDur: 0.8,             // 클릭 한 번에 한 구간 파는 시간 (s)
+      stampAt: 10,             // 이만큼 이어 그으면 수확 도장
+      trench: '#2E2015', berm: '#9A7448', fresh: '#22180F', freshLen: 2.5,   // 속흙 · 파 올린 흙 · 막 판 자리 (m)
+      fogK: 0.3,               // 안개를 이만큼만 받음 (먼 데서도 선이 읽히게)
+    }),
+    turnRate: 2.5,             // 허수아비가 다음 말뚝 쪽으로 도는 빠르기 (1/s)
     clickPx: 6,                // 이 픽셀 이하로 움직였으면 클릭 (드래그는 궤도 카메라)
     // FIELD 진입 후 천천히 물러남 (ctx.view). target = 허수아비 기준 밭 바깥쪽(-Z) → 헛간이 가리지 않고 지평선이 위쪽에
     view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -62]), distance: 86, height: 9, dur: 12 }),
