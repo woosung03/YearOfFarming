@@ -703,36 +703,52 @@ export const CONFIG = Object.freeze({
     clickPx: 6,
   }),
 
-  // --- 12월 여명 작품 (design-works m12.md, 배치 2 wt-f) [초안] --------------
-  // 작품 로컬: 마당 중심 = (0, 0, +87.5), 부채꼴 반지름 15~160 (sector.contains). 작은 새 밭 = 반지름 26~68
+  // --- 12월 여명 작품 (design-works m12.md §배치 3 재기획, wt-d) [초안] ------------
+  // 작품 로컬: 마당 중심 = (0, 0, +87.5), 부채꼴 반지름 15~160 (sector.contains). 작은 새 밭 = 반지름 46~82
   w12: Object.freeze({
     // 작은 새 밭 (m12_plot.glb, 원점 = 마당 중심 → 런타임 로컬 (0, 0, 87.5)) — m12_plot.py와 같은 값
-    plot: Object.freeze({ r0: 26, r1: 68, edge: 2.5, board: 0.22, soil: 0.46 }),
-    // 주 Space Colonization: 유인점(할 일) 쪽으로 가지가 뻗고, 닿으면 그 자리에 작물이 맺힘
-    sc: Object.freeze({
-      attractors: 60, inset: 2.2,           // 유인점 수, 밭 틀 안쪽 여백 (m)
-      yMin: 0.95, yMax: 2.4,                // 유인점·가지 높이 범위 (m) — 틀(0.55)보다 위
-      roots: Object.freeze([-0.55, 0, 0.55]),   // 뿌리: 안쪽 틀 바로 바깥 각도 비율 (±1 = 밭 양 끝)
-      influence: 13, kill: 2.2, step: 1.7,  // 영향 반경 · 닿음(제거) 반경 · 한 번에 뻗는 길이 (m)
-      seed: 1212, maxIt: 200,
-      rTip: 0.09, rMax: 0.45,               // 가지 굵기: 끝 · 최대 (파이프 모형 r² = 자식들 r² 합)
-      thicken: 8,                           // 다 굵어지는 데 걸리는 반복 수
-      front: 1.4,                           // 자라는 끝 빛이 식는 빠르기 (1/반복)
-      young: '#B4D486', bark: '#957452', frontGlow: '#FFD58A',
-      night: '#2A3550', nightGlow: 0.35,    // 밤에도 실루엣이 읽히게 아주 약한 자체 발광
+    //   FIELD 기본 시점(화면 아래 끝 ≈ 반지름 42)에서 밭 전체가 보이게 안쪽 호 46
+    plot: Object.freeze({ r0: 46, r1: 82, edge: 3, board: 0.22, soil: 0.46 }),
+    // 주 Reaction-Diffusion (Gray-Scott, CPU 격자 → DataTexture). V = 녹음(따뜻함), U = 눈
+    rd: Object.freeze({
+      cell: 0.42,                           // 격자 한 칸 (m) → 밭 상자 ≈ 137 × 95칸
+      du: 1.0, dv: 0.5, kill: 0.061,        // 확산 계수 · 제거율 k
+      feedMin: 0.040, feedMax: 0.058,       // 공급률 F: 해 진행 0 → 1 (높을수록 무늬가 촘촘히 채움)
+      stepsMin: 20, stepsMax: 120,          // 초당 반응확산 단계 수: 해 진행 0 → 1 (= 실질 진행 속도)
+      maxPerFrame: 6,                       // 프레임당 최대 단계 (헤드리스·느린 프레임 보호)
+      seeds: 18, seedR: 2, seedIn: 3,       // 처음 녹는 자리 수 · 반지름(칸) · 밭 가장자리에서 안쪽 (칸)
+      vLo: 0.2, vHi: 0.35,                  // V → 녹음 0..1 (누적 최댓값 = 다시 얼지 않음) — 낮추면 지나간 파동 자리까지 다 녹아 무늬가 뭉개짐
+      melted: 0.5,                          // 이 녹음 이상이면 녹은 칸 (눈 셰이더 경계와 같은 값)
+      done: 0.55,                           // 녹은 칸 비율이 이 이상이면 다 녹음 → 남은 눈이 걷히고 씨앗 모임
+                                            //   (Node 시험: F 0.040 ≈2250단계 · 0.050 ≈750 · 0.058 ≈700 → 해 높음 ≈6 s, 낮음 ≈2분)
+      focusSteps: 8, focusCap: 0.1,         // SELECT 정면 미리보기: 초당 단계 · 녹은 비율 상한
+      seed: 1212,
     }),
-    // 클릭 = 성장 단계(타임랩스): 해가 높을수록 한 번에 더 많이 · 더 빨리
-    grow: Object.freeze({ burstMin: 10, burstMax: 18, rateMin: 4, rateMax: 10 }),   // 반복 수 · 반복/s
-    // 가지 끝 작물 (m12_crops.glb 노드, Shape Key 'grow' = 셰이더에서 보간)
-    crop: Object.freeze({
-      kinds: Object.freeze(['m12_cabbage', 'm12_carrot', 'm12_barley', 'm12_radish']),
-      scaleMin: 3.0, scaleMax: 3.8,         // glb(높이 0.3~0.5 m) 배율
-      grow: 1.6,                            // 맺혀서 다 자라는 데 걸리는 반복 수
+    // 눈 덮개 (밭 안, 흙 위) — 녹음 텍스처를 읽어 녹은 자리를 뚫고, 경계는 젖은 물기
+    snow: Object.freeze({
+      y: 0.52, color: '#EEF2FA', roughness: 0.92,
+      wet: '#6F7E96', wetRough: 0.22, rim: 0.16,   // 녹는 경계 물기 색 · 거칠기 · 폭 (녹음 단위)
+      sweep: 2.6,                           // 다 녹은 뒤 남은 눈이 걷히는 시간 (s)
     }),
-    attractor: Object.freeze({ size: 2.6, color: '#FFE3A8', seedSize: 6 }),   // 유인점 빛 (m)
-    pull: Object.freeze({ color: '#FFE3A8', opacity: 0.32 }),   // 유인점 → 끌리는 가지 끝 선
-    // focus 미리보기: 처음 몇 반복을 아주 느리게 → 머묾 → 빨리 거둬들임 → 쉼 (반복)
-    preview: Object.freeze({ its: 9, rate: 0.4, hold: 3, retract: 6, rest: 1.5 }),
+    // 새싹: 밭 안 고른 격자(흔들림)에 놓이고, 그 칸이 녹으면 타임랩스로 돋음 (InstancedMesh)
+    sprout: Object.freeze({
+      spacing: 1.35, jitter: 0.45,          // 간격 · 흔들림 (간격 비율)
+      hMin: 0.8, hMax: 1.3,                 // 다 자란 키 (m, 멀리서 읽히게 과장)
+      bornAt: 0.6,                          // 그 칸 녹음이 이 이상이면 돋음
+      grow: 1.3,                            // 돋아서 다 자라는 시간 (s)
+      color: '#8FCB6A', tipGlow: '#FFD58A',
+    }),
+    // 새싹 끝 빛 점 = Shape Morphing 재료 (Points)
+    tip: Object.freeze({ size: 0.9, color: '#FFD58A' }),
+    // 보조 Shape Morphing: 새싹 끝 빛 점 → 3월 씨앗 모양(크게, 돌며) → 밭 가운데로 내려앉아 심김 → 도장
+    gather: Object.freeze({
+      times: Object.freeze([2.6, 4.0, 5.6]),   // 씨앗 모양 다 모임 · 내려앉기 시작 · 심김 (s, 모임 시작 기준)
+      stagger: 0.9,                         // 점마다 늦게 출발 (s)
+      hoverY: 9, arc: 5,                    // 씨앗 모양이 뜨는 높이 · 날아가는 호 높이 (m)
+      seedBig: 22, seedPlant: 5,            // 씨앗 배율 (m03_seed 0.42 m): 떠 있을 때 · 심긴 뒤
+      bury: 0.35,                           // 심긴 씨앗이 묻히는 비율 (키 대비)
+      halo: 6, haloColor: '#FFD9A0',        // 심긴 씨앗 빛무리 (m)
+    }),
     // 해 (마우스를 위로 올릴수록 떠오름) — 바깥 호 너머 지평선
     sun: Object.freeze({
       dist: 230, x: 18,                     // 밭 가운데에서 -Z 거리, 옆으로 비킴 (m)
@@ -753,23 +769,8 @@ export const CONFIG = Object.freeze({
       ground: 2600, air: 500, size: 0.6, airTop: 14, fall: 0.5,
       night: '#9FB4E8', day: '#FFE2B0',
     }),
-    tint: Object.freeze({ dawn: '#F2A6A0', day: '#FFD98A', alpha: 0.2 }),   // 해가 오르면 눈밭 분홍 → 금빛 (MAY)
-    // 보조 Shape Morphing: 소원 글자 윤곽 점 → 흩어짐 → 씨앗 모양 → 눈밭에 심김 → 새 유인점
-    wish: Object.freeze({
-      maxLen: 20,                           // [초안] 글자 수 제한 (저장 안 함)
-      max: 4,                               // 씨앗 자리 수
-      points: 1400,                         // 소원 하나의 점 수
-      slotR: 77, slotPhi: Object.freeze([-0.5, -0.17, 0.17, 0.5]),   // 심는 자리: 밭 바깥 눈밭 (반지름 m, 각도 비율)
-      hoverY: 9, textH: 5, textMaxW: 40,    // 글자가 떠오르는 높이 · 글자 높이 · 최대 폭 (m)
-      hoverPull: 0.25,                      // 글자는 밭 가운데 쪽 하늘에 (씨앗 자리 x × 이 값)
-      scatter: 8,                           // 흩어지는 반경 (m)
-      seedBig: 70, seedPlant: 20,           // 씨앗 모양 배율 (glb 9 cm): 떠 있을 때 · 심긴 뒤
-      times: Object.freeze([0.6, 1.9, 2.9, 4.5, 5.8]),   // 나타남 · 글자 끝 · 흩어짐 끝 · 씨앗 모양 끝 · 심김 (s)
-      stagger: 0.35, size: 0.42,
-      color: '#F2A23A', seedGlow: '#FFD98A',     // 글자 점 = 보통 섞기 (밝은 눈밭 위에서도 읽히게)
-    }),
-    fogMix: 0.5,                            // 가지·작물·유인점이 안개를 덜 받음 (SELECT 부감)
-    clickPx: 6,
+    tint: Object.freeze({ dawn: '#F2A6A0', day: '#FFD98A', alpha: 0.2 }),   // 해가 오르면 눈밭 분홍 → 금빛
+    fogMix: 0.5,                            // 새싹·빛 점이 안개를 덜 받음 (SELECT 부감)
   }),
   // --- 1학기 공용 나무 키트 (배치 3 계약, works/_tree.js — 소유 wt-a, 추가만) ---------
   // 3·4·5·6월이 같은 씨앗·나무껍질·잎 재질을 쓴다 (design-works §2 배치 3 재기획 "한 그루 이야기")
