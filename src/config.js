@@ -533,19 +533,30 @@ export const CONFIG = Object.freeze({
       nearFade: Object.freeze([5, 16]),   // 카메라에서 이 거리 사이 줄은 흐리게 (m)
       color: '#F6E2A8', opacity: 0.9,
     }),
-    // Poisson Disk (#20): 허수아비에서 번지는 Bridson, 클릭 한 번 = 한 걸음
-    plant: Object.freeze({
+    // TSP Art (#31): 앞으로 갈 지점 = Poisson 말뚝 (희미). 허수아비에서 시작하는 한붓 경로를 미리 계산
+    stakes: Object.freeze({
       seed: 919,
-      minDist: 1.6,            // 씨 사이 최소 간격 (m)
-      range: 40,               // 허수아비에서 이 반지름 안
-      tries: 30,               // 활성 점 하나당 고리 시도 수 (Bridson k)
-      max: 400,                // 보이는 씨·싹 최대 (카운터는 계속 셈)
-      dropH: 0.9, dropDur: 0.3, growDur: 0.8,   // 씨가 떨어지는 높이·시간, 싹 자라는 시간 (s)
-      clodR: 0.3,              // 씨 자리 흙덩이 반지름 (m) — 멀리서 점으로 읽힘
-      sproutScale: 1.8,
-      stampAt: 10,             // 이만큼 심으면 수확 도장
-      clod: '#4E3A26', seedColor: '#6B4A2E', sprout: '#8CCB4E',
+      count: 200,              // 말뚝 수 (허수아비 제외, 넘치면 먼 것부터 버림)
+      minDist: 7.5,            // 말뚝 사이 최소 간격 (m) — 구간 하나 ≈ 이 정도
+      range: 95,               // 허수아비에서 이 반지름 안
+      rMax: 150,               // 마당 중심에서 이 반지름 안 (fBm 대지가 평지로 잦아들기 전)
+      innerGap: 6,             // 마당 가장자리에서 띄움 (m)
+      edge: 2.5,               // 흙길에서 띄움 (m)
+      r: 0.05, h: 0.75, lean: 0.25,   // 말뚝 반지름·높이 (m), 기울기 (rad)
+      colorFar: '#E9D7A6', colorNext: '#FFF6DA', colorDone: '#5C4630',   // 앞으로 갈 · 다음 · 지나온 말뚝
     }),
+    tsp: Object.freeze({
+      twoOptPasses: 12,        // 2-opt 다듬기 최대 반복
+      step: 0.3,               // 고랑 띠가 대지 높이를 따라가는 간격 (m)
+      lift: 0.05,              // 대지 위로 띄움 (m)
+      halfW: 0.35,             // 고랑 반폭 (m) — 가까이에서
+      screenHalf: 0.0028,      // 거리 1 m당 최소 반폭 (≈ 2.4 px @ 720p, fov 45) — 부감에서도 가는 선 하나
+      digDur: 0.8,             // 클릭 한 번에 한 구간 파는 시간 (s)
+      stampAt: 10,             // 이만큼 이어 그으면 수확 도장
+      trench: '#2E2015', berm: '#9A7448', fresh: '#22180F', freshLen: 2.5,   // 속흙 · 파 올린 흙 · 막 판 자리 (m)
+      fogK: 0.3,               // 안개를 이만큼만 받음 (먼 데서도 선이 읽히게)
+    }),
+    turnRate: 2.5,             // 허수아비가 다음 말뚝 쪽으로 도는 빠르기 (1/s)
     clickPx: 6,                // 이 픽셀 이하로 움직였으면 클릭 (드래그는 궤도 카메라)
     // FIELD 진입 후 천천히 물러남 (ctx.view). target = 허수아비 기준 밭 바깥쪽(-Z) → 헛간이 가리지 않고 지평선이 위쪽에
     view: Object.freeze({ delay: 1.2, target: Object.freeze([0, 0, -62]), distance: 86, height: 9, dur: 12 }),
@@ -607,9 +618,9 @@ export const CONFIG = Object.freeze({
     plow: Object.freeze({
       passes: Object.freeze([36, -8, -50]), // 갈아엎는 줄의 로컬 z (m)
       edge: 3,                              // 흙길에서 떨어져 도는 거리 (m)
-      speed: 40, transitSpeed: 80,          // 갈아엎을 때 / 다음 줄로 옮길 때 (m/s, 타임랩스)
+      speed: 18, transitSpeed: 30,          // 갈아엎을 때 / 다음 줄로 옮길 때 (m/s) — 배치 3: 40·80 타임랩스 → 카메라가 따라갈 만큼 느리게
       turn: 0.35,                           // 모서리에서 방향을 트는 시간 반폭 (s)
-      scale: 4,                             // m11_plow.glb (길이 2.5 m) 배율
+      scale: 6.4,                           // m11_plow.glb (길이 2.5 m) 배율 — 배치 3: 4 × 1.6 (≈ 16 m)
       bob: 0.03,                            // 흙 위 덜컹임 (glb 단위)
       glow: 16, glowColor: '#6FA8FF',       // 밤에 쟁기를 읽히게 하는 밑 빛 (m)
     }),
@@ -628,6 +639,7 @@ export const CONFIG = Object.freeze({
       leftShards: 0.5,                      // 그 작물에서 끝내 남는 조각 비율 (아깝지만 버림)
       night: '#2A3550', nightGlow: 0.35,    // 밤에도 실루엣이 읽히게 아주 약한 자체 발광
       glow: '#CFE2FF',                      // 갈라질 때 번쩍임 · 남은 조각 반짝임
+      toss: 0.45, tossOut: 2.2,             // 배치 3: 조각이 튀는 높이·바깥 거리 배수 (작물 glb 단위, 배치 2 = 0.12·1)
     }),
     // 보조 Voronoi: 옛 밭을 땅 조각으로 나눔 (지터 격자 씨앗) — 쟁기 줄에서 균열이 퍼짐
     voronoi: Object.freeze({
@@ -658,6 +670,36 @@ export const CONFIG = Object.freeze({
     // 남은 조각 빛무리 (Points)
     sparkle: Object.freeze({ size: 2.4, color: '#CFE2FF', hold: 2.2, fade: 1.6 }),
     rewind: 2.0,                            // 되감기 속도 배수
+    // 배치 3: 쟁기 날 뒤 흙이 뒤집혀 솟는 띠 (줄마다, tau 셰이더)
+    wave: Object.freeze({
+      halfW: 2.2,                           // 띠 반폭 (m) → 폭 4.4 m ([초안] 3 m — 16 m 쟁기 옆에서 가늘어 키움)
+      height: 1.0,                          // 솟는 높이 (m) ([초안] 0.6 m — 따라가는 시점에서 잘 안 보여 키움)
+      rise: 0.3, settle: 1.4,               // 날 뒤에서 솟는 시간 · 가라앉는 시간 (s)
+      resid: 0.18,                          // 가라앉은 뒤 남는 이랑 높이 비율
+      back: 0.1,                            // 날이 쟁기 원점보다 뒤에 있는 거리 (glb 단위)
+      step: 0.45, rows: 12,                 // 띠 격자: 길이 방향 간격 (m) · 가로 칸 수
+      lift: 0.05,                           // 바닥 위로 띄움 (m)
+      color: '#3A2416', emissive: '#1A120C', topShade: 1.35,   // 어두운 속흙 · 밤에도 읽히는 약한 자체 빛 · 솟은 꼭대기 밝기
+    }),
+    dust: Object.freeze({
+      perM: 7,                              // 줄 1 m당 입자
+      y: 0.3, spread: 0.25,                 // 시작 높이 (m) · 날 지난 뒤 늦게 튀는 정도 (s)
+      up: 2.2, side: 1.6, back: 1.2,        // 위·볏 쪽·뒤로 튀는 빠르기 (m/s)
+      drag: 1.6, fall: 0.35,                // 공기 저항 (1/s) · 가라앉음 (m/s²)
+      life: 1.6,                            // 수명 (s)
+      size: 1.1, color: '#A08A72', opacity: 0.55,
+    }),
+    // 배치 3: 카메라가 쟁기를 비스듬히 따라감 (ctx.view 연속 호출 — 카메라 코드는 그대로)
+    follow: Object.freeze({
+      approach: 1.1,                        // 착지 시점 → 따라가기 자리까지 (s)
+      aim: 0.8,                             // 다가가는 동안 쟁기가 갈 자리를 이만큼 앞서 겨눔 (비율)
+      distance: 34, height: 15,             // 표적까지 거리 · 표적 기준 카메라 높이 (m) — 방향은 지금 시점 방향 유지
+      lookY: 1.2,                           // 표적 높이 (m)
+      lead: 5,                              // 쟁기 앞쪽으로 표적을 당김 (m)
+      smooth: 0.35,                         // 표적 스프링 시간 상수 (s)
+      interval: 0,                          // ctx.view 다시 건네는 간격 (s, 0 = 매 프레임 dur 0) — [초안] 0.3은 구간마다 가감속이 생겨 끊김
+      hold: 0.8,                            // 쟁기가 멈춘 뒤 머문 다음 착지 시점으로 (s)
+    }),
     clickPx: 6,
   }),
 
