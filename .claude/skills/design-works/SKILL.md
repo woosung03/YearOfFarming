@@ -44,6 +44,7 @@ description: >-
 ### 배치 3 재기획 (사용자 승인 2026-12-04 — 배치 2 브라우저 확인 후, 위 표와 다르면 이 표가 이김)
 - **1학기(3·4·5·6) = 한 그루 이야기**: 씨앗·뿌리 → 방치된 어린 나무 → 가뭄·덩굴 → 한여름 폭발 성장. 씨앗·나무껍질·잎 재질 공용(`works/_tree.js`, 배치 3 계약). 2학기(9~12)는 달마다 따로
 - 배치 3 계약: `works/_tree.js` (`loadSeed` · `barkMaterial`/`leafMaterial`(fresh·dry·dead) · `createBranches`(선분 → 원통 InstancedMesh) · `createLeaves`(잎 InstancedMesh, 인스턴스 색)) · 수치 `config.tree` · 카드 `algo`·안내 3·5·6·9월, 4월 stage "돌보지 못한 어린 나무" (사용자 2026-12-04)
+  - wt-a 추가(기존 계약 불변, 머리 주석 "추가 API"): `lsystem`(다시 쓰기) · `turtle`(3D 거북이 → 선분, 마디 고정 + 상태 해시 → 이전 세대 그림 유지) · `pipeRadii`(파이프 모델 굵기) · `revealSegments`(경로 거리까지 성장 표시 → `createBranches.set`) · `leafSpots`(가는 가지 둘레 잎 자리)
 - 3월은 밭 전체 사용 원칙의 예외 — 지상·지하 **단면 블록**이 주인공
 
 | 월 | 바뀜 | 주 / 보조 알고리즘 | 핵심 |
