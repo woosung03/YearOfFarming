@@ -340,38 +340,60 @@ export const CONFIG = Object.freeze({
     dust: Object.freeze({ count: 1000, size: 0.35, color: '#D8CFC0', opacity: 0.55, step: 1.6, height: Object.freeze([0.2, 5]) }),
   }),
 
-  // --- 작품 5월 인내의 시간 (wt-d, design-works m05.md) ----------------------
+  // --- 작품 5월 인내의 시간 (wt-b 배치 3, design-works m05.md §배치 3 재기획) -----
+  // 가뭄 속 나무를 덩굴이 감아 옴: Differential Growth(#12) 덩굴 + Cellular Automata(#10) 가뭄 [초안]
   w05: Object.freeze({
-    // 배치 2 퀄업 (m05.md §배치 2 퀄업) — 밭 전체 = 부채꼴 격자 [초안]
-    grid: Object.freeze({ nr: 24, na: 16, inGap: 1.5, outGap: 3, sideGap: 1.6 }),   // 반지름 방향 × 각 방향 칸, 여백 (m: 안쪽 호·바깥 호·옆 흙길)
     seed: 505,
-    tex: 8,                                        // 칸당 텍셀 (지면 무늬 DataTexture)
-    soil: '#C4A577', soilDark: '#8E7048',          // 가문 밭 흙 / 이랑 골
-    furrow: 0.22, gridLine: 0.08, loadTint: 0.06,  // 이랑 줄·칸 경계·숨은 부담(모래 값) 음영 세기
-    pileColors: Object.freeze(['#7C5C3C', '#94704A', '#AE8856', '#CCAA72']),   // 더미가 지나간 칸 = 값 0·1·2·3 색 (무늬)
-    pileTint: Object.freeze(['#6E5034', '#86643F', '#9E7A4A', '#BC965E']),       // 흙더미 인스턴스 색 (값 0·1·2·3)
-    // Abelian Sandpile (#36)
-    startLoad: 1.8,                                // 처음 칸마다 평균 모래 알(보이지 않는 부담). 임계 ≈ 2.1 → 미룰수록 큰 무너짐. 0 = 빈 밭(대칭 무늬, 많이 눌러야 함)
-    topple: 4,                                     // 칸 값 ≥ 4 → 무너져 이웃 4칸에 1씩
-    grainH: 0.38,                                  // 알 하나 = 흙더미 높이 (m)
-    moundFoot: 0.6,                                // 흙더미 밑면 반지름 = 칸 크기 × 이 값 (0.5 = 칸에 딱, 크면 이웃과 이어짐)
-    waveDt: 0.08,                                  // 무너짐 한 물결 간격 (s) — 연쇄가 눈에 보이게
-    moundRate: 9, coverRate: 2.5,                  // 더미 높이·작물 가려짐 감쇠 (1/s)
-    // Cellular Automata (#10)
-    caPeriod: 1.2, caFocusPeriod: 3,               // 한 세대 간격 (s) — FIELD / focus 미리보기
-    caBirth: 2, caP: 0.06, caSeed: 0.0015,         // 이웃(8칸) 잡초 ≥ caBirth면 확률 caP로 돋음, 아니면 caSeed
-    urgentRatio: 0.25,                             // 새 잡초 중 급한(붉은 꽃) 것
-    maxWeeds: 110,                                 // 살아 있는 잡초 칸 상한 = 한계
-    startWeeds: 40, startUrgent: 10,
-    focusDeferPeriod: 4.5, focusDeferMax: 12,      // focus: 가끔 잡초 하나를 저절로 미룸(작은 무너짐)
-    // 작물·잡초 (glb 높이: 작물 0.5 · 잡초 0.36 · 급한 잡초 0.56 m)
-    cropRows: Object.freeze([0.27, 0.73]), cropStep: 2.1, cropScale: 3.0,   // 칸 안 이랑 2줄 (반지름 방향 비율), 포기 간격 (m)
-    clumps: 3,                                     // 잡초 칸 하나 = 포기 3개
-    weedScale: Object.freeze([6, 7.5]), urgentScale: Object.freeze([2.8, 3.4]),
-    goal: 5,                                       // 급한 잡초 n개 뽑으면 도장 (사용자 2026-12-03)
-    growDur: 0.7, pullDur: 0.9, pullHeight: 4, shakeDur: 0.5, shakeAmp: 0.3, deferDur: 0.7,
-    pickR: 2.6, pickY: 0.9,                        // 클릭 판정: 잡초 칸 중심(높이 pickY m)에서 광선까지 (m)
-    dust: Object.freeze({ count: 260, perTopple: 4, life: 1.3, speed: 2.2, size: 1.6, color: '#CDB48A', opacity: 0.5 }),
+    goal: 5,                                       // 급한(붉은 꽃) 덩굴 5줄기 끊으면 도장 [초안]
+    pickR: 3.2, urgentBias: 0.75,                  // 클릭 판정: 광선 ↔ 덩굴 점 거리 (m), 급한 덩굴은 거리 × 이 값 (조금 더 잘 잡힘)
+    sim: Object.freeze({ dt: 1 / 30, maxSub: 3 }), // 덩굴 시뮬 고정 간격 (s), 프레임당 최대 걸음
+    // 나무 — _tree.js 재질(나무껍질 fresh, 잎 dry). 4월(4~5 m)보다 조금 자람, 가뭄으로 잎 성김. 6월이 같은 시드를 씀
+    tree: Object.freeze({
+      seed: 1301, trunkH: 4.2, trunkR: 0.46, topR: 0.3,   // 줄기 = 곧은 원통 (덩굴이 감는 곳)
+      crown: 3, firstLen: 3.0, depth: 3, fork: Object.freeze([2, 3]),
+      spread: 0.62, lenK: 0.72, rK: 0.6, bend: 0.3, rise: 0.06, segPer: 3,
+      leaves: 120, leafScale: 2.2, leafTint: Object.freeze([0.25, 0.85]),   // 잎 수·크기 배율·색(0 fresh … 1 dead)
+      fallen: 34, fallenR: 7,                      // 바닥에 떨어진 마른 잎
+    }),
+    // 가뭄 지면: 밭 격자 (반지름 방향 nr × 각 방향 na 칸) + 갈라짐(Voronoi 경계, 장식)
+    ground: Object.freeze({
+      nr: 24, na: 16, inGap: 1.5, outGap: 3, sideGap: 1.6,
+      moist: '#7C5C3B', dry: '#D9C08E', crack: '#4E3828', grain: 0.14,
+      edge: 0.6,                                   // 칸 경계를 노이즈로 흐트러뜨리는 폭 (마름 값 단위)
+      crackCell: 3.2, crackW: 0.16,                // 갈라진 조각 크기 (m), 금 폭 (Voronoi F2−F1 × 조각 크기, m)
+    }),
+    // Cellular Automata: 칸 마름 단계 0..levels. 한 세대마다 확률 seedP + p × (이웃 8칸 단계 합 / levels), 덩굴이 지나간 칸 × vineMul
+    ca: Object.freeze({
+      levels: 3, period: 1.2, focusPeriod: 3.5,
+      seedP: 0.0008, p: 0.005, vineMul: 3.5,
+      start1: 0.22, startSeeds: 6,                 // 처음 1단계 칸 비율(바깥 쪽 많게)·다 마른 씨 칸
+      crackFrom: 0.3, ease: 1.2,                   // 이 마름부터 금이 보임, 지면 색 따라가는 속도 (1/s)
+    }),
+    // Differential Growth 덩굴 (작품 로컬 m)
+    vine: Object.freeze({
+      count: 11, maxVines: 13, startUrgent: 3,     // 처음 줄기 수, 살아 있는 상한, 처음부터 붉은 꽃
+      maxNodes: 400,                               // 줄기당 점 상한 [초안]
+      restLen: 0.65, maxEdge: 1.05,                 // 이웃 점 쉬는 길이 / 이보다 길면 점 끼움
+      repelR: 1.5, repel: 0.4, attract: 0.35, align: 0.14, maxStep: 0.09,   // 반발 반지름·세기, 스프링, 정렬, 한 걸음 최대 이동
+      growRate: 1.5,                               // 초당 마디에 끼우는 점 (차등 성장 → 구불구불)
+      nodeRate: 3.2,                               // 줄기당 초당 새 점 예산 (쪼개기 + 끼우기) — 되먹임 폭증 방지
+      growZone: 45, tipShare: 0.7,                 // 끼우기의 tipShare는 생장점 가까이(평균 growZone 점 안), 나머지는 활성 구간에서 길이 비례
+      activeNodes: 150, climbActive: 50,           // 활성 구간 = 생장점에서 이만큼 점 (그 뒤는 굳음). 감는 중엔 짧게
+      tipSpeed: 0.8, steer: 0.55, wander: 1.2, wanderFreq: 0.1,   // 생장점: 초속, 나무 쪽 조향, 노이즈 헤맴
+      startLen: 6, preSim: 30, rootInset: 1.2,     // 뿌리에서 처음 길이, 시작 전 미리 자란 시간 (s), 가장자리 안쪽
+      focusSpeed: 0.12,                            // focus 미리보기 성장 배율
+      radius: 0.21, y: 0.26, taperNodes: 10,        // 튜브 반지름, 땅 위 높이(중심), 끝이 가늘어지는 점 수
+      color: '#5A6A2C', deadColor: '#7A6040', tintJitter: 0.02,   // 줄기마다 명도 흔들림
+      leafChance: 0.45, leafScale: 2.2, leafLift: 0.25, leafColor: '#6C8034', maxLeaves: 2200,
+      climbReach: 1.4, climbSpeed: 0.55, helix: 0.42, spin: 1, climbTop: 0.97,   // 줄기에 닿는 거리, 감는 속도, 나선 기울기(rad), 줄기 높이 비율까지
+      shake: Object.freeze({ dur: 0.7, amp: 0.55, hz: 3.2 }),   // 급하지 않은 덩굴 클릭 = 흔들리기만
+      flower: Object.freeze({
+        color: '#E01E16', core: '#FFD35A', emissive: '#4A0402',
+        size: 1.6, per: 5, max: 90, bloomDur: 0.7,  // 꽃 지름 (m), 덩굴 하나에 꽃 수
+        every: 6, maxUrgent: 3, minNodes: 30,       // FIELD: every초마다 땅을 기는 덩굴 하나에 꽃 (동시에 maxUrgent까지)
+      }),
+    }),
+    cut: Object.freeze({ tipDur: 1.8, rootDur: 4, respawn: 7 }),   // 잘린 쪽·뿌리 쪽 시드는 시간, 새 덩굴이 돋기까지 (s)
   }),
 
   // --- 작품 6월 열의 (wt-d, design-works m06.md) -----------------------------
