@@ -1,10 +1,11 @@
-// 11월 · 쇄신 — 갈아엎기·새 밭. 설계 = .claude/skills/design-works/m11.md (§배치 2 퀄업)
+// 11월 · 쇄신 — 갈아엎기·새 밭. 설계 = .claude/skills/design-works/m11.md (§배치 2 퀄업 + §배치 3 재기획: 보이게)
 // 주 Wave Function Collapse(#42): 밭 전체 = 부채꼴 격자(로그-극좌표, 칸 ≈ 정사각). 새 고랑 청사진 타일
 //   (빈 칸·직선·굽은 고랑·교차)이 이웃 변을 맞추는 제약으로, 쟁기가 지나간 칸부터 엔트로피 낮은 칸 순서로 결정된다.
 //   시드 고정으로 미리 한 번 풀어 결정 시각·순서를 데이터 텍스처에 기록 → 바닥 셰이더가 tau로 재생(되감기 = tau 거꾸로).
 // 보조 Voronoi Diagram(#15): 옛 밭을 땅 조각(지터 격자 씨앗)으로 나누고 쟁기 줄에서 균열이 퍼진다. 옛 작물은
 //   그 조각 시각에 맞춰 작물 하나가 3D Voronoi 조각들로 갈라져 흙으로 가라앉고, 일부 조각은 끝내 남아 반짝이다 사라짐.
 // 모든 모습 = 타임라인 값 tau 하나의 함수 (GPU 유니폼). FIELD 아닌 상태에서는 갱신 없음, focus만 청사진 미리보기.
+// 배치 3: 쟁기 ×1.6·18 m/s, 쟁기 날 뒤 흙 파도 띠 + 흙먼지(둘 다 tau 셰이더), 쟁기를 따라가는 카메라(ctx.view 연속 호출).
 import { smooth, clamp01, lerp, clickTracker, glowTexture, meshesOf, disposeTree } from './_lib_e.js';
 import { mulberry32 } from '../src/algo/noise.js';
 
@@ -140,6 +141,7 @@ export async function createWork(ctx) {
     uFadeDur: { value: S.fade },
     uGlowCol: { value: new THREE.Color(C.glow) },
     uNightCol: { value: new THREE.Color(C.night).multiplyScalar(C.nightGlow) },
+    uToss: { value: new THREE.Vector2(C.toss, C.tossOut) },   // 조각이 튀는 높이·바깥 거리 (작물 glb 단위)
   };
 
   // ---------- 바닥: 설계도 모눈 + WFC 청사진 + Voronoi 갈아엎은 흙·균열 (셰이더 한 장) ----------
@@ -222,6 +224,73 @@ export async function createWork(ctx) {
   plowGlow.renderOrder = 1;
   group.add(plowGlow);
 
+  // ---------- 흙 파도 + 흙먼지 (배치 3: 갈아엎는 모습이 보이게) ----------
+  // 줄(pass)마다 쟁기 날이 x를 지나는 시각 aT를 정점에 새겨 두고, 셰이더가 tau - aT로 띠를 솟게·가라앉게 함 (되감기 = 거꾸로 재생)
+  const WV = W.wave;
+  const DU = W.dust;
+  const waveGeo = soilWaveGeometry(THREE, path, WV, P.scale);
+  const wave = new THREE.Mesh(waveGeo, soilWaveMaterial(THREE, WV, U));
+  wave.name = 'm11_soil_wave';
+  wave.receiveShadow = true;
+  wave.frustumCulled = false;
+  group.add(wave);
+  const dust = new THREE.Points(dustGeometry(THREE, path, DU, WV, P.scale, mulberry32(2211)), dustMaterial(THREE, DU, U));
+  dust.name = 'm11_dust';
+  dust.frustumCulled = false;
+  dust.renderOrder = 2;
+  group.add(dust);
+
+  // ---------- 쟁기를 따라가는 카메라 (ctx.view 연속 호출 — 카메라 코드는 그대로) ----------
+  // 다가가기: 한 번의 ctx.view(dur = approach)로 쟁기가 곧 올 자리까지 → 따라가기: 스프링으로 다듬은 표적을
+  // follow.interval마다(0 = 매 프레임) dur 0으로 다시 건넴. 쟁기가 끝나면 ctx.view(null)로 착지 시점 복귀
+  const FO = W.follow;
+  const fol = { mode: 0, timer: 0, gap: 0, s: [0, 0], v: [0, 0] };
+  function followGoal(tt, sign) {
+    const [x, z, yaw] = path.poseAt(tt);
+    const k = tt > 0 && tt < PLOW_END ? FO.lead * sign : 0;
+    return [x + Math.cos(yaw) * k, z - Math.sin(yaw) * k];
+  }
+  const sendView = (x, z, dur) => ctx.view({ target: [x, FO.lookY, z], distance: FO.distance, height: FO.height, dur });
+  function updateFollow(dt) {
+    const want = dir > 0 ? tau < PLOW_END + FO.hold : dir < 0 ? tau < PLOW_END + FO.approach * W.rewind : false;
+    if (!want) {
+      if (fol.mode) { fol.mode = 0; ctx.view(null); }
+      return;
+    }
+    const sign = dir < 0 ? -1 : 1;
+    if (fol.mode === 0) {
+      // 다가가는 동안 쟁기가 갈 자리를 미리 겨눔
+      const ahead = clamp01((tau + dir * (dir > 0 ? 1 : W.rewind) * FO.approach * FO.aim) / PLOW_END) * PLOW_END;
+      fol.s = followGoal(ahead, sign);
+      fol.v = [0, 0];
+      fol.mode = 1;
+      fol.timer = FO.approach;
+      sendView(fol.s[0], fol.s[1], FO.approach);
+      return;
+    }
+    if (fol.mode === 1) {
+      fol.timer -= dt;
+      if (fol.timer > 0) return;
+      fol.mode = 2;
+      fol.gap = 0;
+    }
+    // 임계 감쇠 스프링 (반 단계씩 — 헤드리스의 큰 dt에서도 안정)
+    const g = followGoal(tau, sign);
+    const w = 1 / FO.smooth;
+    for (let h = 0; h < 2; h++) {
+      const d = dt / 2;
+      for (let i = 0; i < 2; i++) {
+        fol.v[i] += (w * w * (g[i] - fol.s[i]) - 2 * w * fol.v[i]) * d;
+        fol.s[i] += fol.v[i] * d;
+      }
+    }
+    fol.gap -= dt;
+    if (fol.gap <= 0) {
+      fol.gap = FO.interval;
+      sendView(fol.s[0], fol.s[1], FO.interval);
+    }
+  }
+
   // ---------- 타임라인 ----------
   let tau = 0;
   let dir = 0;          // +1 갈아엎기, -1 되감기, 0 멈춤
@@ -275,6 +344,7 @@ export async function createWork(ctx) {
           }
         }
         if (tau !== applied) apply(tau);
+        updateFollow(dt);
         return;
       }
       if (state === 'focus' && tau === 0) {
@@ -299,6 +369,7 @@ export async function createWork(ctx) {
     },
     onExit() {
       click.reset();
+      fol.mode = 0;   // 시점 정리는 main이 함 (다음 착지는 기본 시점)
       // 진행 중이면 가던 쪽 끝으로 (갈아엎던 중이면 끝까지 = 도장)
       if (dir > 0) { tau = TOTAL; ctx.ui.stamp(); } else if (dir < 0) tau = 0;
       dir = 0;
@@ -786,6 +857,7 @@ function shardMaterial(src, U) {
       attribute float aSeed;
       attribute float aLeft;
       uniform float uTau, uTime, uBreak, uLeftShare, uFadeAt, uFadeDur;
+      uniform vec2 uToss;
       varying float vGlow;
       float m11h(float n) { return fract(sin(n) * 43758.5453123); }
       vec3 m11rot(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
@@ -804,7 +876,7 @@ function shardMaterial(src, U) {
         float m11_sink = smoothstep(0.3, 1.0, m11_su) * (1.0 - m11_keep);
         float m11_fade = m11_keep * smoothstep(uFadeAt, uFadeAt + uFadeDur, uTau);
         float m11_sScale = (1.0 - 0.55 * m11_sink) * (1.0 - m11_fade);
-        vec3 m11_sOff = m11_outDir * m11_se * mix(0.25, 0.6, m11_keep) + vec3(0.0, sin(m11_se * 3.14159) * 0.12, 0.0)
+        vec3 m11_sOff = m11_outDir * m11_se * mix(0.25 * uToss.y, 0.6, m11_keep) + vec3(0.0, sin(m11_se * 3.14159) * uToss.x * (0.6 + 0.8 * m11h(m11_sid + 6.2)), 0.0)
                   - vec3(0.0, m11_sink * (aShardC.y + 0.6) + m11_keep * m11_se * max(aShardC.y - 0.06, 0.0) + m11_fade * 0.15, 0.0);
         objectNormal = m11rot(objectNormal, m11_sAxis, m11_sAng);
         float m11_settled = smoothstep(uBreak, uBreak + 0.6, uTau - aAt);
@@ -848,6 +920,137 @@ function sparkleMaterial(THREE, S, U) {
       .replace('#include <color_fragment>', '#include <color_fragment>\n        diffuseColor.a *= vI;');
   };
   mat.customProgramCacheKey = () => 'm11-spark';
+  return mat;
+}
+
+// =====================================================================================
+// 흙 파도 띠 · 흙먼지 (배치 3)
+// =====================================================================================
+/** 쟁기 날 x 지나는 시각 (줄 위 등속) + 날이 쟁기 원점보다 뒤에 있는 만큼 늦춤 */
+function bladeTimeAt(sg, u, WV, scale) {
+  return lerp(sg.t0, sg.t1, u) + (WV.back * scale) / (sg.len / (sg.t1 - sg.t0));
+}
+
+/** 줄마다 폭 2·halfW 격자 띠 (y = 0). aT = 날이 지나는 시각, aV = 가로 위치 -1..1 (+ = 볏이 흙을 던지는 쪽) */
+function soilWaveGeometry(THREE, path, WV, scale) {
+  const pos = [], aT = [], aV = [], idx = [];
+  const nv = WV.rows;
+  for (const sg of path.segs) {
+    if (!sg.pass) continue;
+    const nx = Math.max(2, Math.ceil(sg.len / WV.step));
+    const throwSign = Math.sign(sg.b[0] - sg.a[0]) || 1;   // 볏 = 쟁기 +Z 쪽. -X로 갈 때는 월드 -Z
+    const base = aT.length;
+    for (let i = 0; i <= nx; i++) {
+      const u = i / nx;
+      const x = lerp(sg.a[0], sg.b[0], u);
+      const t = bladeTimeAt(sg, u, WV, scale);
+      for (let j = 0; j <= nv; j++) {
+        const v = -1 + (2 * j) / nv;
+        pos.push(x, 0, sg.a[1] + v * WV.halfW);
+        aT.push(t);
+        aV.push(v * throwSign);
+        if (i > 0 && j > 0) {
+          const d = base + i * (nv + 1) + j;
+          const a = d - (nv + 1) - 1, b = d - (nv + 1), c = d - 1;
+          idx.push(a, c, b, b, c, d);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1));
+  g.setAttribute('aV', new THREE.Float32BufferAttribute(aV, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+/** 띠 높이 = 날 뒤에서 솟음(rise) → 볏 쪽으로 넘어가며(crest 이동) 낮은 이랑으로 가라앉음(settle → resid). 면 법선은 미분(flat) */
+function soilWaveMaterial(THREE, WV, U) {
+  const f = (v) => Number(v).toFixed(4);
+  const mat = new THREE.MeshLambertMaterial({
+    color: WV.color, emissive: WV.emissive, flatShading: true, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+  });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTau = U.uTau;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float aT;
+        attribute float aV;
+        uniform float uTau;
+        varying float vSince;
+        varying float vH;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float wSince = uTau - aT;
+        float wRise = smoothstep(0.0, ${f(WV.rise)}, wSince);
+        float wSettle = mix(1.0, ${f(WV.resid)}, smoothstep(${f(WV.rise * 0.6)}, ${f(WV.rise + WV.settle)}, wSince));
+        float wCrest = mix(-0.55, 0.35, smoothstep(0.0, ${f(WV.rise + WV.settle * 0.5)}, wSince));
+        float wProf = exp(-pow((aV - wCrest) / 0.45, 2.0)) * (1.0 - smoothstep(0.7, 1.0, abs(aV)));
+        float wClod = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        vH = ${f(WV.height)} * wRise * wSettle * wProf * (0.8 + 0.4 * wClod) * step(0.0, wSince);
+        vSince = wSince;
+        transformed.y += vH + ${f(WV.lift)};`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float vSince;
+        varying float vH;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if (vSince < 0.0) discard;
+        diffuseColor.rgb *= mix(1.0, ${f(WV.topShade)}, clamp(vH / ${f(WV.height)}, 0.0, 1.0));`);
+  };
+  mat.customProgramCacheKey = () => 'm11-wave';
+  return mat;
+}
+
+/** 흙먼지: 줄 길이 1 m당 perM개. 날이 지나는 시각에 볏 쪽·위로 튀어 퍼지며 흐려짐 */
+function dustGeometry(THREE, path, DU, WV, scale, rand) {
+  const pos = [], aT = [], aVel = [], aLife = [];
+  for (const sg of path.segs) {
+    if (!sg.pass) continue;
+    const n = Math.round(sg.len * DU.perM);
+    const dx = Math.sign(sg.b[0] - sg.a[0]) || 1;
+    for (let k = 0; k < n; k++) {
+      const u = rand();
+      const side = rand() * 2 - 1;
+      pos.push(lerp(sg.a[0], sg.b[0], u), DU.y, sg.a[1] + (side * 0.6 + 0.4 * dx) * WV.halfW);
+      aT.push(bladeTimeAt(sg, u, WV, scale) + rand() * DU.spread);
+      aVel.push(-dx * rand() * DU.back, DU.up * (0.5 + rand()), dx * DU.side * (0.3 + rand()));
+      aLife.push(DU.life * (0.7 + rand() * 0.6));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1));
+  g.setAttribute('aVel', new THREE.Float32BufferAttribute(aVel, 3));
+  g.setAttribute('aLife', new THREE.Float32BufferAttribute(aLife, 1));
+  return g;
+}
+
+function dustMaterial(THREE, DU, U) {
+  const mat = new THREE.PointsMaterial({
+    color: DU.color, size: DU.size, map: glowTexture(), transparent: true, depthWrite: false,
+    opacity: DU.opacity, sizeAttenuation: true,
+  });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTau = U.uTau;
+    sh.vertexShader = `attribute float aT;
+      attribute vec3 aVel;
+      attribute float aLife;
+      uniform float uTau;
+      varying float vA;
+    ` + sh.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float dSince = uTau - aT;
+        float dK = dSince / aLife;
+        vA = step(0.0, dSince) * step(dK, 1.0) * smoothstep(0.0, 0.08, dSince) * (1.0 - smoothstep(0.3, 1.0, dK));
+        float dS = max(dSince, 0.0);
+        transformed += aVel * (1.0 - exp(-dS * ${Number(DU.drag).toFixed(3)})) / ${Number(DU.drag).toFixed(3)} - vec3(0.0, ${Number(DU.fall).toFixed(3)} * dS * dS, 0.0);`)
+      .replace('gl_PointSize = size;', 'gl_PointSize = size * (0.5 + 1.3 * clamp(dK, 0.0, 1.0));');
+    sh.fragmentShader = 'varying float vA;\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n        diffuseColor.a *= vA;\n        if (diffuseColor.a < 0.003) discard;');
+  };
+  mat.customProgramCacheKey = () => 'm11-dust';
   return mat;
 }
 
