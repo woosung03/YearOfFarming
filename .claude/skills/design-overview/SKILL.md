@@ -79,7 +79,7 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 
 ## 5. 코드 위치
 - `index.html`·`style.css`·`main.js`(렌더러·루프·입력 배선·작품 로드)
-- `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
+- `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `works/_tree.js`(배치 3 계약: 1학기 공용 씨앗·나무껍질·잎·가지 인스턴싱, 수치 `config.tree`) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
 - `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
 - `works/mXX.js` + `works/_placeholder.js` · 검증 `tools/shot/`
 

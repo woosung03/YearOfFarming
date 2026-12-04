@@ -672,4 +672,19 @@ export const CONFIG = Object.freeze({
     fogMix: 0.5,                            // 가지·작물·유인점이 안개를 덜 받음 (SELECT 부감)
     clickPx: 6,
   }),
+  // --- 1학기 공용 나무 키트 (배치 3 계약, works/_tree.js — 소유 wt-a, 추가만) ---------
+  // 3·4·5·6월이 같은 씨앗·나무껍질·잎 재질을 쓴다 (design-works §2 배치 3 재기획 "한 그루 이야기")
+  tree: Object.freeze({
+    seed: Object.freeze({ path: 'models/m03_seed.glb', glow: '#FFC978', glowIntensity: 0.8 }),
+    // 재질 상태: fresh(싱싱) · dry(마름) · dead(죽음)
+    bark: Object.freeze({
+      fresh: '#6B4A32', dry: '#7D6A58', dead: '#5C5550', roughness: 0.95,
+    }),
+    leaf: Object.freeze({
+      fresh: '#5E9E45', dry: '#B89A4E', dead: '#7A5634', roughness: 0.75,
+      size: 0.35,                // 잎 한 장 길이 (m, 인스턴스 배율 1)
+      jitter: 0.12,              // 잎마다 색 흔들림 (0..1, 인스턴스 색)
+    }),
+    branch: Object.freeze({ radial: 6, minR: 0.015 }),   // 가지 원통 둘레 분할 · 최소 반지름 (m)
+  }),
 });

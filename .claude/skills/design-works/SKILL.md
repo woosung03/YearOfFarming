@@ -31,7 +31,7 @@ description: >-
 | 월 | 키워드 | 농사 단계 | 주 / 보조 알고리즘 | 핵심 인터랙션 | 출처 패턴 |
 |---|---|---|---|---|---|
 | 3 | 설렘 | 파종 | L-System / Curl Noise | 씨앗 클릭 = 한 세대씩 가지가 밭 전체로 뻗음, 꽃가루 빛 | — |
-| 4 | 공허함 | 싹이 안 남 | SDF·Metaballs + Marching Squares / Random Walk | 두 랜턴 빛 웅덩이가 줄어 떨어짐, 호버하면 커져 합쳐짐, 화분 들여다보기 | — |
+| 4 | 공허함 | 싹이 안 남 → 배치 3: 돌보지 못한 어린 나무 | SDF·Metaballs + Marching Squares / Random Walk | 두 랜턴 빛 웅덩이가 줄어 떨어짐, 호버하면 커져 합쳐짐, 화분 들여다보기 | — |
 | 5 | 인내의 시간 | 김매기·가뭄 | Abelian Sandpile / Cellular Automata | 좌클릭 = 급한 잡초만 / 우클릭 = 미루기 → 쌓이다 무너져 번짐 | 수업 갤러리 9 |
 | 6 | 열의 | 한여름 노동 | Phyllotaxis / Particle System | **재기획**: 해바라기 두 송이, 누르고 있으면 꽃판이 나선 씨앗으로 채워짐·과열 → 짧은 밤(1.5시간) | 수업 갤러리 4 |
 | 9 | 고뇌 | 혼자 짓는 넓은 농사 | fBm / Flow Field (+Poisson Disk) | 클릭마다 씨 한 알, "심은 칸 n / 끝없음" | 수업 갤러리 2 |
@@ -43,6 +43,7 @@ description: >-
 
 ### 배치 3 재기획 (사용자 승인 2026-12-04 — 배치 2 브라우저 확인 후, 위 표와 다르면 이 표가 이김)
 - **1학기(3·4·5·6) = 한 그루 이야기**: 씨앗·뿌리 → 방치된 어린 나무 → 가뭄·덩굴 → 한여름 폭발 성장. 씨앗·나무껍질·잎 재질 공용(`works/_tree.js`, 배치 3 계약). 2학기(9~12)는 달마다 따로
+- 배치 3 계약: `works/_tree.js` (`loadSeed` · `barkMaterial`/`leafMaterial`(fresh·dry·dead) · `createBranches`(선분 → 원통 InstancedMesh) · `createLeaves`(잎 InstancedMesh, 인스턴스 색)) · 수치 `config.tree` · 카드 `algo`·안내 3·5·6·9월, 4월 stage "돌보지 못한 어린 나무" (사용자 2026-12-04)
 - 3월은 밭 전체 사용 원칙의 예외 — 지상·지하 **단면 블록**이 주인공
 
 | 월 | 바뀜 | 주 / 보조 알고리즘 | 핵심 |
