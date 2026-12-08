@@ -6,11 +6,15 @@ description: >-
 
 # Project State
 
-## 1. 지금 단계 (2026-12-04) — 새 터미널 인계
-- **배치 3 완료·main 병합·push** (merge 0bde926). 배포 https://woosung03.github.io/YearOfFarming/ · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)
-- **다음 = 사용자가 GitHub Pages에서 배치 3 확인 → 피드백이면 `browser-feedback-round`**
-- 사용자 눈 확인 대기 (배치 3, 상세 = `_archive_2026-12-04b\wt-*.md` 보고란):
-  1. **1학기 나무 크기 비율**: 4월 ≈ 4.3 m · 5·6월 ≈ 9.5 m(6월 × 1.2) — 4월이 FIELD·SELECT에서 매우 작음. ★추천: 4월을 5월 쪽으로 키움 (wt-a·b 모두 "4달 같이 보고 결정")
+## 1. 지금 단계 (2026-12-09) — 새 터미널 인계
+- **방향 전환: 기획서 v3 C안 승인** (사용자 2026-12-09 "추천안 승인", 배포판 직접 관람 진단 후 A·B·C 중 C) — 원 그래프 허브 + 달마다 독립 무대(쐐기 디오라마), 주인공 1·알고리즘 1, 성능 예산. 원본 `C:\Game\YearOfFarming-wt\기획서_v3_C안.md` → 스킬 반영 완료(2026-12-09): `design-overview` §2-0·2-6·2-7 · `design-camera` §2 C안 · `design-works` §2(v3 §4 표 정본)·`m03`~`m12.md` §C안 무대 · `design-ui` §2 C안 텍스트 · `design-sky-season` §C안
+- **배치 4(세계수) 취소** → 6월 무대에 흡수. 부분 구현 브랜치 `feature/m06-tree-4x`(cd5c240 나무 4배, main 미병합) — 버릴지 둘지 미정(§4)
+- 보류: 마음글(사용자 2026-12-09). `reference/마음글_초안.md`(미추적) 쓰지 않음
+- **진행 중 = 배치 5 (§3) — Scope Lock 승인(2026-12-09), 브랜치 `feature/b5-stage-contract`, 단일 세션**
+- 배포 https://woosung03.github.io/YearOfFarming/ (배치 3 상태) · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)
+- 아래 배치 3 눈 확인 항목은 C안으로 대부분 무효 — 9월(유지 기준) 관련만 배치 6 wt-c 참고
+- (옛) 사용자 눈 확인 대기 (배치 3, 상세 = `_archive_2026-12-04b\wt-*.md` 보고란):
+  1. ~~1학기 나무 크기 비율~~ → 배치 4 세계수 크기 사다리로 결정 (사용자 2026-12-04)
   2. 3월 단면 시점 구도(지면 바로 아래 카메라)·세대마다 물러나는 카메라 · 흙 무늬 2안 비교 여부
   3. 4월 착지 뒤 나무 앞 자동 이동, 벌레 구멍이 보이는지
   4. 5월 덩굴 속도·붉은 꽃 클릭 쉬움 · 리본안 비교 여부 · 6월 성장 속도·두 가지가 "둘"로 읽히는지·유인점 빛 점 보일지(`w06.attractors.show`)
@@ -33,11 +37,16 @@ description: >-
 - 배치 3 (0bde926): wt-a 3 씨앗 심기·단면 시점·뿌리 L-System 자동 성장+Curl / 4 방치된 어린 나무 L-System 2세대+Random Walk 벌레 구멍, 랜턴 두 개 호버 도장 · `_tree.js` 추가 API(lsystem·turtle·pipeRadii·revealSegments·leafSpots) · `--flow` 4월 = 랜턴 호버 · wt-b 5 Differential Growth 덩굴+CA 가뭄 / 6 Space Colonization 두 가지+Particle 짧은 밤 (glb 없음) · wt-c 9 TSP 한붓 고랑(말뚝 96) / 11 매 프레임 `ctx.view(dur 0)` 쟁기 따라가기·흙 파도 · wt-d 12 Gray-Scott CPU 격자 137×95 → DataTexture 눈 녹음(작은 밭 46~82 m)+3월 씨앗 Shape Morphing · 삭제 모델 m04_pot·m05_*·m06_sunflower·m12_crops · 통합 충돌 = 스킬 §5 줄 2개만
 - 결정(사용자 2026-12-04): 1학기 = 한 그루 이야기(`_tree.js`) · 4월 stage "돌보지 못한 어린 나무" · 작품 wt 4개
 
-## 3. 다음 배치
-- 미정 — 배치 3 브라우저 피드백 뒤. 후보: 엔딩(Harmonograph), 사운드, `_tree.js` 정리, 1학기 나무 크기 맞추기, §4 정리 항목, 리포트
+## 3. 다음 배치 (v3 §7, 배치 번호는 이어서)
+- ~~배치 4 세계수 (`PLAN.md`·`wt-a.md`, wt 하나)~~ → 취소 2026-12-09
+- **배치 5 (단일 세션, 선행)**: 계약 커밋 — 무대 모듈 계약 · `stages/_stage.js` 쐐기 디오라마 · 허브/무대 전환(로드 겹치기·dispose) · `ctx.perf` · `tools/shot` 성능 모드 · 허브 정지 미리보기 자리표시 → 허브 60 fps 확인
+- **배치 6 (병렬 4 wt × 2달)**: wt-a 3·4 · wt-b 5·6(`_tree.js` 소유 wt-a, wt-b는 import) · wt-c 9·10 · wt-d 11·12 — 각 달 = 무대 + 허브 미리보기 소품 + 카드 텍스트, 보고에 무대 성능 표 필수
+- **배치 7**: 통합 다듬기(색보정 통일·후처리·도장·엔딩), 리포트 자료(스크린샷)
 
 ## 4. 열린 질문
-1. 마감일 · 리포트 제출 여부
+- (v3 §8) §6 텍스트 수정·엔딩 문장 · 사운드(범위 밖)
+- 결정(사용자 2026-12-09, 배치 5 Scope Lock ★ 전부 승인): DROP 곡선 유지 + 후반 지평선 색 걷힘 전환 · 무대 착지 = 대응 포즈 컷 + 0.8초 미끄러짐 · `src/hub/` 새 코드만 · `works/` 로드만 끊고 남김, `_tree.js` → `stages/` · 후처리 넣음 · 카드 텍스트 8달 배치 5에서 · `feature/m06-tree-4x` 병합 안 하고 남김(배치 6 뒤 삭제) · CLAUDE.md Router 카메라 행 수정
+1. 마감일 · 리포트 제출 여부 (배치 6을 한 번에 돌릴지 결정 — v3 §8-1)
 2. 사운드 넣을지 (훅 = main.js `hooks.onSfx`)
 3. 제목 「한해 농사」 확정 여부, 입구 부제(지금 빈 칸)
 4. ~~12월 씨앗을 3월 씨앗 모양과 맞출지~~ → 맞춤 (12월 재기획: 마지막에 3월 씨앗으로 모여 심김, 사용자 2026-12-04)
@@ -51,4 +60,4 @@ description: >-
 - Three.js 0.187.0 (jsDelivr)
 - 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬, Python 3.12 + playwright
 
-<!-- synced_date: 2026-12-04 (배치 3 병합) -->
+<!-- synced_date: 2026-12-09 (v3 C안 승인·배치 4 취소·스킬 반영) -->

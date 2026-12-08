@@ -1,93 +1,78 @@
 ---
 name: design-works
 description: >-
-  한해 농사 밭 작품 8개 SoT — 월별 농사 단계·오브젝트·인터랙션·알고리즘(수업 카드 47개)·출처 패턴, 보조 파일 m03~m12·algorithms. Triggers: 작품, 밭, N월, 인터랙션, 알고리즘, 씨앗, 해바라기, 허수아비, /design-works. NOT: design-barn, design-overview.
+  한해 농사 달 무대 8개 SoT — 달마다 주인공 1·알고리즘 1(C안)·그림 한 장·인터랙션·재사용 코드, 보조 파일 m03~m12·algorithms. Triggers: 작품, 무대, 밭, N월, 인터랙션, 알고리즘, 주인공, /design-works. NOT: design-barn, design-overview.
 ---
 
-# Design: 밭 작품 8개
+# Design: 달 무대 8개 (배치 4까지: 밭 작품)
 
 ## 0. 언제
-- 쓴다: `works/mXX.js`·`tools/Blender/generators/mXX_*.py` 작업
-- 안 쓴다: 헛간(→ `design-barn`), 하늘 공통 날씨(→ `design-sky-season`)
+- 쓴다: `stages/mXX.js`(C안 무대)·허브 미리보기 소품·`tools/Blender/generators/mXX_*.py` 작업. 옛 `works/mXX.js`에서 코드를 가져올 때
+- 안 쓴다: 헛간(→ `design-barn`), 무대 공용 계약·성능 예산(→ `design-overview` §2-0·2-6·2-7), 하늘 공통 날씨(→ `design-sky-season`)
 
 ## 1. SoT 고지
-- 원본 `reference/기획서_v2.md` §5 · 키워드 원문 = `design-overview` §2-2 (수정 금지)
-- 해석 규칙: 작품 설계는 손글씨 서술에서만 끌어낸다. 서술에 없는 사건·감정을 추가하지 않는다
+- **원본 = 기획서 v3 C안 §4** (`C:\Game\YearOfFarming-wt\기획서_v3_C안.md`, 사용자 승인 2026-12-09). 옛 원본 `reference/기획서_v2.md` §5 · 키워드 원문 = `design-overview` §2-2 (수정 금지)
+- 해석 규칙: 무대 설계는 손글씨 서술에서만 끌어낸다. 서술에 없는 사건·감정을 추가하지 않는다 (예외: 6월 "커밋 1000" 숫자 = 사용자 직접 결정 2026-12-04)
 - 표기: [B] = Blender glb, [T] = Three.js 코드
 
 | 보조 파일 | 언제 읽나 |
 |---|---|
-| `m03.md` … `m12.md` | 그 달 작품을 구현·수정할 때 (그 달 것만) — §배치 2 퀄업이 앞 절보다 우선 |
-| `algorithms.md` | 수업 사이트 알고리즘 카드 47개 + 월별 배정표. 알고리즘을 고르거나 바꿀 때 |
+| `m03.md` … `m12.md` | 그 달 무대를 구현할 때 (그 달 것만). **맨 위 §C안 무대가 정본**, 아래 배치 1~4 절은 재사용 코드의 구현 기록 |
+| `algorithms.md` | 수업 사이트 알고리즘 카드 47개. 알고리즘 이름(영문 카드명)을 확인할 때 — 월별 배정은 아래 §2 표가 이김 |
 
-## 2. CONFIRMED (요약 — 상세는 보조 파일)
-### 배치 2 퀄업 원칙 (사용자 승인 2026-12-03)
-- **알고리즘**: 수업 사이트 「Coding Art with Algorithms」 카드(`algorithms.md`)에서 달마다 **주 1 + 보조 1**. 알고리즘이 손글씨 서술의 뜻을 시각화하고, 관람자 인터랙션이 알고리즘 변수를 직접 움직인다(장식으로 얹지 않음)
-- **밭 전체 사용**: 작품이 부채꼴 전체(반지름 15~160 m, `sector.contains`)에 펼쳐진다. 가운데 소품 하나 금지 — 소품(glb)은 알고리즘 장면 안의 초점으로만
-- **focus 미리보기**: SELECT 정면(`state === 'focus'`)에서 알고리즘이 느리게 미리 돎(부감에서 밭 전체가 읽히게). idle은 정지 또는 최소
-- **카드**: "알고리즘 · <주 이름> + <보조 이름>" 한 줄 (`design-ui`)
-- 성능: 8개 밭이 동시에 씬에 있음 → 인스턴싱·셰이더·격자 텍스처 우선, FIELD 아닌 밭은 갱신 최소
+## 2. CONFIRMED — C안 달별 무대 (사용자 승인 2026-12-09, v3 §4 — 아래 표가 정본)
+- 원칙(`design-overview` §2-0): **주인공 하나 + 알고리즘 하나**(카드 줄도 하나) · 분위기 효과(날씨·빛 입자·조각 흩어짐 등)는 알고리즘으로 세지 않음 · 넓이보다 밀도 · 정지 한 장이 포스터처럼 · 성능 예산
+- 무대 = 쐐기 디오라마(윗면 밭 반지름 [초안] 12~20 m, 옆면 흙 단면). 달마다 = **무대 + 허브 미리보기 소품 1개(정지 실루엣) + 카드 텍스트**(`design-ui` §2 C안)
+- 1학기(3~6) = 한 그루 이야기 유지 — 같은 시드·같은 나무가 무대마다 자람 (`stages/_tree.js`, ← `works/_tree.js` 이동)
+- 모든 무대: 인터랙션을 한 번 끝내면 `ui.stamp(month)` (수확 도장)
 
-| 월 | 키워드 | 농사 단계 | 주 / 보조 알고리즘 | 핵심 인터랙션 | 출처 패턴 |
+| 월 | 주인공 | 알고리즘 (카드) | 그림 한 장 | 인터랙션 | 지금 코드 재사용 |
 |---|---|---|---|---|---|
-| 3 | 설렘 | 파종 | L-System / Curl Noise | 씨앗 클릭 = 한 세대씩 가지가 밭 전체로 뻗음, 꽃가루 빛 | — |
-| 4 | 공허함 | 싹이 안 남 → 배치 3: 돌보지 못한 어린 나무 | SDF·Metaballs + Marching Squares / Random Walk | 두 랜턴 빛 웅덩이가 줄어 떨어짐, 호버하면 커져 합쳐짐, 화분 들여다보기 | — |
-| 5 | 인내의 시간 | 김매기·가뭄 | Abelian Sandpile / Cellular Automata | 좌클릭 = 급한 잡초만 / 우클릭 = 미루기 → 쌓이다 무너져 번짐 | 수업 갤러리 9 |
-| 6 | 열의 | 한여름 노동 | Phyllotaxis / Particle System | **재기획**: 해바라기 두 송이, 누르고 있으면 꽃판이 나선 씨앗으로 채워짐·과열 → 짧은 밤(1.5시간) | 수업 갤러리 4 |
-| 9 | 고뇌 | 혼자 짓는 넓은 농사 | fBm / Flow Field (+Poisson Disk) | 클릭마다 씨 한 알, "심은 칸 n / 끝없음" | 수업 갤러리 2 |
-| 10 | 해탈 | 휴경 | Boids / Easing | 길게 눌러 놓아주기 → 상자들이 무리 지어 하늘로 | 수업 갤러리 4 |
-| 11 | 쇄신 | 갈아엎기·새 밭 | Wave Function Collapse / Voronoi | 클릭 → 옛 작물이 조각나 흙으로, 새 고랑 청사진이 결정됨, 재클릭 되감기 | — |
-| 12 | 여명 | 겨울 새벽 작은 새 밭 | Space Colonization / Shape Morphing | 마우스 위로 = 해, 빠른 성장, 소원 글자 → 씨앗 | 수업 갤러리 5 |
-- 모든 작품: 인터랙션을 한 번 끝내면 `ctx.ui.stamp(month)` (수확 도장)
-- ~~6월 기계 = 1학기 「111번의 커밋」 톱니~~ → 폐기(사용자 2026-12-03: "6월 톱니 연출이 다른 월별 연출이랑 상이") → 해바라기 재기획 (`m06.md`)
+| 3 설렘 | 씨앗과 뿌리 | L-System | 쐐기 옆면 단면 유리창 너머로 빛나는 씨앗에서 뿌리가 갈라져 내려감, 윗면엔 떡잎 둘, 봄비 | 윗면 클릭 = 씨앗 심기 → 카메라가 옆면 단면으로 → 뿌리가 세대마다 자람 → 떡잎 → 도장 | m03 뿌리 L-System·물기 입자 |
+| 4 공허함 | 돌보지 못한 어린 나무 + 랜턴 두 개 | Random Walk | 흐린 회색 쐐기 한가운데 기운 어린 나무, 마른 잎 뭉치(종이 조각 금지 — 덩어리 잎), 발치에 꺼져 가는 랜턴 둘 | 랜턴에 마우스를 올린 동안만 빛 반경 안의 벌레 길(Random Walk로 파먹힌 잎·갈라진 땅)이 드러남, 둘 다 켜 보면 도장 | m04 랜턴 드러남 셰이더·벌레 마스크 |
+| 5 인내의 시간 | 나무를 감는 덩굴 | Differential Growth | 갈라진 가뭄 땅 위 나무를 굵은 덩굴(튜브)이 사방에서 감아 오름, 덩굴 몇 줄에 크게 핀 붉은 꽃 | 좌클릭 = 붉은 꽃 덩굴(급한 일)만 끊김, 나머지는 계속 감아 오름 → 급한 덩굴 5개 끊으면 도장 | m05 Differential Growth(두께·꽃 크기 키움, 가뭄 CA는 정지 텍스처로) |
+| 6 열의 | 폭발 성장하는 나무 | Space Colonization | 한여름 땡볕, 누르는 동안 나무가 빛나는 유인점(= 커밋) 쪽으로 폭발하듯 뻗어 쐐기를 넘어 하늘로 | 누르고 있기 = 성장, 열이 차면 짧은 밤(1.5시간) → 새벽에 다시. 안내 "커밋 n / 1000", ≈970에서 도장. 나무가 무대를 넘으면 카메라가 물러남 | m06 Space Colonization, 배치 4 세계수 크기 사다리 |
+| 9 고뇌 | 끝없는 대지 위 허수아비 하나 | TSP Art | 황혼, 쐐기 너머로 끝없이 출렁이는 대지, 바람결 선(분위기), 허수아비에서 지평선으로 이어지는 가는 한붓 고랑 | 클릭마다 한붓 고랑이 한 구간씩, "고랑 n m / 끝없음", 10구간 도장, 카메라가 천천히 물러남 | m09 거의 전부(가장 나음) |
+| 10 해탈 | 멈춘 작업대와 쌓인 상자 탑 | Boids | 보라 노을, 작업대 뒤로 그려지지 않은 에셋 상자(단단한 나무 상자 + 빈 캔버스 면)가 탑처럼 쌓임 — 점 노이즈 금지 | 길게 눌러 놓아주기 → 상자들이 새 떼처럼 무리 지어 하늘로, 남는 건 작업대 위 작은 빛 → 도장 | m10 Boids(상자 모델 교체) |
+| 11 쇄신 | 쟁기와 새 고랑 | Wave Function Collapse | 밤·서리, 쐐기 절반은 시든 옛 밭, 쟁기가 지나간 뒤로 입체 고랑 타일이 칸칸이 맞물려 새 밭이 결정됨 | 클릭 = 쟁기 출발, 지나간 칸부터 WFC 타일이 솟아 결정(타일은 입체 흙 둔덕, 격자 선 금지), 옛 작물은 조각나 흙으로(분위기 효과), 일부 조각은 끝내 남아 반짝이다 사라짐 → 도장 | m11 WFC 풀이기·Voronoi 조각(효과로 강등) |
+| 12 여명 | 작은 새 헛간과 작은 밭 | Reaction-Diffusion | 눈 덮인 작은 쐐기, 해가 오를수록 눈 표면에 반응확산 무늬가 번지며 녹고 그 자리에 새싹, 뒤에 작은 새 헛간, 지평선 남색 → 분홍 → 금빛 | 마우스를 올릴수록 해가 뜸 = 녹는 속도 ↑ → 일정 비율 녹으면 새싹 빛이 모여 3월 씨앗 모양으로 심김(한 해 순환) → 도장 | m12 Gray-Scott → **GPU 핑퐁 렌더 타깃**으로 교체(무늬 해상도 ↑), 씨앗 Shape Morphing(효과) |
 
-### 배치 3 재기획 (사용자 승인 2026-12-04 — 배치 2 브라우저 확인 후, 위 표와 다르면 이 표가 이김)
-- **1학기(3·4·5·6) = 한 그루 이야기**: 씨앗·뿌리 → 방치된 어린 나무 → 가뭄·덩굴 → 한여름 폭발 성장. 씨앗·나무껍질·잎 재질 공용(`works/_tree.js`, 배치 3 계약). 2학기(9~12)는 달마다 따로
-- 배치 3 계약: `works/_tree.js` (`loadSeed` · `barkMaterial`/`leafMaterial`(fresh·dry·dead) · `createBranches`(선분 → 원통 InstancedMesh) · `createLeaves`(잎 InstancedMesh, 인스턴스 색)) · 수치 `config.tree` · 카드 `algo`·안내 3·5·6·9월, 4월 stage "돌보지 못한 어린 나무" (사용자 2026-12-04)
-  - wt-a 추가(기존 계약 불변, 머리 주석 "추가 API"): `lsystem`(다시 쓰기) · `turtle`(3D 거북이 → 선분, 마디 고정 + 상태 해시 → 이전 세대 그림 유지) · `pipeRadii`(파이프 모델 굵기) · `revealSegments`(경로 거리까지 성장 표시 → `createBranches.set`) · `leafSpots`(가는 가지 둘레 잎 자리)
-- 3월은 밭 전체 사용 원칙의 예외 — 지상·지하 **단면 블록**이 주인공
-
-| 월 | 바뀜 | 주 / 보조 알고리즘 | 핵심 |
-|---|---|---|---|
-| 3 | 트리 로직 | L-System(뿌리) / Curl Noise(흙 속 물기) | 클릭해 심기 → `ctx.view`로 단면 시점 → 시간이 지나며 뿌리 자동 성장 → 도장 |
-| 4 | 장면 교체 | L-System(왜소한 나무) / Random Walk(벌레 길) | 방치된 어린 나무(죽은 잎·벌레 구멍·메마른 땅), 랜턴 두 개 호버로 드러남 |
-| 5 | 연출 교체 | Differential Growth(덩굴) / Cellular Automata(가뭄) | 급한(붉은 꽃) 덩굴만 끊김, 넘긴 덩굴이 나무를 감아 오름 |
-| 6 | 연출 교체 | Space Colonization(수관) / Particle System | 누르는 동안 두 큰 가지가 할 일 쪽으로 폭발 성장, 과열 → 짧은 밤 |
-| 9 | 심기 교체 | fBm + Flow Field / TSP Art | 클릭마다 한붓 고랑이 이어짐, 광활한 대지 위 선 하나 |
-| 10 | 유지 | Boids / Easing | — |
-| 11 | 보이게 | WFC / Voronoi (유지) | 카메라가 쟁기를 따라감, 흙 뒤집힘 파도·먼지, 쟁기 크게·느리게 |
-| 12 | 연출 교체 | Reaction-Diffusion(눈 녹음) / Shape Morphing(씨앗) | 해를 올리면 작은 밭 눈이 무늬로 녹고 새싹, 마지막에 3월 씨앗으로 모여 심김(순환) |
+- 진단(배포판 2026-12-09)에서 나온 금지: 4월 종이 같은 잎·갈라진 바닥 타일 / 5월 실 같은 덩굴 / 10월 화면 덮는 점 노이즈·와이어 상자 / 11월 파란 격자 선 / 12월 검은 구멍 원형 배치 / 모든 달 빈 평면이 화면 절반 이상
+- 6월 허브 부채꼴 나무만 크게(1학기 세계수가 농장 위로 — 배치 4 의도). 6월 무대 크기 사다리·커밋 1000 = `m06.md` §배치 4 재기획을 무대 스케일로 다시 잡음
+- 배치 6 분담(v3 §7): wt-a 3·4 · wt-b 5·6(`_tree.js` 소유 wt-a, wt-b는 import) · wt-c 9·10 · wt-d 11·12
 
 ## 3. UNRESOLVED
-- 각 보조 파일 §미정 참고
+- 무대 반지름·카메라 대표 구도 수치 = 달마다 배치 6에서 [초안]
+- 각 보조 파일 §미정 중 C안에서 아직 유효한 것
 
-## 4. 충돌 주의
-- v1 작품 설계(밭길 전시대·모래시계 단독 등) 중 v2에 없는 것은 폐기
-- 배치 1 작품은 밭 가운데 소품 위주 — 배치 2에서 밭 전체 + 알고리즘으로 확장. 각 mXX.md 앞 절(배치 1 결정)은 §배치 2 퀄업과 다르면 퀄업이 이김
+## 4. 충돌 주의 (C안 이전 기획 — v3와 다르면 v3가 이김)
+- **배치 2 퀄업**(2026-12-03): 달마다 주 + 보조 알고리즘 2개 · 작품이 부채꼴 전체(15~160 m) 사용 · SELECT focus 미리보기 · 카드 "주 + 보조" → C안에서 **폐기**(주인공 1·알고리즘 1, 무대 따로, 허브는 정지 미리보기)
+  - 배치 2 배정: 3 L-System/Curl · 4 Metaballs·Marching Squares/Random Walk · 5 Sandpile/CA · 6 해바라기 Phyllotaxis/Particle(톱니 폐기) · 9 fBm/Flow Field · 10 Boids/Easing · 11 WFC/Voronoi · 12 Space Colonization/Shape Morphing
+- **배치 3 재기획**(2026-12-04): 1학기 한 그루 이야기(유지) · 3 L-System+Curl · 4 L-System+Random Walk · 5 Differential Growth+CA · 6 Space Colonization+Particle · 9 fBm·Flow Field+TSP · 10 Boids+Easing · 11 WFC+Voronoi 쟁기 따라가기 · 12 Reaction-Diffusion+Shape Morphing → C안 표의 알고리즘 하나만 카드에, 나머지는 효과로 강등하거나 버림
+- **배치 4 재기획 — 세계수**(2026-12-04, 사용자 "나무가 성장하는 크기가 너무 작아 거의 세계수 마냥 커져야 함 커밋 기록이 1000개 가까이 되니까"): 크기 사다리 3 ×4 → 4 ≈15 m → 5 ≈40 m → 6 150~200 m · 커밋 1000 · 도장 ≈970 → **배치 4 취소(2026-12-09)**, 내용은 6월 무대(커밋 1000·≈970 도장·물러나는 카메라)와 허브 6월 큰 나무에 흡수. 160 m 밭 기준 수치는 무대 스케일로 다시. 부분 구현 = 브랜치 `feature/m06-tree-4x` cd5c240(6월 나무 4배, main 미병합)
+- v1 작품 설계(밭길 전시대·모래시계 단독 등) 폐기 · 6월 톱니 기계안 폐기(2026-12-03)
 
-## 5. 코드 위치
-- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 3 (wt-a): 3월 = 단면 판 셰이더 + 뿌리 L-System(`_tree.js` turtle·pipeRadii → createBranches) + 물기 Curl 입자, `ctx.view` 지면 바로 아래 시점 · 4월 = L-System 2세대 나무 + 잎 마스크 아틀라스(벌레 Random Walk가 파먹음) + 랜턴 드러남 셰이더(`onBeforeCompile`, 잎·가지·땅 공통 uniform) (`m03.md`·`m04.md` §결정 (배치 3 구현)) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh, 지면 빛·등고선·가지 = 작품 안 셰이더 · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
-- 배치 3 (wt-b): 5월 = 나무 + Differential Growth 덩굴(공간 해시·점 예산·활성 구간·줄기 나선 감기) + CA 가뭄 셰이더 지면 (`m05.md` §배치 3 구현 결정) · 6월 = 같은 나무 × 1.2 + Space Colonization 두 가지(덩어리별 유인점) + 입자·짧은 밤 (`m06.md` §배치 3 구현 결정). 둘 다 glb 없음, 클릭 판정은 광선 계산으로 직접 하고 메시 `raycast`를 끔. ~~배치 2 Sandpile·해바라기~~ 폐기
-- 배치 1 wt-e: `works/m09.js`·`m10.js`·`m11.js`·`m12.js` 구현됨 (각 보조 파일 §파일). 배치 2 wt-e: m09 = fBm 대지 메시·Flow Field 유선 셰이더·Poisson Bridson 한 걸음, m10 = 인스턴싱 선 상자·Boids(격자 버킷)·Easing 고요 (`m09.md`·`m10.md` §구현). 9~12월 공용 헬퍼 = `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose). 수치 = `src/config.js` `w09`…`w12`
-- 모든 달 구현됨 (배치 1). `works/_placeholder.js`는 남아 있으나 쓰는 작품 없음
-- 배치 2 wt-f: `m11.js` = WFC 풀이기 + 바닥 셰이더(데이터 텍스처 `texelFetch`) + 작물 3D Voronoi 조각 정점 셰이더 — 상세 `m11.md` §알고리즘·§파일
-- 배치 3 wt-c: `m09.js` = Poisson 말뚝 + TSP(가까운 점 + 2-opt) 경로 + 고랑 리본 셰이더(거리 비례 최소 폭) · `m11.js` = 흙 파도 띠·흙먼지(tau 셰이더) + 매 프레임 `ctx.view(dur 0)` 쟁기 따라가기 — 상세 `m09.md`·`m11.md` §배치 3 구현 결정
-- ~~배치 2 wt-f: `m12.js` = Space Colonization + 소원 글자 → 씨앗~~ → 배치 3 wt-d: `m12.js` = Gray-Scott CPU 격자(`createGrayScott`) → R8 DataTexture → 눈 덮개 셰이더 `discard` + 새싹 InstancedMesh + 새싹 끝 빛 점 → 3월 씨앗(`_tree.js` `loadSeed`) Shape Morphing 점 셰이더 — 상세 `m12.md` §배치 3 구현
+## 5. 코드 위치 (지금 = C안 이전 `works/` — 배치 6에서 `stages/`로 옮길 재사용 원천)
+- 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 3 (wt-a): 3월 = 단면 판 셰이더 + 뿌리 L-System(`_tree.js` turtle·pipeRadii → createBranches) + 물기 Curl 입자, `ctx.view` 지면 바로 아래 시점 · 4월 = L-System 2세대 나무 + 잎 마스크 아틀라스(벌레 Random Walk가 파먹음) + 랜턴 드러남 셰이더(`onBeforeCompile`, 잎·가지·땅 공통 uniform) (`m03.md`·`m04.md` §결정 (배치 3 구현)) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
+- `works/_tree.js` (배치 3 계약): `loadSeed` · `barkMaterial`/`leafMaterial`(fresh·dry·dead) · `createBranches`(선분 → 원통 InstancedMesh) · `createLeaves` · 추가 API `lsystem`·`turtle`·`pipeRadii`·`revealSegments`·`leafSpots` · 수치 `config.tree`
+- 배치 3 (wt-b): 5월 = 나무 + Differential Growth 덩굴(공간 해시·점 예산·활성 구간·줄기 나선 감기) + CA 가뭄 셰이더 지면 · 6월 = 같은 나무 + Space Colonization 두 가지(덩어리별 유인점) + 입자·짧은 밤. 둘 다 glb 없음, 클릭 판정은 광선 계산으로 직접
+- 9~12월: `works/m09.js`~`m12.js`, 공용 헬퍼 `works/_lib_e.js`(난수·쐐기 폭·클릭 판정·빛 텍스처·glb→인스턴스·dispose), 수치 `config.js` `w09`…`w12` · m09 = fBm 대지 메시·Flow Field 유선 셰이더·Poisson 말뚝 + TSP(가까운 점 + 2-opt) 고랑 리본 · m10 = 인스턴싱 선 상자·Boids(격자 버킷)·Easing · m11 = WFC 풀이기 + 바닥 셰이더(`texelFetch`) + 작물 3D Voronoi 조각 정점 셰이더 + 흙 파도·먼지 + 매 프레임 `ctx.view(dur 0)` 쟁기 따라가기 · m12 = Gray-Scott CPU 격자(`createGrayScott`) → R8 DataTexture → 눈 덮개 `discard` + 새싹 InstancedMesh + 3월 씨앗 Shape Morphing 점 셰이더
+- `works/_placeholder.js`는 남아 있으나 쓰는 작품 없음
 
 ## 6. 알려진 함정
-- 헤드리스 스크린샷은 ~6 fps + main의 dt 상한 0.1 s → 시뮬 시간이 실제보다 느림 (ctx.view 2.4 s 이동 ≈ 실제 4 s). 인터랙션 촬영 때 기다리는 시간을 넉넉히
-- 가는 것(5월 덩굴)은 레이캐스트로 맞히기 어려움 → 광선 ↔ 점 근접 고르기 (`m05.js` pick)
+- 헤드리스 스크린샷은 ~6 fps + main의 dt 상한 0.1 s → 시뮬 시간이 실제보다 느림. 인터랙션 촬영 때 기다리는 시간을 넉넉히. fps·성능은 헤드리스로 판단 불가 → `tools/shot` 성능 모드 수치 + 사용자 PC
+- 가는 것(5월 덩굴)은 레이캐스트로 맞히기 어려움 → 광선 ↔ 점 근접 고르기 (`m05.js` pick). C안 5월은 덩굴을 굵은 튜브로
 - `_tree.createLeaves().setAt`은 부를 때마다 색 흔들림을 새로 뽑음 → 매 프레임 다시 쓰는 잎은 `mesh.setMatrixAt`·`setColorAt`을 직접 (5·6월)
 - Differential Growth는 촘촘한 곳에서 반발 → 마디 늘어남 → 쪼개기 되먹임으로 폭증함 → 점 예산·활성 구간 필요 (`m05.md`)
-- InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 (three는 오브젝트 단위로만 면 방향을 뒤집음) — 뒤집기 대신 회전으로 변화
-- 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침(소켓 대기열 5) → `__yof.ready` 타임아웃. 다시 돌리면 됨
-- `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`
+- InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 — 뒤집기 대신 회전으로 변화
+- 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침 → `__yof.ready` 타임아웃. 다시 돌리면 됨
+- `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`. C안 `dispose()`에서 공유 재질·캐시 glb를 지우면 다음 로드가 깨짐 → 무대가 만든 것만 해제
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |
 |---|---|
-| `design-overview` | 작품 모듈 계약 |
-| `blender-model` | [B] 오브젝트 생성 |
-| `design-ui` | 카드·도장 |
+| `design-overview` | 무대 모듈 계약·원칙·성능 예산 |
+| `blender-model` | [B] 주인공·미리보기 소품 생성 |
+| `design-ui` | 카드 텍스트·도장 |
 
-<!-- provenance: reference/기획서_v2.md §5 / synced_date: 2026-12-04 (배치 3 wt-a m03·m04·_tree.js · wt-b m05·m06) -->
+<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-09 (v3 C안: 주인공 1·알고리즘 1 무대, 배치 4 취소) -->
