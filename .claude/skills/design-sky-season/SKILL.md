@@ -37,7 +37,7 @@ description: >-
 - 바깥 울타리 = 부채꼴 바깥 호, 9월 제외 (`design-overview` §2-3)
 - **수치 확정 = 비교안 A 「손글씨 원색」** (사용자 2026-12-03, 스크린샷 `tools/shot/out/sky_{A,B,C}_sheet.png` 비교): 지면 hex = `config.ground.sectors` 그대로(palette.py와 같음), 안개 80~420(달별 배율 `fogScale`), 태양 고도 [25,35,45,70,8,4,-10,2]°(그림자는 최소 14°), INTRO 중립 새벽 #3A4660. 폐기안 B(파스텔·안개 55~300)·C(진한 색·안개 120~600) → §4
 
-### C안 (사용자 승인 2026-12-09, v3 §2 — 배치 5부터, 코드 미반영)
+### C안 (사용자 승인 2026-12-09, v3 §2 — 배치 5 구현: `weather.base` 0.18 → 0 + INTRO도 정면만(`weather.js strength`), `sky.shadow.mapSize` 2048 → 1024, 픽셀 비율 `CONFIG.render.maxPixelRatio` 1.5, 무대 = `stages/_stage.js` `applyFog`·`createSkyDome`·`createLights`(`CONFIG.stage`))
 - 허브: 공용 날씨는 **SELECT 정면 부채꼴 하나만** 켬(날씨 1개 시스템, GPU). 허브 그림자 1장 1024, 픽셀 비율 ≤ 1.5 (`design-overview` §2-7)
 - 무대: 무대 밖 = 그 달 하늘 + 안개 + 먼 배경 실루엣. 조명 = 키 + 림 + 하늘 반사광, 그림자 1장 2048(무대 크기에 맞춤), 달마다 색보정. 프리셋 = `stages/_stage.js`(배치 5). 무대 날씨(봄비·눈 등)는 분위기 효과로 그 무대가 가짐
 
@@ -88,4 +88,4 @@ description: >-
 | `design-camera` | 보간 트리거 |
 | `design-works` | 밭 안 효과와 겹치지 않게 |
 
-<!-- provenance: 기획서_v3_C안.md §2·§5 · reference/기획서_v2.md §4 / synced_date: 2026-12-09 (v3 C안: 허브 날씨 정면만·무대 조명) -->
+<!-- provenance: 기획서_v3_C안.md §2·§5 · reference/기획서_v2.md §4 / synced_date: 2026-12-09 (배치 5: 허브 날씨 정면만·그림자 1024·무대 조명 프리셋) -->

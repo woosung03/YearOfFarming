@@ -95,7 +95,10 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 - 좌드래그는 OrbitControls도 받는다 → 작품이 드래그를 써야 하면 `ctx.orbit(false)`
 - 배치 0 자리표시 = `works/_placeholder.js`(받침 + 큐브, 클릭 → 도장)
 
-### 2-6. 무대 모듈 계약 (v3 §3 **초안** — 배치 5 계약 커밋에서 확정, 확정 원문은 그 커밋의 머리 주석)
+### 2-6. 무대 모듈 계약 (배치 5에서 확정 — **원문 = `src/stage-ctx.js` 머리 주석**, 아래는 v3 §3 초안 요약)
+- 확정에서 늘어난 것: `camera.pose = { position:[x,y,z], target:[x,y,z] }`(무대 좌표) · `camera.orbit = { minDistance, maxDistance, minPolar, maxPolar, azimuth(±rad), enabled }`(빠진 값 = `CONFIG.stage.orbit`) · 선택 `onEnter/onExit`·`render(renderer, camera)`·`resize(w,h)` · 선택 `export const assets = [glb…]`(이웃 달 미리 받기) · ctx에 `month`·`info`·`camera`(읽기)·`orbit(enabled)`·`view(opts)`(무대 좌표)·`sky.palette{top,mid,horizon,stars,sunElev,sunIntensity}`·`perf.time(label)/cpu(label,ms)` · `ctx.audio = null`
+- 무대 좌표: 원점 = 쐐기 윗면 가운데, +Z = 관람자(꼭짓점) 쪽
+- 배치 5 = 8달 모두 `stages/mXX.js` 한 줄 파일 → `stages/_placeholder.js`(쐐기 + 빛나는 큐브, 클릭 = 도장). 배치 6에서 wt마다 자기 달 파일만 교체 → 충돌 없음
 ```js
 // stages/mXX.js
 export const month = 3;
@@ -145,12 +148,16 @@ export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resol
 - `index.html`·`style.css`·`main.js`(렌더러·루프·입력 배선·작품 로드)
 - `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `works/_tree.js`(배치 3 계약: 1학기 공용 씨앗·나무껍질·잎·가지 인스턴싱, 수치 `config.tree`) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
 - `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
-- `works/mXX.js` + `works/_placeholder.js` · 검증 `tools/shot/`
-- C안 코드(`stages/`·`src/hub/`·`ctx.perf`·성능 모드)는 아직 없음 — 배치 5에서 생김
+- `works/mXX.js` + `works/_placeholder.js` — 배치 5부터 **main이 로드하지 않음**(배치 6 재사용 원천, `_tree.js` import 경로만 `../stages/_tree.js`로) · 검증 `tools/shot/`
+- C안 (배치 5): `src/stage-ctx.js`(계약 원문·`createStageCtx`·`skyPalette`) · `src/stage-host.js`(load·show·hide(dispose)·이웃 glb 프리페치·포인터 레이캐스트·render) · `src/perf.js`(`?perf` 오버레이·`__yof.perf.reset/read`) · `src/hub/previews.js`(8달 실루엣 자리표시를 메시 하나로 합침, 6월만 70 m) · `stages/_stage.js`(`createTracker`·`createWedge`·`createSkyDome`·`applyFog`·`createLights`·`createPost`(블룸 + 곱셈 비네트)·`buildStage`) · `stages/_placeholder.js` · `stages/m03~m12.js` · `stages/_tree.js` · 수치 `CONFIG.render`·`stageMove`·`stage`·`placeholder`·`previews`·`perf`
+- 텍스트 = `src/months.js`(`desc`·`hint`=관람·`algo`·`algoNote`, `ENTRY` 부제·안내)
 
 ## 6. 알려진 함정
 - GitHub Pages는 Jekyll이 `_`로 시작하는 파일을 뺀다 → 루트 `.nojekyll` 유지 (지우면 `works/_placeholder.js` 404로 작품 전부 로드 실패)
-- `?shot` URL = 스크린샷 전용(입구 생략 + `window.__yof`). `?shot&flow` = 입구부터 실제 입력
+- `?shot` URL = 스크린샷 전용(입구 생략 + `window.__yof`). `?shot&flow` = 입구부터 실제 입력. `?perf` = 성능 오버레이 (같이 써도 됨)
+- `__yof.goto('FIELD', m)`은 무대 load가 끝나야 `state === 'FIELD'` → `__yof.stageMonth === m`까지 기다릴 것
+- `renderer.info.memory`는 처음 그려질 때 올라감 → 누수 검사는 같은 달로 한 번 예열한 뒤 기준을 잼 (`shot.py --perf`). 무대 그림자 맵은 `light.shadow.dispose()` 해야 빠짐 (`createTracker`가 함)
+- `stages/_stage.js` 하늘 돔도 후처리 OutputPass에서 톤 매핑을 받음 → 덮개(CSS 지평선색)와 무대 하늘 색이 아주 조금 다름 (사용자 눈 확인)
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |
@@ -159,4 +166,4 @@ export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resol
 | `design-camera` | 관람 동선·무대 진입/이탈 |
 | `project-state` | 열린 질문·다음 배치 |
 
-<!-- provenance: 기획서_v3_C안.md (YearOfFarming-wt) · reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-09 (v3 C안: 허브 + 달 무대) -->
+<!-- provenance: 기획서_v3_C안.md (YearOfFarming-wt) · reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-09 (배치 5 계약 구현: 무대 계약·호스트·_stage·perf·허브 미리보기) -->

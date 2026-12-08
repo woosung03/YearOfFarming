@@ -98,7 +98,7 @@ export const CONFIG = Object.freeze({
     introSunElev: 40, introSunIntensity: 1.1, introLight: '#C9CEDC',   // INTRO 부감 조명 [초안]
     backdropY: Object.freeze([12, 60]),   // 카메라 높이: 이 사이에서 바깥 땅 배경색이 지평선색 → 하늘 가운데색
     shadow: Object.freeze({
-      mapSize: 2048,
+      mapSize: 1024,        // C안 허브 예산 1장 1024 (배치 4까지 2048)
       // 배치 2 (밭 160 m): 그림자 카메라가 바라보는 밭을 따라감. 중심 = heading 방향 MID_R × follow (0 = 원점 고정)
       follow: 0.92,         // → 중심 ≈ 80 m: 헛간(원점)부터 바깥 호(160)까지
       extent: 92,           // 그림자 카메라 반폭 (m) — 텍셀 ≈ 9 cm
@@ -125,7 +125,7 @@ export const CONFIG = Object.freeze({
   // --- 날씨 파티클 (wt-b, design-sky-season §2) ------------------------------
   // 각 밭 위에만. 세기 = 정면(SELECT 회전 각도)에서 멀수록 base로. 크기·높이 단위 m.
   weather: Object.freeze({
-    base: 0.18,           // 정면이 아닌 밭의 세기
+    base: 0,              // 정면이 아닌 밭의 세기 — C안: SELECT 정면 부채꼴 하나만 (배치 4까지 0.18)
     width: 1.1,           // 정면에서 이 밭 수만큼 벗어나면 base
     introMix: 0.35,       // INTRO 부감 세기
     fieldMix: 0.6,        // FIELD(카메라 낮음) 세기 — 작품은 sky.override({ weather: 0 })로 끌 수 있음
@@ -786,5 +786,72 @@ export const CONFIG = Object.freeze({
       jitter: 0.12,              // 잎마다 색 흔들림 (0..1, 인스턴스 색)
     }),
     branch: Object.freeze({ radial: 6, minR: 0.015 }),   // 가지 원통 둘레 분할 · 최소 반지름 (m)
+  }),
+
+  // --- C안 (배치 5 계약, design-overview §2-0·2-6·2-7 · design-camera §2 C안) -------------
+  // 렌더러 (성능 예산: 허브·무대 공통)
+  render: Object.freeze({
+    maxPixelRatio: 1.5,
+  }),
+  // 허브 ↔ 무대 전환 카메라. 포즈 = camera.js { h, s, y, ls, ly } (heading 방향 직선 위 카메라·시선)
+  stageMove: Object.freeze({
+    // 하강 끝 = 정면 밭 위 높이 ≈40 지점 — 여기서 덮개(지평선 색)가 가장 짙어지고 무대로 넘어감
+    dropEnd: Object.freeze({ s: 34, y: 40, ls: 87.5, ly: 0 }),
+    drop: Object.freeze({ dur: 2.4, c1: Object.freeze({ y: 8 }), c2: Object.freeze({ y: -10 }), veilFrom: 0.5 }),
+    rise: Object.freeze({ dur: 2.0, veilTo: 0.45 }),          // 허브 쪽 상승: 시작~veilTo 동안 덮개가 걷힘
+    switch: Object.freeze({ dur: 2.4, lift: 55, back: 10, veilOut: 0.3, veilIn: 0.7 }),   // 하늘에서 옆 달로 (꼭대기 기준 높이·뒤로)
+    slide: Object.freeze({ dur: 0.8, back: 0.45, lift: 0.18 }),   // 무대 안: 대표 구도에서 거리 × back만큼 뒤·× lift만큼 위에서 미끄러져 착지
+    waitDots: 0.25,                                            // 로드가 이만큼 늦으면 "…" 표시 (s)
+  }),
+  // 무대 공용 기본값 (stages/_stage.js) — 달마다 load()에서 바꿔 씀
+  stage: Object.freeze({
+    radius: 16,             // 쐐기 윗면 반지름 (m) [초안 12~20]
+    span: 45,               // 쐐기 각도 (°)
+    inner: 0.12,            // 꼭짓점을 잘라 낸 안쪽 반지름 비율
+    depth: 6,               // 흙 단면 깊이 (m)
+    segments: 32,           // 호 분할
+    rows: 12,               // 단면 세로 분할 (지층 색 띠)
+    topColor: '#7A6A4E',
+    layers: Object.freeze(['#5E4A36', '#4A3A2C', '#6B5A48', '#3A2E24', '#57493C']),   // 위 → 아래 지층
+    colorNoise: 0.06,
+    skyRadius: 900,
+    fogNear: 40, fogFar: 260,
+    shadow: Object.freeze({ mapSize: 2048, margin: 1.25, bias: -0.0004, normalBias: 0.03 }),
+    light: Object.freeze({ hemi: 0.9, key: 2.2, rim: 0.9 }),
+    orbit: Object.freeze({ minDistance: 10, maxDistance: 42, minPolar: 0.55, maxPolar: 1.45, azimuth: 0.9 }),
+    viewDur: 1.2,           // ctx.view 기본 이동 시간 (s)
+    post: Object.freeze({
+      bloom: Object.freeze({ strength: 0.55, radius: 0.4, threshold: 0.9 }),   // 빛나는 것만 (밝기 문턱)
+      vignette: Object.freeze({ amount: 0.38, start: 0.45 }),   // 가장자리 곱셈 어둡게: 화면 가운데에서 start(대각 비율)부터 amount까지
+    }),
+  }),
+  // 배치 5 자리표시 무대 (stages/_placeholder.js — 배치 6에서 달마다 교체)
+  placeholder: Object.freeze({
+    hero: Object.freeze({ size: 2.4, y: 2.2, spin: 0.35, glow: 1.6 }),
+    camera: Object.freeze({ position: Object.freeze([0, 9, 24]), target: Object.freeze([0, 1.6, 0]) }),
+  }),
+  // 허브 정지 미리보기 자리표시 (src/hub/previews.js — 배치 6에서 달마다 저폴리 glb로 교체)
+  //   kind: tree | post | box | plow | hut, h = 높이 (m). 6월만 크게 (1학기 세계수가 농장 위로)
+  previews: Object.freeze({
+    color: '#2E2A26',
+    items: Object.freeze([
+      Object.freeze({ month: 3, kind: 'tree', h: 3 }),
+      Object.freeze({ month: 4, kind: 'tree', h: 9 }),
+      Object.freeze({ month: 5, kind: 'tree', h: 16 }),
+      Object.freeze({ month: 6, kind: 'tree', h: 70 }),
+      Object.freeze({ month: 9, kind: 'post', h: 4 }),
+      Object.freeze({ month: 10, kind: 'box', h: 7 }),
+      Object.freeze({ month: 11, kind: 'plow', h: 2.5 }),
+      Object.freeze({ month: 12, kind: 'hut', h: 5 }),
+    ]),
+  }),
+  // ?perf 오버레이·tools/shot --perf (design-overview §2-7)
+  perf: Object.freeze({
+    window: 1.0,            // fps·최악 프레임 집계 창 (s)
+    budget: Object.freeze({
+      hub: Object.freeze({ calls: 120, triangles: 300000 }),
+      stage: Object.freeze({ calls: 150, triangles: 600000 }),
+      worstMs: 33, cpuMs: 2,
+    }),
   }),
 });

@@ -20,13 +20,17 @@
 <body>
   <canvas id="scene"></canvas>
 
-  <!-- 입구 (design-ui) -->
+  <!-- 허브 ↔ 무대 전환 덮개 (그 달 지평선 색) + 로드 대기 (design-camera §2 C안) -->
+  <div id="veil" aria-hidden="true"></div>
+  <p id="loading" aria-hidden="true">…</p>
+
+  <!-- 입구 (design-ui) — 부제·안내 = src/months.js ENTRY -->
   <section id="entry" class="overlay">
     <div class="ui-entry-inner">
       <h1 class="ui-entry-title">한해 농사</h1>
-      <p class="ui-entry-sub" id="entry-sub"></p><!-- 부제 미정: 비어 있으면 숨김 -->
+      <p class="ui-entry-sub" id="entry-sub"></p>
       <span class="ui-entry-rule" aria-hidden="true"></span>
-      <p class="guide">← → 로 밭을 고르고 Enter로 내려가세요</p>
+      <p class="guide" id="entry-guide"></p>
       <p class="start">클릭하여 입장</p>
     </div>
   </section>
@@ -37,13 +41,14 @@
     <p class="sub">Enter로 내려가기</p>
   </div>
 
-  <!-- 작품 카드 (FIELD) -->
+  <!-- 무대 카드 (FIELD) — 월 · 단계 / 키워드 / 손글씨 원문 / 설명 / 관람 / 알고리즘 하나 (design-ui §2 C안) -->
   <aside id="card">
     <p class="card-head"><span id="card-month"></span> · <span id="card-stage"></span></p>
     <h2 id="card-keyword"></h2>
     <blockquote id="card-text"></blockquote>
+    <p id="card-desc"></p>
     <p id="card-hint"></p>
-    <p id="card-algo" class="card-algo"></p><!-- "알고리즘 · <주> + <보조>" (배치 2, design-ui) -->
+    <p id="card-algo" class="card-algo"><b id="card-algo-name"></b> — <span id="card-algo-note"></span></p>
     <button id="card-back" type="button">마당으로 (Esc)</button>
     <div id="card-seal" class="ui-seal ui-card-seal" aria-hidden="true"><span>수확</span></div>
   </aside>

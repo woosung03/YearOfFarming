@@ -8,7 +8,9 @@ index.html?shot 을 열어 INTRO·SELECT 각 달·FIELD 각 달을 찍는다.
 실행 (저장소 루트):
   python tools/shot/shot.py                 # intro + select 8 + field 8 + calibration
   python tools/shot/shot.py --only select --months 3 9
-  python tools/shot/shot.py --flow          # 실제 입력으로 입구→INTRO→SELECT→DROP→FIELD→RISE 흐름
+  python tools/shot/shot.py --flow          # 실제 입력으로 입구→INTRO→SELECT→DROP→무대→SWITCH→RISE 흐름
+  python tools/shot/shot.py --perf          # 허브 + 무대마다 5초 fps·renderer.info 표 + 진입·이탈 반복 누수 검사
+                                            #  → tools/shot/out/perf.json (헤드리스 fps는 참고값, 사용자 PC ?perf로 확인)
   python tools/shot/shot.py --base https://woosung03.github.io/YearOfFarming   # 배포본 검사
 출력: tools/shot/out/*.png (gitignore)
 """
@@ -89,6 +91,8 @@ def run_states(page, base, only, months, errors):
         shots += [(f"field_m{m:02d}", "FIELD", m) for m in months]
     for name, state, m in shots:
         page.evaluate(f"window.__yof.goto('{state}', {m})")
+        if state == "FIELD":   # 무대 load가 끝나야 FIELD
+            page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
         settle(page)
         page.screenshot(path=str(OUT / f"{name}.png"))
         print(f"  shot {name}")
@@ -113,8 +117,8 @@ def wait_still(page, polls=3, timeout=60):
 
 
 def run_flow(page, base, errors):
-    """실제 입력 흐름: 입구 → INTRO → SELECT → 회전 → DROP → FIELD → 4월 랜턴 두 개 호버(도장) → SWITCH → RISE.
-    intro_mid는 시간 기준, drop_mid는 카메라가 SELECT·FIELD 높이 중간을 지날 때."""
+    """실제 입력 흐름 (C안): 입구 → INTRO → SELECT → 회전 → DROP(덮개·무대 로드) → 4월 무대 → 자리표시 큐브 클릭(도장)
+    → SWITCH(5월 무대) → RISE → SELECT. drop_mid = 하강 중 덮개가 반쯤일 때."""
     page.goto(f"{base}/index.html?shot&flow")
     page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
     settle(page, 800)
@@ -129,32 +133,29 @@ def run_flow(page, base, errors):
     settle(page, 300)
     page.screenshot(path=str(OUT / "flow_3_select_m04.png"))
     page.keyboard.press("Enter")
-    mid_y = page.evaluate("(() => { const c = window.__yof.ctx(4).config.camera; return (c.select.y + c.field.eyeY) / 2; })()")
-    page.wait_for_function(f"window.__yof.state !== 'DROP' || window.__yof.cam[1] < {mid_y}", timeout=120000)
-    page.screenshot(path=str(OUT / "flow_4_drop_mid.png"))
+    page.wait_for_function("window.__yof.state !== 'DROP' || window.__yof.veil > 0.4", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_4_drop_veil.png"))
+    page.wait_for_function("window.__yof.stageMonth === 4", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_4b_stage_slide.png"))
     wait_state(page, "FIELD")
-    settle(page, 600)
-    page.screenshot(path=str(OUT / "flow_5_field_m04.png"))
-    # 4월 = 랜턴 두 개를 차례로 호버 → 둘 다 켜 보면 도장 (works/m04.js). 착지 뒤 ctx.view로 나무 앞까지 다가가므로
-    # 카메라가 config.w04.view 높이까지 내려와 멈춘 뒤 랜턴 좌표(config.w04.lanternPos·lanternHitY)를 화면으로 옮겨 마우스를 올림
-    view_y = page.evaluate("(() => { const v = window.__yof.ctx(4).config.w04.view; return v.target[1] + v.height + 1; })()")
-    page.wait_for_function(f"window.__yof.cam[1] < {view_y}", timeout=120000)
     wait_still(page)
-    for i in (0, 1):
-        pt = page.evaluate(f"(() => {{ const c = window.__yof.ctx(4).config.w04; const p = c.lanternPos[{i}]; return window.__yof.project(4, [p[0], c.lanternHitY, p[2]]); }})()")
-        page.mouse.move(pt[0], pt[1])
-        page.wait_for_function(f"document.querySelector('#card') && document.querySelector('#card').innerText.includes('({i + 1} / 2)')", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_5_field_m04.png"))
+    # 자리표시 무대: 주인공 자리 큐브 클릭 = 도장 (stages/_placeholder.js)
+    pt = page.evaluate("(() => { const h = window.__yof.config.placeholder.hero; return window.__yof.project(4, [0, h.y, 0]); })()")
+    page.mouse.click(pt[0], pt[1])
     try:
-        page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=120000)
+        page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=30000)
     except Exception:  # noqa: BLE001 - reported below as a flow error
         pass
-    page.mouse.move(VIEW["width"] / 2, VIEW["height"] - 20)
-    settle(page, 400)
-    page.screenshot(path=str(OUT / "flow_6_field_lanterns.png"))
+    settle(page, 600)
+    page.screenshot(path=str(OUT / "flow_6_field_stamp.png"))
     page.wait_for_function("!window.__yof.busy", timeout=120000)
     page.keyboard.press("ArrowRight")
     wait_state(page, "SWITCH")
+    page.wait_for_function("window.__yof.stageMonth === null", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_7a_switch_sky.png"))
     wait_state(page, "FIELD")
+    wait_still(page)
     page.screenshot(path=str(OUT / "flow_7_switch_m05.png"))
     page.keyboard.press("Escape")
     wait_state(page, "RISE")
@@ -163,7 +164,79 @@ def run_flow(page, base, errors):
     stamps = page.eval_on_selector_all("#stamps li.stamped", "els => els.map(e => e.dataset.month)")
     print(f"  flow stamped months: {stamps}  (expect ['4'])")
     if stamps != ["4"]:
-        errors.append(f"flow: stamp after hovering both 4월 lanterns = {stamps}, expected ['4']")
+        errors.append(f"flow: stamp after clicking 4월 placeholder hero = {stamps}, expected ['4']")
+
+
+def measure(page, secs):
+    page.evaluate("window.__yof.perf.reset()")
+    page.wait_for_timeout(int(secs * 1000))
+    return page.evaluate("window.__yof.perf.read()")
+
+
+def run_perf(page, base, months, errors, secs=5.0, cycles=10):
+    """성능 모드 (design-overview §2-7): 허브 + 무대마다 secs초 창 통계, 진입·이탈 cycles번 반복 누수 검사."""
+    page.goto(f"{base}/index.html?shot&perf")
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
+    rows = []
+
+    def hub(m):
+        page.evaluate(f"window.__yof.goto('SELECT', {m})")
+        page.wait_for_function("window.__yof.state === 'SELECT' && window.__yof.stageMonth === null", timeout=60000)
+
+    def stage(m):
+        page.evaluate(f"window.__yof.goto('FIELD', {m})")
+        page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
+
+    hub(3)
+    settle(page, 1500)
+    rows.append({"scene": "hub", **measure(page, secs)})
+    page.screenshot(path=str(OUT / "perf_hub.png"))
+    for m in months:
+        stage(m)
+        settle(page, 1000)
+        rows.append({"scene": f"m{m:02d}", **measure(page, secs)})
+        if m == months[0]:
+            page.screenshot(path=str(OUT / f"perf_m{m:02d}.png"))
+    pair = months[:2] or [3]
+    for m in pair:              # 예열: 허브에서 그 달 쪽 날씨 등이 처음 보일 때 올라가는 지오메트리를 기준에 넣음
+        stage(m)
+        settle(page, 300)
+        hub(m)
+        settle(page, 300)
+    hub(3)
+    settle(page, 1000)
+    base_mem = page.evaluate("window.__yof.perf.read()")
+    for _ in range(cycles):
+        for m in pair:
+            stage(m)
+            settle(page, 300)
+            hub(m)
+            settle(page, 300)
+    hub(3)
+    settle(page, 800)
+    after = page.evaluate("window.__yof.perf.read()")
+    leak = {"geometries": after["geometries"] - base_mem["geometries"], "textures": after["textures"] - base_mem["textures"]}
+
+    b = page.evaluate("window.__yof.config.perf.budget")
+    print("  | scene | fps | 최악 ms | draw | tri | geo | tex | cpu ms |")
+    print("  |---|---|---|---|---|---|---|---|")
+    for r in rows:
+        lim = b["hub"] if r["scene"] == "hub" else b["stage"]
+        over = []
+        if r["calls"] > lim["calls"]:
+            over.append("draw")
+        if r["triangles"] > lim["triangles"]:
+            over.append("tri")
+        cpu = ", ".join(f"{k} {v}" for k, v in r["cpu"].items()) or "-"
+        print(f"  | {r['scene']} | {r['fps']} | {r['worstMs']} | {r['calls']} | {r['triangles']} | {r['geometries']} | {r['textures']} | {cpu} |"
+              + (f"  ▲ {'/'.join(over)}" if over else ""))
+        if over:
+            errors.append(f"perf: {r['scene']} over budget ({', '.join(over)})")
+    print(f"  leak after {cycles} × enter/leave {months[:2]}: geometries {leak['geometries']:+d}, textures {leak['textures']:+d}"
+          f"  (hub geo {base_mem['geometries']} → {after['geometries']}, tex {base_mem['textures']} → {after['textures']})")
+    if leak["geometries"] > 0 or leak["textures"] > 0:
+        errors.append(f"perf: leak geometries {leak['geometries']:+d} textures {leak['textures']:+d}")
+    (OUT / "perf.json").write_text(json.dumps({"rows": rows, "leak": leak, "base": base_mem, "after": after}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def run_calibration(page, base, errors):
@@ -181,6 +254,7 @@ def main():
     ap.add_argument("--only", choices=["intro", "select", "field", "calibration"])
     ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
     ap.add_argument("--flow", action="store_true")
+    ap.add_argument("--perf", action="store_true")
     ap.add_argument("--base", help="로컬 서버 대신 이 주소를 검사 (예: 배포된 GitHub Pages)")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -196,6 +270,8 @@ def main():
             try:
                 if a.flow:
                     run_flow(page, base, errors)
+                elif a.perf:
+                    run_perf(page, base, a.months, errors)
                 else:
                     if a.only in (None, "intro", "select", "field"):
                         run_states(page, base, a.only, a.months, errors)

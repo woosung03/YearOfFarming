@@ -12,7 +12,7 @@ import {
 } from './_lib_d.js';
 import {
   loadSeed, barkMaterial, createBranches, lsystem, turtle, pipeRadii,
-} from './_tree.js';
+} from '../stages/_tree.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
 
 export const month = 3;

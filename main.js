@@ -1,22 +1,26 @@
-// 「한해 농사」 진입점: 렌더러·씬·루프·입력 배선. 각 시스템은 src/, 작품은 works/.
+// 「한해 농사」 진입점: 렌더러·허브 씬·무대 호스트·루프·입력 배선 (C안 — design-overview §2-0).
+// 허브 = 원 그래프(src/) + 정지 미리보기(src/hub/). 달 무대 = stages/mXX.js — 들어갈 때 load, 나올 때 dispose.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CONFIG } from './src/config.js';
-import { SECTOR_COUNT, sectorFrame, indexOfMonth } from './src/layout.js';
+import { indexOfMonth } from './src/layout.js';
 import { createWorld } from './src/world.js';
 import { createSky } from './src/sky.js';
 import { createBarn } from './src/barn.js';
 import { createUI } from './src/ui.js';
-import { createCtx, placeWork } from './src/ctx.js';
+import { createPreviews } from './src/hub/previews.js';
+import { createStageHost } from './src/stage-host.js';
+import { createPerf } from './src/perf.js';
 import { createCameraDirector, STATE } from './src/camera.js';
 
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');   // tools/shot 전용: 입구 생략 + window.__yof
+const PERF = params.has('perf');   // 성능 오버레이 (design-overview §2-7)
 
-// ---------- 렌더러·씬 ----------
+// ---------- 렌더러·허브 씬 ----------
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: SHOT });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.render.maxPixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -30,36 +34,18 @@ const controls = new OrbitControls(camera, canvas);
 controls.enabled = false;
 controls.enableDamping = true;
 controls.enablePan = false;
-controls.minDistance = C.field.minDist;
-controls.maxDistance = C.field.maxDist;
-controls.minPolarAngle = C.field.minPolar;
-controls.maxPolarAngle = C.field.maxPolar;
 
 const world = createWorld(scene);
 const sky = createSky(scene);
 const barn = createBarn(scene);
+createPreviews(scene);
 const ui = createUI();
+const perf = createPerf(renderer, { show: PERF });
 
-// ---------- 작품 8개 ----------
-const works = new Array(SECTOR_COUNT).fill(null);
-const ctxs = new Array(SECTOR_COUNT).fill(null);   // tools/shot용 (__yof.ctx)
-
-async function loadWorks() {
-  await Promise.all(CONFIG.layout.months.map(async (m) => {
-    const mod = await import(`./works/m${String(m).padStart(2, '0')}.js`);
-    const i = indexOfMonth(mod.month);
-    const frame = sectorFrame(i);
-    const ctx = createCtx({ scene, frame, sky, ui, controls, director });
-    ctxs[i] = ctx;
-    const work = await mod.createWork(ctx);
-    placeWork(work.group, frame);
-    scene.add(work.group);
-    works[i] = work;
-  }));
-}
-
-// ---------- 카메라 감독 ----------
-const director = createCameraDirector({
+// ---------- 카메라 감독 + 무대 호스트 ----------
+let director = null;
+const host = createStageHost({ renderer, camera, controls, ui, perf, director: () => director });
+director = createCameraDirector({
   camera, controls,
   hooks: {
     onState(state, index) {
@@ -72,17 +58,19 @@ const director = createCameraDirector({
       }
     },
     onDrag(index) { ui.showHint(CONFIG.layout.months[index]); world.setHighlight(index); },
+    loadStage: (index) => host.load(index),
+    showStage: (index) => host.show(index),
+    hideStage: () => host.hide(),
     onLanded(index) {
       ui.showCard(CONFIG.layout.months[index]);
-      works[index]?.onEnter?.();
+      host.enter();
+      host.prefetchAround(index);
     },
-    onLeaveField(index) {
+    onLeaveField() {
       ui.hideCard();
-      works[index]?.onExit?.();
-      sky.override(null);
+      host.exit();
     },
-    // 효과음 자리 (design-camera §3: 사운드 미정). name = 'swoop'(전환 곡선 시작: info.phase = drop·rise·switch)
-    //   | 'land'(DROP·SWITCH 착지 완료)
+    // 효과음 자리 (사운드 범위 밖). name = 'swoop'(전환 시작: info.phase = drop·rise·switch) | 'land'(무대 착지)
     onSfx(name, info) {},
   },
 });
@@ -115,7 +103,7 @@ window.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') director.rise();
       else if (ev.key === 'ArrowRight') director.switchTo(+1);
       else if (ev.key === 'ArrowLeft') director.switchTo(-1);
-      else if (ev.key !== 'Enter' && ev.key !== 'r' && ev.key !== 'R') works[director.index]?.onKey?.(ev);
+      else if (ev.key !== 'Enter' && ev.key !== 'r' && ev.key !== 'R') host.key(ev);
       break;
     default: break;   // 전환 중 입력 무시 (큐잉 없음)
   }
@@ -123,33 +111,17 @@ window.addEventListener('keydown', (ev) => {
 
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
-const _local = new THREE.Vector3();
 let down = null;   // { x, y, dragging }
 
 function setNdc(ev) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
-  raycaster.setFromCamera(ndc, camera);
 }
 
 function pickSelect() {
+  raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects([...world.sectors, barn.group], true);
   return hits[0]?.object.userData ?? null;
-}
-
-function forwardToWork(type, ev) {
-  const work = works[director.index];
-  if (!work?.onPointer) return;
-  const hit = raycaster.intersectObject(work.group, true)[0] ?? null;
-  work.onPointer({
-    type,
-    button: type === 'move' ? -1 : ev.button,
-    hit,
-    point: hit ? work.group.worldToLocal(_local.copy(hit.point)).clone() : null,
-    ndc: ndc.clone(),
-    ray: raycaster.ray.clone(),
-    native: ev,
-  });
 }
 
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -159,7 +131,7 @@ canvas.addEventListener('pointerdown', (ev) => {
   if (director.state === STATE.SELECT && ev.button === 0) {
     down = { x: ev.clientX, y: ev.clientY, dragging: false };
   }
-  if (director.state === STATE.FIELD) forwardToWork('down', ev);
+  if (director.state === STATE.FIELD) host.pointer('down', ev, ndc);
 });
 window.addEventListener('pointermove', (ev) => {
   setNdc(ev);
@@ -168,7 +140,7 @@ window.addEventListener('pointermove', (ev) => {
     if (!down.dragging && Math.abs(dx) > 6) down.dragging = director.dragStart();
     if (down.dragging) director.dragMove(dx);
   }
-  if (director.state === STATE.FIELD) forwardToWork('move', ev);
+  if (director.state === STATE.FIELD) host.pointer('move', ev, ndc);
 });
 window.addEventListener('pointerup', (ev) => {
   setNdc(ev);
@@ -181,7 +153,7 @@ window.addEventListener('pointerup', (ev) => {
     }
     down = null;
   }
-  if (director.state === STATE.FIELD) forwardToWork('up', ev);
+  if (director.state === STATE.FIELD) host.pointer('up', ev, ndc);
 });
 
 // 마우스 휠 = SELECT 회전 (deltaY 누적, 전환 중엔 버림 — 큐잉 없음). FIELD 휠은 OrbitControls 줌.
@@ -201,7 +173,18 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  host.resize(window.innerWidth, window.innerHeight);
 });
+
+// 덮개 색 = 바라보는 달의 지평선색 (연속 인덱스로 보간 — 옆 달로 갈 때 색이 튀지 않게)
+const HOR = CONFIG.sky.colors.map((c) => new THREE.Color(c[2]));
+const _veil = new THREE.Color();
+function veilColor(f) {
+  const n = HOR.length;
+  const i0 = ((Math.floor(f) % n) + n) % n;
+  const x = f - Math.floor(f);
+  return `#${_veil.copy(HOR[i0]).lerp(HOR[(i0 + 1) % n], x * x * (3 - 2 * x)).getHexString()}`;
+}
 
 // ---------- 루프 ----------
 const timer = new THREE.Timer();
@@ -210,39 +193,46 @@ function frame() {
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.1);
   const t = timer.getElapsed();
+  perf.begin();
   director.update(dt);
-  sky.setCameraHeight(camera.position.y);
-  sky.setBlend(director.blend, director.introMix);
-  barn.setBlend(director.blend);
-  for (let i = 0; i < SECTOR_COUNT; i++) {
-    const w = works[i];
-    if (!w) continue;
-    const front = i === director.index;
-    const s = director.state === STATE.FIELD && front ? 'field'
-      : director.state === STATE.SELECT && front ? 'focus' : 'idle';
-    w.update?.(dt, t, s);
-  }
+  ui.setVeil(director.veil, veilColor(director.blend));
+  ui.setLoading(director.waiting);
   if (controls.enabled) controls.update();
-  renderer.render(scene, camera);
+  if (host.active) {
+    // 무대만 존재: 허브는 갱신도 그리기도 멈춤 (원칙 1)
+    host.update(dt, t);
+    host.render();
+    perf.end('stage');
+  } else {
+    sky.setCameraHeight(camera.position.y);
+    sky.setBlend(director.blend, director.introMix);
+    barn.setBlend(director.blend);
+    renderer.render(scene, camera);
+    perf.end('hub');
+  }
 }
 
-await loadWorks();
 renderer.setAnimationLoop(frame);
 
 if (SHOT) {
   if (!params.has('flow')) ui.hideEntry();   // ?shot&flow = 입구부터 실제 입력으로
   window.__yof = {
     ready: true,
+    config: CONFIG,
+    /** 허브 씬 (진단용 — draw call 세기 등) */
+    hubScene: scene,
     get state() { return director.state; },
     get busy() { return director.busy(); },
-    /** state: 'ENTRY' | 'SELECT' | 'FIELD', month: 3..12 */
+    get veil() { return director.veil; },
+    /** 지금 보이는 무대의 달 (허브면 null) */
+    get stageMonth() { return host.activeMonth; },
+    /** state: 'ENTRY' | 'SELECT' | 'FIELD', month: 3..12 — FIELD는 무대 load가 끝나야 state === 'FIELD' */
     goto(state, month = 3) { director.jump(state, indexOfMonth(month)); },
-    /** 그 달 작품의 ctx (예: __yof.ctx(9).view({ target: [0,0,0], distance: 60 })) */
-    ctx(month) { return ctxs[indexOfMonth(month)]; },
-    /** 그 달 작품 로컬 좌표 → 화면 픽셀 [x, y] (flow에서 작품 오브젝트 클릭용) */
+    /** 지금 무대의 ctx (그 달 무대가 보일 때만) */
+    ctx(month) { return host.active?.month === month ? host.active.ctx : null; },
+    /** 무대 좌표 → 화면 픽셀 [x, y] (그 달 무대가 보일 때) */
     project(month, [x, y, z]) {
-      const f = sectorFrame(indexOfMonth(month));
-      const v = new THREE.Vector3(x, y, z).applyAxisAngle(THREE.Object3D.DEFAULT_UP, f.rotationY).add(f.center).project(camera);
+      const v = new THREE.Vector3(x, y, z).project(camera);
       const r = canvas.getBoundingClientRect();
       return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
     },
@@ -251,5 +241,7 @@ if (SHOT) {
       const d = camera.getWorldDirection(new THREE.Vector3());
       return [...camera.position.toArray(), THREE.MathUtils.radToDeg(Math.asin(-d.y))];
     },
+    /** 성능 창 통계 (tools/shot --perf): reset() → n초 → read() */
+    perf: { reset: () => perf.reset(), read: () => perf.read() },
   };
 }

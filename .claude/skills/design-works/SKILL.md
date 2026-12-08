@@ -52,7 +52,11 @@ description: >-
 - **배치 4 재기획 — 세계수**(2026-12-04, 사용자 "나무가 성장하는 크기가 너무 작아 거의 세계수 마냥 커져야 함 커밋 기록이 1000개 가까이 되니까"): 크기 사다리 3 ×4 → 4 ≈15 m → 5 ≈40 m → 6 150~200 m · 커밋 1000 · 도장 ≈970 → **배치 4 취소(2026-12-09)**, 내용은 6월 무대(커밋 1000·≈970 도장·물러나는 카메라)와 허브 6월 큰 나무에 흡수. 160 m 밭 기준 수치는 무대 스케일로 다시. 부분 구현 = 브랜치 `feature/m06-tree-4x` cd5c240(6월 나무 4배, main 미병합)
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 폐기 · 6월 톱니 기계안 폐기(2026-12-03)
 
-## 5. 코드 위치 (지금 = C안 이전 `works/` — 배치 6에서 `stages/`로 옮길 재사용 원천)
+## 5. 코드 위치
+- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 지금 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+- `_tree.js` = **`stages/_tree.js`**(배치 5 이동, 소유 wt-a)
+
+### C안 이전 `works/` (main이 로드하지 않음 — 배치 6에서 `stages/`로 옮길 재사용 원천)
 - 3·4·5·6월 = `works/m03.js`~`m06.js` (상세 = 각 mXX.md §파일) · 배치 3 (wt-a): 3월 = 단면 판 셰이더 + 뿌리 L-System(`_tree.js` turtle·pipeRadii → createBranches) + 물기 Curl 입자, `ctx.view` 지면 바로 아래 시점 · 4월 = L-System 2세대 나무 + 잎 마스크 아틀라스(벌레 Random Walk가 파먹음) + 랜턴 드러남 셰이더(`onBeforeCompile`, 잎·가지·땅 공통 uniform) (`m03.md`·`m04.md` §결정 (배치 3 구현)) · 배치 2: 3·4월 밭 전체 고랑 = `m03_ridge`·`m04_ridge` 토막 InstancedMesh · wt-d 공용 헬퍼 `works/_lib_d.js` (가산 빛 스프라이트·입자·glb 부품·InstancedMesh·dispose)
 - `works/_tree.js` (배치 3 계약): `loadSeed` · `barkMaterial`/`leafMaterial`(fresh·dry·dead) · `createBranches`(선분 → 원통 InstancedMesh) · `createLeaves` · 추가 API `lsystem`·`turtle`·`pipeRadii`·`revealSegments`·`leafSpots` · 수치 `config.tree`
 - 배치 3 (wt-b): 5월 = 나무 + Differential Growth 덩굴(공간 해시·점 예산·활성 구간·줄기 나선 감기) + CA 가뭄 셰이더 지면 · 6월 = 같은 나무 + Space Colonization 두 가지(덩어리별 유인점) + 입자·짧은 밤. 둘 다 glb 없음, 클릭 판정은 광선 계산으로 직접
@@ -75,4 +79,4 @@ description: >-
 | `blender-model` | [B] 주인공·미리보기 소품 생성 |
 | `design-ui` | 카드 텍스트·도장 |
 
-<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-09 (v3 C안: 주인공 1·알고리즘 1 무대, 배치 4 취소) -->
+<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-09 (배치 5: stages/ 자리표시·_tree.js 이동) -->

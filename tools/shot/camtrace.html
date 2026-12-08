@@ -16,6 +16,8 @@
 <script type="module">
 // 헤드리스 렌더링은 프레임이 느려(dt 0.1 상한) 곡선의 리듬을 정지 화면으로 볼 수 없다.
 // 여기선 src/camera.js director만 가짜 컨트롤로 1/60초씩 돌려 궤적을 기록한다.
+// C안(배치 5): 무대 load = 자리표시 무대 카메라(CONFIG.placeholder.camera)를 바로 돌려줌. 허브 → 무대에서 좌표계가 바뀌므로
+// 무대 진입·이탈 순간(덮개가 가장 짙을 때)의 위치 점프는 의도된 것 — 그래프의 FIELD 앞뒤 뾰족한 점.
 // 결과 = window.__trace { dt, samples: [t, x, y, z, pitch°, yaw°, state], events: [t, name, info] }
 // 사용: tools/shot/camtrace.py (그래프 PNG)
 import * as THREE from 'three';
@@ -33,6 +35,9 @@ const director = createCameraDirector({
   hooks: {
     onState: (s, i) => events.push([t, `state:${s}`, i]),
     onSfx: (name, info) => events.push([t, `sfx:${name}`, info.phase ?? '']),
+    loadStage: () => Promise.resolve({ pose: { position: [...CONFIG.placeholder.camera.position], target: [...CONFIG.placeholder.camera.target] } }),
+    showStage: (i) => events.push([t, 'stage:show', i]),
+    hideStage: (i) => events.push([t, 'stage:hide', i]),
   },
 });
 
@@ -43,7 +48,8 @@ function sample() {
     THREE.MathUtils.radToDeg(Math.asin(-dir.y)), THREE.MathUtils.radToDeg(Math.atan2(dir.x, -dir.z)), director.state]);
 }
 function step(sec) { for (let n = Math.round(sec / DT); n > 0; n--) { t += DT; director.update(DT); sample(); } }
-function until(pred, max = 30) { const end = t + max; while (!pred() && t < end) step(DT); }
+// 무대 load Promise가 풀리게 한 걸음마다 마이크로태스크를 돌림
+async function until(pred, max = 30) { const end = t + max; while (!pred() && t < end) { step(DT); await null; } }
 const idle = () => !director.busy();
 
 /** 사용자가 FIELD에서 궤도 카메라를 돌려 본 것처럼: 밭 중심 기준 방위 az(rad)·거리 d로 옮김 */
@@ -59,25 +65,25 @@ const params = new URLSearchParams(location.search);
 const scenario = params.get('s') || 'flow';
 sample();
 if (scenario === 'flow') {
-  director.startIntro(); until(() => director.state === STATE.SELECT); step(0.5);
-  director.rotate(+1); until(idle); step(0.5);
-  director.drop(); until(() => director.state === STATE.FIELD); step(0.8);
-  director.switchTo(+1); until(() => director.state === STATE.FIELD && idle()); step(0.8);
-  director.rise(); until(() => director.state === STATE.SELECT && idle()); step(0.5);
+  director.startIntro(); await until(() => director.state === STATE.SELECT); step(0.5);
+  director.rotate(+1); await until(idle); step(0.5);
+  director.drop(); await until(() => director.state === STATE.FIELD); step(0.8);
+  director.switchTo(+1); await until(() => director.state === STATE.FIELD && idle()); step(0.8);
+  director.rise(); await until(() => director.state === STATE.SELECT && idle()); step(0.5);
 } else if (scenario === 'skip') {
-  director.startIntro(); step(2.0); director.skipIntro(); until(() => director.state === STATE.SELECT); step(0.5);
+  director.startIntro(); step(2.0); director.skipIntro(); await until(() => director.state === STATE.SELECT); step(0.5);
 } else if (scenario === 'drag') {
   director.jump(STATE.SELECT, 0); step(0.2);
   director.dragStart();
   for (let px = 0; px <= 160; px += 16) { director.dragMove(px); step(DT); }   // 빠르게 끌다 바로 놓기(플릭)
-  director.dragEnd(); until(idle); step(0.5);
+  director.dragEnd(); await until(idle); step(0.5);
 } else if (scenario === 'orbit') {
   // 궤도 카메라를 돌려 둔 채 SWITCH·RISE (출발 위치 연속 확인)
   director.jump(STATE.FIELD, 1); step(0.3);
   orbit(0.9, 40);
-  director.switchTo(-1); until(() => director.state === STATE.FIELD && idle()); step(0.5);
+  director.switchTo(-1); await until(() => director.state === STATE.FIELD && idle()); step(0.5);
   orbit(-0.8, 105);
-  director.rise(); until(() => director.state === STATE.SELECT && idle()); step(0.5);
+  director.rise(); await until(() => director.state === STATE.SELECT && idle()); step(0.5);
 }
 window.__trace = { dt: DT, scenario, samples, events };
 document.getElementById('info').textContent = `${scenario}: ${samples.length} samples, ${events.length} events, ${t.toFixed(2)} s`;

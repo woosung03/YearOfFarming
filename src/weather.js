@@ -222,8 +222,9 @@ export function createWeather(scene) {
     let d = Math.abs(f - index) % SECTOR_COUNT;
     d = Math.min(d, SECTOR_COUNT - d);
     const near = THREE.MathUtils.clamp(1 - d / W.width, 0, 1);
-    let w = THREE.MathUtils.lerp(W.base, 1, near * near * (3 - 2 * near));
-    w = THREE.MathUtils.lerp(w, W.introMix, intro);
+    const ns = near * near * (3 - 2 * near);
+    let w = THREE.MathUtils.lerp(W.base, 1, ns);
+    w = THREE.MathUtils.lerp(w, W.introMix * Math.max(ns, W.base), intro);   // C안: INTRO에서도 정면만
     if (field) w *= W.fieldMix;
     return w * mult;
   }

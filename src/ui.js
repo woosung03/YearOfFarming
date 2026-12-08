@@ -1,8 +1,8 @@
-// HTML+CSS 오버레이 (design-ui): 입구 · SELECT 하단 안내 · 작품 카드 · 수확 도장 · 헛간 요약.
-// 엔딩은 배치 2. 도장이 찍히면 document에 'yof:stamp' (detail {month}) — 밭 입구 팻말(signs.js)이 받는다.
+// HTML+CSS 오버레이 (design-ui): 입구 · SELECT 하단 안내 · 무대 카드 · 수확 도장 · 헛간 요약 · 전환 덮개·로드 대기.
+// 엔딩은 배치 7. 도장이 찍히면 document에 'yof:stamp' (detail {month}) — 밭 입구 팻말(signs.js)이 받는다.
 // 도장은 메모리만 (새로고침하면 초기화 — localStorage 미정).
 import { CONFIG } from './config.js';
-import { MONTHS, monthInfo } from './months.js';
+import { MONTHS, ENTRY, monthInfo } from './months.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,7 +17,12 @@ export function createUI() {
     cardText: $('card-text'),
     cardStage: $('card-stage'),
     cardHint: $('card-hint'),
+    cardDesc: $('card-desc'),
     cardAlgo: $('card-algo'),
+    cardAlgoName: $('card-algo-name'),
+    cardAlgoNote: $('card-algo-note'),
+    veil: $('veil'),
+    loading: $('loading'),
     cardBack: $('card-back'),
     cardSeal: $('card-seal'),
     stamps: $('stamps'),
@@ -26,6 +31,9 @@ export function createUI() {
     summaryCount: $('summary-count'),
     summaryClose: $('summary-close'),
   };
+
+  $('entry-sub').textContent = ENTRY.sub;
+  $('entry-guide').textContent = ENTRY.guide;
 
   const stamped = new Set();
   const stampCells = new Map();
@@ -66,8 +74,10 @@ export function createUI() {
     el.cardKeyword.textContent = info.keyword;
     el.cardText.textContent = info.text;
     el.cardStage.textContent = info.stage;
+    el.cardDesc.textContent = info.desc ?? '';
     el.cardHint.textContent = info.hint;
-    el.cardAlgo.textContent = info.algo ? `알고리즘 · ${info.algo}` : '';
+    el.cardAlgoName.textContent = info.algo ?? '';
+    el.cardAlgoNote.textContent = info.algoNote ?? '';
     el.cardSeal.classList.remove('ui-just');
     el.cardSeal.classList.toggle('on', stamped.has(month));
     cardMonth = month;
@@ -75,6 +85,14 @@ export function createUI() {
   }
   function hideCard() { el.card.classList.remove('show'); cardMonth = null; }
   function setCardHint(text) { el.cardHint.textContent = text; }
+
+  /** 전환 덮개: a = 0..1, color = CSS 색 (그 달 지평선) · 로드 대기 "…" */
+  let veilA = -1, veilC = '';
+  function setVeil(a, color) {
+    if (Math.abs(a - veilA) > 1e-3) { el.veil.style.opacity = a.toFixed(3); veilA = a; }
+    if (color !== veilC) { el.veil.style.backgroundColor = color; veilC = color; }
+  }
+  function setLoading(on) { el.loading.classList.toggle('show', on); }
 
   function stamp(month) {
     if (stamped.has(month)) return false;
@@ -108,6 +126,7 @@ export function createUI() {
     showEntry, fadeEntry, hideEntry,
     showHint, hideHint,
     showCard, hideCard, setCardHint,
+    setVeil, setLoading,
     stamp, hasStamp: (m) => stamped.has(m), stampCount: () => stamped.size,
     showSummary, hideSummary, summaryOpen,
     onBack(f) { listeners.back.push(f); },

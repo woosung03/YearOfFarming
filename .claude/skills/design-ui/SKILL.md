@@ -55,6 +55,8 @@ description: >-
 - 입구 부제 빈 칸 → C안 초안 부제 있음
 
 ## 5. 코드 위치
+- **C안 (배치 5)**: 텍스트 = `src/months.js`(`desc`·`hint`(관람)·`algo`·`algoNote`, 입구 `ENTRY.sub`·`ENTRY.guide` → `ui.js`가 `#entry-sub`·`#entry-guide`에 넣음). 카드 = `#card-desc`(설명) · `#card-algo`(`#card-algo-name` 굵게 — `#card-algo-note`), 카드 길면 세로 스크롤(`max-height 86vh`). 전환 덮개 `#veil` + 로드 대기 `#loading`("…" 깜박임) = `ui.setVeil(a, color)`·`ui.setLoading(on)`. `?perf` 오버레이 `#perf` = `src/perf.js`
+- 팻말 glb는 그림자를 던지지 않음 (C안 허브 draw call 예산, 배치 5)
 - `index.html`(마크업) · `style.css`(`.ui-*` + 오버레이 id) · `src/ui.js` (배치 1) — 입구·하단 안내·카드(`#card-seal`, 알고리즘 줄 `#card-algo` = `months.js` `algo` — 배치 2 계약)·도장 8칸(좌상단)·헛간 요약(`#summary-count`). 도장은 메모리만(새로고침하면 초기화). 엔딩 = 배치 2
 - 도장 알림: `ui.stamp(m)` → `document`에 `CustomEvent('yof:stamp', {detail:{month}})` → `src/signs.js`(팻말, `createBarn`이 생성)
 - 팻말 모델 `tools/Blender/generators/barn_sign.py` → `models/barn_sign.glb` (48 tris, 빈 노드 `barn_sign_face` = 캔버스 면 자리). 수치 = `CONFIG.signs`
@@ -69,4 +71,4 @@ description: >-
 | `design-camera` | 카드 등장·퇴장 타이밍 |
 | `design-works` | 도장 조건 |
 
-<!-- provenance: 기획서_v3_C안.md §6 · reference/기획서_v2.md §3 / synced_date: 2026-12-09 (v3 C안 텍스트 초안, 코드 미반영) -->
+<!-- provenance: 기획서_v3_C안.md §6 · reference/기획서_v2.md §3 / synced_date: 2026-12-09 (배치 5: C안 텍스트·카드 설명 줄·덮개·"…" 구현) -->

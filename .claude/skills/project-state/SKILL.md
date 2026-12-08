@@ -10,7 +10,9 @@ description: >-
 - **방향 전환: 기획서 v3 C안 승인** (사용자 2026-12-09 "추천안 승인", 배포판 직접 관람 진단 후 A·B·C 중 C) — 원 그래프 허브 + 달마다 독립 무대(쐐기 디오라마), 주인공 1·알고리즘 1, 성능 예산. 원본 `C:\Game\YearOfFarming-wt\기획서_v3_C안.md` → 스킬 반영 완료(2026-12-09): `design-overview` §2-0·2-6·2-7 · `design-camera` §2 C안 · `design-works` §2(v3 §4 표 정본)·`m03`~`m12.md` §C안 무대 · `design-ui` §2 C안 텍스트 · `design-sky-season` §C안
 - **배치 4(세계수) 취소** → 6월 무대에 흡수. 부분 구현 브랜치 `feature/m06-tree-4x`(cd5c240 나무 4배, main 미병합) — 버릴지 둘지 미정(§4)
 - 보류: 마음글(사용자 2026-12-09). `reference/마음글_초안.md`(미추적) 쓰지 않음
-- **진행 중 = 배치 5 (§3) — Scope Lock 승인(2026-12-09), 브랜치 `feature/b5-stage-contract`, 단일 세션**
+- **배치 5 구현 완료 (2026-12-09), 브랜치 `feature/b5-stage-contract` — 커밋·main 병합은 사용자 지시 대기.** 검증: `shot.py` 전체·`--flow`·`--perf` 콘솔 에러 0, 진입·이탈 10회 누수 geometries·textures +0, 허브 draw 104 / tri 164k, 자리표시 무대 draw 21 / tri 6k (헤드리스 fps 2~5는 참고값)
+- 사용자 눈 확인 대기 (배치 5): ① 허브 `?perf`에서 60 fps·최악 프레임 < 33 ms (RX 6600 XT) ② 하강 → 덮개(지평선 색) → 무대 미끄러짐 느낌·속도(곡선 2.4 s + 0.8 s), 멀미 여부 ③ SWITCH = 하늘로 올라 옆 달로 가는 느낌 ④ 6월 미리보기 자리표시 나무 70 m가 다른 달 SELECT에서 화면을 너무 가리는지 ⑤ 무대 블룸·비네트 세기 ⑥ 카드 길이(설명 줄 추가)
+- 배치 5 남은 것: 허브 CPU = 헛간 연기 Curl 입자(90개)·11월 서리 자람이 아직 매 프레임 돎(예산 "CPU 0"과 다름 — 작아서 둠, 사용자 확인) · `works/`는 배치 6 끝나면 삭제
 - 배포 https://woosung03.github.io/YearOfFarming/ (배치 3 상태) · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)
 - 아래 배치 3 눈 확인 항목은 C안으로 대부분 무효 — 9월(유지 기준) 관련만 배치 6 wt-c 참고
 - (옛) 사용자 눈 확인 대기 (배치 3, 상세 = `_archive_2026-12-04b\wt-*.md` 보고란):
@@ -34,6 +36,7 @@ description: >-
 - 배치 3 계약 (d2aa46d): 1학기 공용 나무 키트 `works/_tree.js`·`config.tree` · 카드 algo 3·4·5·6·9·12 · 안내 3·5·6·9 · 4월 stage
 - 배치 2 (fa93778): wt-a 부드러운 곡선 전환·160 m 포즈·far 2400·shot.py 대기열 128 · wt-b 안개 ×2.5·그림자 따라감·하늘 돔 카메라 따라감·Poisson 풀·DLA 서리(`src/frost.js`)·Curl 연기 · wt-c 3 L-System+Curl / 4 Metaballs·Marching Squares+Random Walk · wt-d 5 Sandpile+CA / 6 해바라기 Phyllotaxis+Particle(톱니 폐기) · wt-e 9 fBm+Flow Field+Poisson / 10 Boids+Easing · wt-f 11 WFC+Voronoi / 12 Space Colonization+Shape Morphing · 통합 829e7df: 9월 대지 끝 평지로 잦아듦
 - 결정(사용자 2026-12-04): 공용 노이즈·Poisson = `src/algo/` · `_lib_d/_lib_e` 배치 2 동결 · 작품 wt 4 × 2달
+- 배치 5 (C안 계약, `feature/b5-stage-contract`): 스킬 v3 반영 8290db1 · 무대 계약 `src/stage-ctx.js` · 호스트 `src/stage-host.js` · `stages/_stage.js`·`_placeholder.js`·`m03~m12.js` · 덮개 전환 카메라 · `src/perf.js` `?perf` · `shot.py --perf` · 허브 미리보기 `src/hub/previews.js` · `_tree.js` → `stages/` · `months.js` v3 텍스트 · 허브 예산(픽셀 1.5·그림자 1024·날씨 정면만·팻말 그림자 끔)
 - 배치 3 (0bde926): wt-a 3 씨앗 심기·단면 시점·뿌리 L-System 자동 성장+Curl / 4 방치된 어린 나무 L-System 2세대+Random Walk 벌레 구멍, 랜턴 두 개 호버 도장 · `_tree.js` 추가 API(lsystem·turtle·pipeRadii·revealSegments·leafSpots) · `--flow` 4월 = 랜턴 호버 · wt-b 5 Differential Growth 덩굴+CA 가뭄 / 6 Space Colonization 두 가지+Particle 짧은 밤 (glb 없음) · wt-c 9 TSP 한붓 고랑(말뚝 96) / 11 매 프레임 `ctx.view(dur 0)` 쟁기 따라가기·흙 파도 · wt-d 12 Gray-Scott CPU 격자 137×95 → DataTexture 눈 녹음(작은 밭 46~82 m)+3월 씨앗 Shape Morphing · 삭제 모델 m04_pot·m05_*·m06_sunflower·m12_crops · 통합 충돌 = 스킬 §5 줄 2개만
 - 결정(사용자 2026-12-04): 1학기 = 한 그루 이야기(`_tree.js`) · 4월 stage "돌보지 못한 어린 나무" · 작품 wt 4개
 
