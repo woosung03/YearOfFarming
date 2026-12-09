@@ -71,7 +71,7 @@ FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 ### 공통
 - 구현 = 카메라 세그먼트 큐 순차 재생. 전환(DROP·RISE·SWITCH) = **포즈 공간 3차 베지어 하나 × ease 하나(smoother)** — 위치·시선 모두 속도·가속도 0에서 출발·도착, 가속도 튀지 않음
 - 캔버스 filter 효과·흔들림·바운스·단계 정지 쓰지 않음. FOV 고정 45°
-- 전환 중 입력 무시(큐잉 없음)
+- 전환 중 입력 무시(큐잉 없음). 단 무대 안 `ctx.view` 이동 중의 Esc·← →(이탈)는 받음 — 이동을 끊고 지금 자리에서 물러남 (사용자 2026-12-10)
 
 ## 3. UNRESOLVED
 - 효과음 사용 여부(사운드 미정) — 자리는 있음: `hooks.onSfx(name, info)` (main.js 빈 함수)
@@ -91,7 +91,7 @@ FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 - 수치·ease 이름 = `src/config.js` `camera`: `introStartY`·`intro`·`select{back,y,lookR}`·`field{camR,eyeY,lookY,minDist,maxDist,minPolar,maxPolar,maxAzimuth,viewDur}`·`move{ease, drop{dur,c1,c2}, rise{dur}, switch{dur,lift,back}}`·`far`. `sky.js`가 `select.y`(안개 기준 높이)·`far`(돔 반지름)를 읽음 → 키 이름 유지. 입력 배선(키·클릭·드래그·휠) = `main.js`
 - 효과음 훅 `hooks.onSfx(name, info)`: `swoop`(전환 곡선 시작, info.phase = drop·rise·switch) · `land`(DROP·SWITCH 착지 완료)
 - 착지(`land`) 후 OrbitControls 좌우 ±`maxAzimuth`·거리 15~110 제한. 드래그 중에도 `busy()` = true(키·휠 회전 무시). 드래그 속도는 director 시계(update dt 누적)로 잼
-- FIELD 안 시점 이동 = `director.fieldView(i, opts)` ← 작품은 `ctx.view`로만 (`design-overview` §2-5). 트윈 중엔 `busy()` = true(전환 입력 무시). 시그니처 유지
+- FIELD 안 시점 이동 = `director.fieldView(i, opts)` ← 작품은 `ctx.view`로만 (`design-overview` §2-5). 트윈 중엔 `busy()` = true(무대 클릭·SELECT 입력 등 무시) — 단 `rise`·`switchTo`는 `leaveBlocked()`(= busy에서 view 뺀 것)로 판정해 이동 중에도 이탈 가능, `leaveField`의 `endView(false)`가 이동을 끊고 약속을 resolve (사용자 2026-12-10 ★ 승인 — 3월 무대 보고 제안). 시그니처 유지
 - 리듬 확인 도구 = `python tools/shot/camtrace.py [flow|skip|drag|orbit]` → `tools/shot/out/camtrace_*.png`(높이·pitch·이동 속도 m/s·시선 회전 °/s 시간 그래프 + 구간별 최고 속도·출발/도착 속도 요약, 렌더링 없이 1/60초 고정 dt). `orbit` = 궤도 카메라를 돌려 둔 채 SWITCH·RISE (그래프의 FIELD 구간 뾰족한 점 = 시나리오의 순간이동이지 버그 아님)
 
 ## 6. 알려진 함정
@@ -109,4 +109,4 @@ FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 | `design-ui` | 하단 안내·카드 |
 | `design-works` | FIELD 진입 시 onEnter/onExit |
 
-<!-- provenance: 기획서_v3_C안.md §2 · reference/기획서_v2.md §3 / synced_date: 2026-12-09 (배치 5 구현: 덮개 전환·무대 착지·camtrace) -->
+<!-- provenance: 기획서_v3_C안.md §2 · reference/기획서_v2.md §3 / synced_date: 2026-12-10 (ctx.view 이동 중 이탈 허용) -->

@@ -53,7 +53,7 @@ export default {
   // 자라는 뿌리 끝 빛 (분위기)
   tips: { size: 0.045, color: '#FFE0A8', opacity: 0.45, fade: 0.12 },   // 자라는 끝만 · fade = 끝이 멈춘 뒤 빛이 줄어드는 경로 거리 (m)
   // 단면 시점 (ctx.view): 벽 앞 수평 거리 dist m, 눈 높이 eyeY(지면 기준), 시선 lookY → 구덩이 가장자리 ≈ 화면 아래에서 62~65 %.
-  //   세대 1·2 = near(가까이, 씨앗이 트는 것) → 진행 stepAt을 넘으면 한 번 stepDur 동안 물러남 (ctx.view 이동 중엔 Esc·← → 무시 — design-camera)
+  //   세대 1·2 = near(가까이, 씨앗이 트는 것) → 진행 stepAt을 넘으면 한 번 stepDur 동안 물러남 (이동 중에도 Esc·← → 이탈 가능 — design-camera)
   view: { dist: 6.2, eyeY: 0.3, lookY: -0.75, near: { dist: 3.6, lookY: -0.45 }, stepAt: 2, stepDur: 2.4, offX: 0.55, dur: 2.8 },
   // 새싹 Shape Key (m03_sprout): 진행 0..gens → 닫힌 눈 → stage1(떡잎 펼침) → stage2(떡잎 둘 + 본잎 눈)
   sprout: { open: [1.2, 2.6], grow: [2.6, 4.0], emissive: 0.12 },
