@@ -42,6 +42,7 @@ description: >-
   - 3 완만한 언덕 + 갓 간 이랑·새싹, 먼 언덕 꼭대기 잔설, 연두·꽃눈 나무 · 4 울퉁불퉁 묵은 밭 + 잡초, 잿빛 나무 · 5 가뭄 골짜기(ridged) + 균열(셰이더 Voronoi), 마른 풀 · 6 큰 구릉 + 이랑 따라 무성한 작물, 짙은 숲 · 9 출렁이는 대지(waves) + 황금 풀 · 10 다락 단(terrace) + 그루터기, 단풍 · 11 단단한 골 + 깊은 새 이랑·서리, 앙상한 나무 · 12 눈 언덕(drift) 눈 덮임, 눈 쌓인 침엽수
   - 사람(농부) 없음 — 일하는 모습은 농기구·흔적으로(배치 6 주인공 몫). 달별 주인공·알고리즘·인터랙션(`design-works` §2)은 그대로, 땅은 그 밑에 깔림
   - 원점 = 밭 가운데 지면(y ≈ 0, 높이는 `land.heightAt`) — 둘레 높낮이는 반지름 9 m부터 커짐
+  - **무대 구도 기준 (배치 6, 사용자 2026-12-09 ★ 승인)**: 대표 구도에서 주인공이 화면 높이 1/3~1/2 · 카드가 오른쪽 위를 가리므로 주인공은 화면 가운데~왼쪽 · 주인공 발밑 = `land.heightAt(x, z)` · 주인공 자리는 `clear`로 풀·작물 비움 · 땅 모양을 바꿀 땐 `_land.js`를 고치지 않고 `buildStage(ctx, { land: { height, tint, clear, tufts, … } })` · 도장 = 인터랙션을 한 번 끝냈을 때 `ctx.ui.stamp()` · 3월 무대가 이 기준의 첫 구현(배치 6 1단계) — 끝나면 시점 높이·밝기·주인공 크기 실제 값을 여기 적음
   - 카메라 = 주인공이 화면 1/3~1/2인 **대표 구도** 하나 + OrbitControls(좁은 각도·거리 제한)
   - 조명 = 키 + 림 + 하늘 반사광, 그림자 맵 1장(무대 크기에 맞춤), 달마다 색보정(후처리 톤). 후처리(블룸 — 빛나는 것만 + 비네트)는 무대 안에서만, 예산 안 — 넣음(사용자 2026-12-09)
 - 범위 밖: 엔딩 Harmonograph 등(도장 8개 = 허브에서 12월 쪽 해가 뜨고 마무리 문구), 사운드
@@ -104,7 +105,7 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 
 ### 2-6. 무대 모듈 계약 (배치 5에서 확정 — **원문 = `src/stage-ctx.js` 머리 주석**, 아래는 v3 §3 초안 요약)
 - 확정에서 늘어난 것: `camera.pose = { position:[x,y,z], target:[x,y,z] }`(무대 좌표) · `camera.orbit = { minDistance, maxDistance, minPolar, maxPolar, azimuth(±rad), enabled }`(빠진 값 = `CONFIG.stage.orbit`) · 선택 `onEnter/onExit`·`render(renderer, camera)`·`resize(w,h)` · 선택 `export const assets = [glb…]`(이웃 달 미리 받기) · ctx에 `month`·`info`·`camera`(읽기)·`orbit(enabled)`·`view(opts)`(무대 좌표)·`sky.palette{top,mid,horizon,stars,sunElev,sunIntensity}`·`perf.time(label)/cpu(label,ms)` · `ctx.audio = null`
-- 무대 좌표: 원점 = 가꾸는 밭 가운데 지면(y ≈ 0), +Z = 관람자 쪽. `buildStage` → `{ scene, land, lights, post, tracker }`, `land = { heightAt(x,z), fieldMask, contains, fieldR, state }` (쐐기 `createWedge` 폐기 2026-12-09)
+- 무대 좌표: 원점 = 가꾸는 밭 가운데 지면(y ≈ 0), +Z = 관람자 쪽. `buildStage` → `{ scene, land, lights, post, tracker }`, `land = { heightAt(x,z), fieldMask, contains, fieldR, state }` (쐐기 `createWedge` 폐기 2026-12-09) · 땅 손질 고리 `createLand` opts `height(x,z,h)`·`tint(x,z,color,h)`·`clear[{x,z,r}]` · 달 무대 수치 = `src/config/stages/mXX.js` → `ctx.config.stages[month]` (달마다 파일 하나 — 병렬 wt 충돌 없음)
 - 배치 5 = 8달 모두 `stages/mXX.js` 한 줄 파일 → `stages/_placeholder.js`(그 달 땅만 — 빛나는 큐브는 사용자 2026-12-09 "네모 박스 지우자"로 삭제, 밭 클릭 = 도장). 배치 6에서 wt마다 자기 달 파일만 교체 → 충돌 없음
 ```js
 // stages/mXX.js
