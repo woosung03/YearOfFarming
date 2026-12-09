@@ -53,7 +53,7 @@ description: >-
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 폐기 · 6월 톱니 기계안 폐기(2026-12-03)
 
 ## 5. 코드 위치
-- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 지금 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
 - `_tree.js` = **`stages/_tree.js`**(배치 5 이동, 소유 wt-a)
 
 ### C안 이전 `works/` (main이 로드하지 않음 — 배치 6에서 `stages/`로 옮길 재사용 원천)
@@ -79,4 +79,4 @@ description: >-
 | `blender-model` | [B] 주인공·미리보기 소품 생성 |
 | `design-ui` | 카드 텍스트·도장 |
 
-<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-09 (배치 5: stages/ 자리표시·_tree.js 이동) -->
+<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-10 (배치 6 1단계: 3월 무대) -->

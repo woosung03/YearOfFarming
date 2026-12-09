@@ -1,3 +1,530 @@
-// 3월 무대 — 배치 5 자리표시 (배치 6에서 이 파일을 그 달 무대로 교체: design-works §2 · m03.md §C안 무대)
+// 3월 설렘 — 파종 무대 (배치 6 1단계 · 무대 구도 기준 첫 구현). SoT = design-works/m03.md §C안 무대 · §배치 6 구현
+// 그 달 땅(3월: 갓 간 이랑·새싹·연두 언덕) 한쪽을 판 구덩이(도랑) — 땅은 buildStage land.height로 파고,
+// 구덩이 안쪽 벽(z = pit.zWall, 앞 = +Z)에 흙 단면 판을 세운다. 밭 클릭 → 공중의 빛나는 씨앗(m03_seed)이 가장 가까운
+// 이랑 밑 벽 가장자리에 묻힘 → ctx.view로 구덩이 안 벽 앞 → 주인공 = 씨앗과 뿌리, 알고리즘 = L-System(#09) 하나:
+// 문법을 세대마다 한 번 다시 써서(시간) 뿌리가 단면 위로 갈라져 내려감 → 떡잎 둘(Shape Key) → 도장.
+// 물기 Curl 입자·봄비·씨앗 빛 = 분위기(카드에 안 씀). 다시 클릭 = 밭 위(대표 구도) ↔ 단면.
+// 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m03.js (ctx.config.stages[3])
+import { buildStage } from './_stage.js';
+import { loadSeed, createBranches, lsystem, turtle, pipeRadii } from './_tree.js';
+import { createNoise, mulberry32 } from '../src/algo/noise.js';
+import { glowTexture, strataColor, soilFaceMaterial, createRain, createGlowPoints } from './m03/fx.js';
+
 export const month = 3;
-export { load } from './_placeholder.js';
+export const assets = ['models/m03_seed.glb'];
+
+const clamp01 = (k) => Math.min(1, Math.max(0, k));
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const easeInOut = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const easeOutCubic = (k) => 1 - (1 - k) ** 3;
+/** 심장 박동 (0..1 위상 → 0..1): 쿵-쿵 두 번 */
+function heartbeat(phase) {
+  const bump = (x, c, w) => Math.exp(-((x - c) * (x - c)) / (2 * w * w));
+  return Math.min(1, bump(phase, 0.12, 0.05) + 0.6 * bump(phase, 0.32, 0.06));
+}
+const SEED_H = 0.416;   // m03_seed 높이 (배율 1, 생성기 SEED_R 0.16 × STRETCH 1.3 × 2)
+
+/**
+ * 뿌리 L-System 세대 1..G를 미리 계산 (원점 = 씨앗 밑, 단면 평면 z = 0).
+ * 마디 길이 고정 + 상태 해시 흔들림 → G(n)의 그림이 G(n+1) 안에 그대로 남음 → 마지막 세대 마디 목록 하나에
+ * 마디마다 처음 나온 세대(born) · 세대별 파이프 굵기(radius[g]) · 그 세대의 끝인가(term 비트)를 붙인다.
+ */
+function buildRoots(R, origin) {
+  const key = (s) => `${s.a.map((v) => Math.round(v * 1000)).join(',')}>${s.b.map((v) => Math.round(v * 1000)).join(',')}`;
+  const opts = {
+    origin, heading: [0, -1, 0], normal: [0, 0, 1], angle: R.angle, seg: R.seg, jitter: R.jitter,
+    tropism: { dir: [0, -1, 0], k: R.tropism },
+  };
+  const gens = [];
+  for (let g = 1; g <= R.gens; g++) {
+    const t = turtle(lsystem(R.axiom, R.rule, g), opts);
+    pipeRadii(t.segs, { tipR: R.tipR, exp: R.exp, maxR: R.maxR });
+    gens.push(t);
+  }
+  const segs = gens[R.gens - 1].segs;
+  const index = new Map(segs.map((s, i) => [key(s), i]));
+  const born = new Uint8Array(segs.length).fill(R.gens);
+  const term = new Uint8Array(segs.length);
+  const radius = [new Float32Array(segs.length)];
+  const minNew = [0], maxD = [0];
+  for (let g = 1; g <= R.gens; g++) {
+    const r = new Float32Array(segs.length);
+    let md = 0;
+    const local = gens[g - 1].segs.map((s) => index.get(key(s)));
+    gens[g - 1].segs.forEach((s, j) => {
+      const i = local[j];
+      if (i === undefined) return;
+      r[i] = s.r;
+      if (born[i] > g) born[i] = g;
+      md = Math.max(md, s.d1);
+    });
+    for (const tip of gens[g - 1].tips) {
+      const i = local[tip.seg];
+      if (i !== undefined) term[i] |= 1 << g;
+    }
+    radius.push(r);
+    maxD.push(md);
+  }
+  for (let g = 1; g <= R.gens; g++) {
+    let mn = Infinity;
+    segs.forEach((s, i) => { if (born[i] === g) mn = Math.min(mn, s.d0); });
+    minNew.push(mn === Infinity ? 0 : mn);
+  }
+  return { segs, born, term, radius, minNew, maxD };
+}
+
+function findMaterial(root, name) {
+  let found = null;
+  root.traverse((o) => {
+    if (found || !o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.name === name) { found = m; break; }
+  });
+  return found;
+}
+
+export async function load(ctx) {
+  const { THREE } = ctx;
+  const S = ctx.config.stages[ctx.month];
+  const P = S.pit, F = S.face, SD = S.seed, R = S.roots, V = S.view, W = S.water, SP = S.sprout;
+  const zW = P.zWall;
+
+  // ---------- 땅 + 구덩이 (land.height로 파고 tint로 흙 층 색) ----------
+  function dig(x, z) {
+    const v = z - zW;
+    if (v < -0.05 || v >= P.length) return 0;
+    const a = Math.abs(x);
+    if (a >= P.halfW) return 0;
+    const ramp = 1 - smooth(P.flat, P.length, v);
+    return Math.min(P.depth * ramp, (P.halfW - a) * P.sideK);
+  }
+  const tintC = new THREE.Color();
+  const clear = [];
+  for (let z = zW + P.clearR * 0.5; z < zW + P.length + P.clearR; z += P.clearR) {
+    for (let x = -P.halfW; x <= P.halfW + 1e-6; x += P.clearR) clear.push({ x, z, r: P.clearR });
+  }
+  for (const x of SD.ridges) clear.push({ x, z: zW - 0.35, r: 0.6 });   // 씨앗 자리 이랑 (떡잎이 새싹 무리에 묻히지 않게)
+  const st = buildStage(ctx, {
+    land: {
+      // 구덩이 면 = 이랑 없는 매끈한 −dig (바닥 평평), 가장자리 얕은 곳은 이랑 골이 그대로 남음
+      height: (x, z, h) => { const d = dig(x, z); return d > 0 ? Math.min(h, -d) : h; },
+      tint: (x, z, c, h) => {
+        if (dig(x, z) <= 0.004) return;
+        const d = Math.max(0, -h);
+        strataColor(THREE, F, d, tintC);
+        tintC.multiplyScalar(1 - (1 - P.floorShade) * smooth(P.depth * 0.75, P.depth, d));
+        const n = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+        tintC.offsetHSL(0, 0, ((n - Math.floor(n)) - 0.5) * 0.05);
+        c.lerp(tintC, smooth(0, 0.1, d));
+      },
+      clear,
+    },
+  });
+  const { scene, land } = st;
+  const tex = glowTexture(THREE);
+
+  // ---------- 벽 단면 판 (무대 좌표 그대로, 열마다 윗변 = 벽 바로 뒤 지면 높이 — 땅 격자 0.25 m 열에 맞춤) ----------
+  function buildFace() {
+    const step = 0.25;
+    const x0 = -P.halfW - step, cols = Math.round((2 * P.halfW + 2 * step) / step) + 1;
+    const yBot = -P.depth - 0.4;
+    const pos = new Float32Array(cols * 6), top = new Float32Array(cols * 2), idx = [];
+    for (let i = 0; i < cols; i++) {
+      const x = x0 + i * step;
+      const yT = land.heightAt(x, zW - step);
+      pos.set([x, yT, zW, x, yBot, zW], i * 6);
+      top[i * 2] = top[i * 2 + 1] = yT;
+      if (i < cols - 1) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aTop', new THREE.BufferAttribute(top, 1));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, soilFaceMaterial(THREE, F));
+    m.name = 'm03_face';
+    return m;
+  }
+  const face = buildFace();
+  scene.add(face);
+  const FU = face.material.uniforms;
+
+  // ---------- 씨앗 (1학기 공용 _tree.js — 메시 이름 m03_seed 유지) ----------
+  const seed = await loadSeed(ctx);
+  seed.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });   // 빛나는 씨앗은 그림자 없음
+  const sprout = seed.getObjectByName('m03_sprout');
+  const seedMat = findMaterial(seed, 'm03_seed_glow');
+  const sproutMat = sprout && findMaterial(sprout, 'm03_sprout');
+  if (sproutMat) { sproutMat.emissive = sproutMat.color.clone(); sproutMat.emissiveIntensity = SP.emissive; }
+  const keys = sprout?.morphTargetInfluences || [];   // [stage1, stage2, stage3] 절대 모양 → 합 1로 섞음
+  if (sprout) sprout.visible = false;
+  const hoverPos = new THREE.Vector3().fromArray(SD.hover);
+  seed.position.copy(hoverPos);
+  seed.scale.setScalar(SD.hoverScale);
+  scene.add(seed);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, color: SD.halo.color, opacity: SD.halo.opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  halo.name = 'm03_halo';
+  halo.raycast = () => {};
+  scene.add(halo);
+
+  // ---------- 단면 묶음: 씨앗을 심은 이랑 x로 옮겨지는 group (원점 = 벽 위 그 이랑, z = 단면 평면) ----------
+  const sec = new THREE.Group();
+  sec.name = 'm03_section';
+  sec.position.set(0, 0, zW);
+  sec.visible = false;
+  scene.add(sec);
+
+  // 뿌리 L-System (#09): 세대 1..G 미리 계산 → 마디를 원통 InstancedMesh(_tree.js createBranches)로
+  const RT = buildRoots(R, [0, SD.y + SEED_H * SD.scale * 0.15, 0]);
+  const noise = createNoise(303);
+  const lift = (p) => { p[2] = R.zLift + R.zAmp * (0.5 + 0.5 * noise.noise3(p[0] * 2.2, p[1] * 2.2, 3.1)); };
+  for (const s of RT.segs) { s.a = s.a.slice(); s.b = s.b.slice(); lift(s.a); lift(s.b); }
+  const rootMat = new THREE.MeshStandardMaterial({
+    name: 'm03_root', color: '#FFFFFF', roughness: 0.8,
+    emissive: new THREE.Color(R.emissive), emissiveIntensity: R.emissiveIntensity,
+  });
+  // 뿌리 최소 굵기는 이 무대 값 (공용 CONFIG.tree.branch.minR 0.015는 나무 가지용 — 6.6 cm 마디에는 뭉툭함)
+  const treeCfg = { ...ctx.config.tree, branch: { ...ctx.config.tree.branch, minR: R.minR } };
+  const roots = createBranches(THREE, treeCfg, { capacity: RT.segs.length, material: rootMat });
+  roots.mesh.name = 'm03_roots';
+  roots.mesh.castShadow = false;
+  roots.mesh.receiveShadow = false;
+  roots.mesh.frustumCulled = false;
+  roots.mesh.raycast = () => {};
+  sec.add(roots.mesh);
+  const minR = R.minR;
+  const cTip = new THREE.Color(R.color), cOld = new THREE.Color(R.oldColor), cTmp = new THREE.Color();
+
+  // 자라는 뿌리 끝 빛 (분위기)
+  const T = S.tips;
+  const tips = createGlowPoints(THREE, { capacity: RT.segs.length, color: T.color, size: T.size, opacity: T.opacity, map: tex });
+  tips.points.name = 'm03_tips';
+  tips.points.renderOrder = 3;
+  sec.add(tips.points);
+
+  // 물기 (분위기 — Curl Noise): 단면 앞 평면 입자 → 가까운 뿌리 끝으로 끌려가 스며듦
+  const WMAX = W.counts[W.counts.length - 1];
+  const water = createGlowPoints(THREE, { capacity: WMAX, color: W.color, size: W.size, opacity: W.opacity, map: tex });
+  water.points.name = 'm03_water';
+  water.points.renderOrder = 4;
+  sec.add(water.points);
+  const wAge = new Float32Array(WMAX), wLife = new Float32Array(WMAX);
+  const rnd = mulberry32(303);
+  const [bx0, bx1, by0, by1] = W.box;
+  const wz = R.zLift + R.zAmp + 0.02;
+  function spawnWater(i, randomAge) {
+    water.pos[i * 3] = bx0 + rnd() * (bx1 - bx0);
+    water.pos[i * 3 + 1] = by0 + rnd() * (by1 - by0);
+    water.pos[i * 3 + 2] = wz;
+    wLife[i] = W.life[0] + rnd() * (W.life[1] - W.life[0]);
+    wAge[i] = randomAge ? rnd() * wLife[i] : 0;
+  }
+  for (let i = 0; i < WMAX; i++) spawnWater(i, true);
+  const GC = W.cell, GX = Math.ceil((bx1 - bx0) / GC), GY = Math.ceil((by1 - by0) / GC);
+  const nearTip = new Int32Array(GX * GY).fill(-1);
+  const tipXY = new Float32Array(RT.segs.length * 2);
+  let tipN = 0;
+
+  // 봄비 (분위기 — GPU)
+  const rain = createRain(THREE, S.rain);
+  scene.add(rain.mesh);
+
+  // ---------- 상태 ----------
+  let phase = 'hover';          // hover → falling → planted
+  let px = 0;                   // 심은 이랑 x
+  let fallT = 0, pulseT = -1;
+  let growP = 0;                // 뿌리 진행 0..gens (세대 = ceil)
+  let growing = false, growDelay = 0, growT = 0, shownGen = 0, done = false;
+  let inSection = false, moving = false, viewTok = 0, alive = true;
+  let rootsDirty = false, tipClock = 0, doneT = -1, stepped = false;
+  let down = null;
+  const segOut = [];
+  const curl = [0, 0];
+  const fallFrom = new THREE.Vector3(), fallTo = new THREE.Vector3(), _d = new THREE.Vector3();
+  const dbs = new THREE.Vector2();
+  const G = R.gens;
+  const genStart = [0];
+  for (let g = 0; g < G; g++) genStart.push(genStart[g] + R.genDur[g]);
+  /** 자란 시간 → 진행 0..G (세대 g 안에서 genDur[g]에 걸쳐 0..1) */
+  function progressAt(tt) {
+    for (let g = 0; g < G; g++) if (tt < genStart[g + 1]) return g + (tt - genStart[g]) / R.genDur[g];
+    return G;
+  }
+
+  function hint() {
+    if (phase !== 'planted' || !growing) return;
+    const g = Math.min(G, Math.max(1, Math.ceil(growP)));
+    ctx.ui.setHint(done ? `뿌리가 다 자랐습니다. (${G} / ${G})` : `뿌리가 자라는 중… (${g} / ${G})`);
+  }
+
+  // ---- 시점 (ctx.view): 단면 = 벽 앞 정면. ctx.view는 지금 수평 방향을 유지 → 비스듬하면 먼저 대표 구도로 (정면 +Z) ----
+  function facingWall() {
+    ctx.camera.getWorldDirection(_d);
+    return Math.abs(_d.x) < 0.03 * Math.hypot(_d.x, _d.z) && _d.z < 0;
+  }
+  async function toSection(dur = V.dur) {
+    const tok = ++viewTok;
+    inSection = true;
+    moving = true;
+    ctx.orbit(false);                                   // 단면 시점 동안 궤도 카메라 끔 (극각 제한 밖 시점)
+    if (!facingWall()) {
+      await ctx.view(null);
+      if (tok !== viewTok || !alive) return false;
+    }
+    const far = stepped || growP > V.stepAt;              // 가까이(세대 1·2) → 물러난 뒤(세대 3·4)
+    const dist = far ? V.dist : V.near.dist, lookY = far ? V.lookY : V.near.lookY;
+    const h = V.eyeY - lookY;
+    if (far) stepped = true;
+    await ctx.view({ target: [px + V.offX, lookY, zW], distance: Math.hypot(dist, h), height: h, dur });
+    if (tok !== viewTok) return false;
+    moving = false;
+    return alive;
+  }
+  function toAbove() {
+    const tok = ++viewTok;
+    inSection = false;
+    moving = true;
+    ctx.view(null).then(() => {
+      if (tok !== viewTok || !alive) return;
+      moving = false;
+      ctx.orbit(true);
+    });
+  }
+
+  function plant(x) {
+    let best = SD.ridges[0];
+    for (const r of SD.ridges) if (Math.abs(r - x) < Math.abs(best - x)) best = r;
+    px = best;
+    sec.position.x = px;
+    FU.uSeed.value.set(px, SD.y + SEED_H * SD.scale * 0.5);
+    phase = 'falling';
+    fallT = 0;
+    fallFrom.copy(seed.position);
+    fallTo.set(px, SD.y, zW + SD.zOut);
+    toSection().then((ok) => { if (ok) { growing = true; growDelay = R.startDelay; hint(); } });
+  }
+
+  function landSeed() {
+    phase = 'planted';
+    seed.position.copy(fallTo);
+    seed.scale.setScalar(SD.scale);
+    seed.rotation.set(0, 0, 0);
+    if (sprout) sprout.visible = true;
+    sec.visible = true;
+    pulseT = 0;
+    applySprout();
+  }
+
+  // ---- 뿌리 쓰기: 세대 g의 새 마디는 경로 거리 순으로 자라 나오고, 이전 마디 굵기는 다음 세대 파이프 굵기로 ----
+  function writeRoots() {
+    const g = Math.min(G, Math.max(1, Math.ceil(growP)));
+    const f = clamp01(growP - (g - 1));
+    const ef = easeInOut(f);
+    const reveal = growP <= 0 ? -1 : RT.minNew[g] + (RT.maxD[g] + 0.01 - RT.minNew[g]) * ef;
+    const rOld = RT.radius[g - 1], rNew = RT.radius[g];
+    const bit = 1 << g;
+    segOut.length = 0;
+    tipN = 0;
+    let n = 0;
+    const segs = RT.segs;
+    for (let i = 0; i < segs.length; i++) {
+      const b = RT.born[i];
+      if (b > g) continue;
+      const s = segs[i];
+      if (b === g && s.d0 >= reveal) continue;
+      const k = b < g ? 1 : Math.min(1, (reveal - s.d0) / (s.d1 - s.d0));
+      const end = k >= 1 ? s.b : [s.a[0] + (s.b[0] - s.a[0]) * k, s.a[1] + (s.b[1] - s.a[1]) * k, s.a[2] + (s.b[2] - s.a[2]) * k];
+      const r = b < g ? rOld[i] + (rNew[i] - rOld[i]) * ef : rNew[i] * Math.min(1, 0.35 + 0.65 * k);
+      segOut.push({ a: s.a, b: end, r });
+      // 색: 가는 끝 = 밝은 상아색, 굵은 뿌리 = 갈색 쪽
+      roots.mesh.setColorAt(n, cTmp.copy(cTip).lerp(cOld, smooth(minR, R.maxR, r)));
+      // 끝 빛: 자라는 끝 = 1, 이번 세대 끝에 닿은 뒤 = fade(경로 m) 동안 줄어듦
+      let a = 0;
+      if (b === g && k < 1) a = 1;
+      else if (RT.term[i] & bit && !done) a = Math.max(0, 1 - (reveal - s.d1) / T.fade);
+      if (a > 0) {
+        tips.pos[n * 3] = end[0]; tips.pos[n * 3 + 1] = end[1]; tips.pos[n * 3 + 2] = end[2] + 0.02;
+      }
+      tips.alpha[n] = a;
+      if (RT.term[i] & bit || (b === g && k < 1)) { tipXY[tipN * 2] = end[0]; tipXY[tipN * 2 + 1] = end[1]; tipN++; }
+      n++;
+    }
+    roots.set(segOut);
+    if (roots.mesh.instanceColor) roots.mesh.instanceColor.needsUpdate = true;
+    tips.setCount(n);
+    tips.commit();
+    rootsDirty = false;
+  }
+
+  function updateTipGrid() {
+    nearTip.fill(-1);
+    if (!tipN) return;
+    const reach2 = W.reach * W.reach;
+    for (let gy = 0; gy < GY; gy++) {
+      const y = by0 + (gy + 0.5) * GC;
+      for (let gx = 0; gx < GX; gx++) {
+        const x = bx0 + (gx + 0.5) * GC;
+        let best = reach2, bi = -1;
+        for (let t = 0; t < tipN; t++) {
+          const dx = tipXY[t * 2] - x, dy = tipXY[t * 2 + 1] - y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < best) { best = d2; bi = t; }
+        }
+        nearTip[gy * GX + gx] = bi;
+      }
+    }
+  }
+
+  function stepWater(dt, t, count, pull) {
+    const ct = t * W.curlTime;
+    for (let i = 0; i < count; i++) {
+      const o = i * 3;
+      wAge[i] += dt;
+      if (wAge[i] >= wLife[i]) spawnWater(i, false);
+      let x = water.pos[o], y = water.pos[o + 1];
+      noise.curl2(x * W.curlScale, y * W.curlScale, ct, 1e-3, curl);
+      let vx = curl[0] * W.curlAmp, vy = curl[1] * W.curlAmp;
+      let soak = 1;
+      const gx = Math.floor((x - bx0) / GC), gy = Math.floor((y - by0) / GC);
+      if (pull > 0 && gx >= 0 && gx < GX && gy >= 0 && gy < GY) {
+        const ti = nearTip[gy * GX + gx];
+        if (ti >= 0) {
+          const dx = tipXY[ti * 2] - x, dy = tipXY[ti * 2 + 1] - y, d = Math.hypot(dx, dy) || 1;
+          if (d < W.absorb) { spawnWater(i, false); water.alpha[i] = 0; continue; }   // 뿌리 끝에 스며듦
+          const k = pull * (1 - d / (W.reach * 1.4));
+          vx += (dx / d) * k; vy += (dy / d) * k;
+          soak = Math.min(1, d / 0.3);
+        }
+      }
+      x += vx * dt; y += vy * dt;
+      if (x < bx0 || x > bx1 || y < by0 || y > by1) { spawnWater(i, false); water.alpha[i] = 0; continue; }
+      water.pos[o] = x; water.pos[o + 1] = y;
+      const k = wAge[i] / wLife[i];
+      water.alpha[i] = Math.min(1, k * 4) * Math.min(1, (1 - k) * 3) * soak;
+    }
+    water.setCount(count);
+    water.commit();
+  }
+
+  /** 새싹 Shape Key: 진행 0..open[0] 닫힌 눈이 자람 → open 떡잎 펼침(stage1) → grow 떡잎 둘 + 본잎 눈(stage2) */
+  function applySprout() {
+    if (!sprout) return;
+    const p = growP;
+    sprout.scale.setScalar(0.4 + 0.6 * easeOutCubic(clamp01(p / SP.open[0])));
+    keys.fill(0);
+    if (p <= SP.grow[0]) keys[0] = easeInOut(clamp01((p - SP.open[0]) / (SP.open[1] - SP.open[0])));
+    else { const k = easeInOut(clamp01((p - SP.grow[0]) / (SP.grow[1] - SP.grow[0]))); keys[0] = 1 - k; keys[1] = k; }
+  }
+
+  function finish() {
+    done = true;
+    doneT = 0;
+    pulseT = 0;
+    rootsDirty = true;
+    hint();
+    if (alive) ctx.ui.stamp();
+  }
+
+  const C = S.camera;
+  return {
+    scene,
+    camera: {
+      pose: { position: [...C.position], target: [...C.target] },
+      orbit: { ...C.orbit },
+    },
+    update(dt, t) {
+      const end = ctx.perf.time('m03');
+      const hb = heartbeat((t / SD.pulsePeriod) % 1);
+      const grownK = growP / G;
+      if (seedMat) {
+        const [g0, g1] = phase === 'planted' ? SD.plantedGlow : [SD.glowBase, SD.glowAmp];
+        seedMat.emissiveIntensity = g0 + g1 * hb;
+      }
+      rain.uniforms.uTime.value = t;
+      ctx.renderer.getDrawingBufferSize(dbs);
+      const sc = dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
+      tips.uniforms.uScale.value = water.uniforms.uScale.value = sc;
+
+      if (phase === 'hover') {
+        seed.position.set(hoverPos.x, hoverPos.y + Math.sin(t * 1.1) * SD.hoverBob, hoverPos.z);
+        seed.rotation.y = t * 0.3;
+        halo.position.copy(seed.position).y += SEED_H * SD.hoverScale * 0.5;
+        halo.scale.setScalar(SD.halo.size * (1 + SD.halo.pulse * hb));
+      } else if (phase === 'falling') {
+        fallT = Math.min(1, fallT + dt / SD.fallDur);
+        const e = easeInOut(fallT);
+        seed.position.lerpVectors(fallFrom, fallTo, e);
+        seed.position.y += Math.sin(fallT * Math.PI) * SD.arc;
+        seed.scale.setScalar(SD.hoverScale + (SD.scale - SD.hoverScale) * e);
+        seed.rotation.y += dt * 2;
+        halo.position.copy(seed.position).y += SEED_H * seed.scale.x * 0.5;
+        halo.scale.setScalar(SD.halo.size + (SD.halo.planted - SD.halo.size) * e);
+        if (fallT >= 1) landSeed();
+      }
+
+      if (phase === 'planted') {
+        halo.position.set(px, SD.y + SEED_H * SD.scale * 0.5, zW + SD.zOut + 0.25);
+        halo.scale.setScalar(SD.halo.planted * (1 + SD.halo.pulse * hb) * (1 + 0.4 * grownK));
+        halo.material.opacity = SD.halo.plantedOpacity;
+        FU.uGlow.value = F.glow * (0.75 + 0.25 * hb) * (1 + 0.5 * grownK);
+        if (pulseT >= 0) {
+          pulseT += dt;
+          const k = clamp01(pulseT / F.pulseDur);
+          FU.uPulse.value = easeOutCubic(k) * F.pulseR;
+          FU.uPulseA.value = 1 - k;
+          if (k >= 1) pulseT = -1;
+        }
+        if (growing && growP < G) {
+          if (growDelay > 0) growDelay -= dt;
+          else {
+            growT += dt;
+            growP = progressAt(growT);
+            rootsDirty = true;
+            applySprout();
+            const g = Math.ceil(growP);
+            if (g !== shownGen) { shownGen = g; hint(); }
+            if (growP >= G) finish();
+          }
+        }
+        if (rootsDirty) writeRoots();
+        if (doneT >= 0 && doneT < R.doneDur) {   // 다 자란 순간: 뿌리 빛이 조금 더 따뜻해짐
+          doneT += dt;
+          rootMat.emissiveIntensity = R.emissiveIntensity + (R.doneEmissive - R.emissiveIntensity) * easeInOut(clamp01(doneT / R.doneDur));
+        }
+        // 세대 3이 시작되면 단면 시점이 한 번 물러남 (뿌리가 화면 밖으로 넘치기 전에)
+        if (!stepped && growP > V.stepAt && inSection && !moving) { stepped = true; toSection(V.stepDur); }
+        tipClock -= dt;
+        if (tipClock <= 0) { tipClock = 1 / 3; updateTipGrid(); }
+        const gi = Math.min(G, Math.ceil(growP));
+        stepWater(dt, t, W.counts[gi], growing ? W.pull[gi] : 0);
+      }
+      end();
+    },
+    onExit() {
+      alive = false;            // 이탈: 시점 약속(then)·도장 무시 — 장면은 hide()에서 dispose
+      ++viewTok;
+      down = null;
+    },
+    onPointer(ev) {
+      if (ev.button !== 0) return;
+      if (ev.type === 'down') { down = { x: ev.native.clientX, y: ev.native.clientY, t: performance.now() }; return; }
+      if (ev.type !== 'up' || !down) return;
+      const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
+      const quick = performance.now() - down.t < 600;
+      down = null;
+      if (moved > 6 || !quick || moving) return;   // 드래그(궤도 카메라)·시점 이동 중 제외
+      if (phase === 'hover') {
+        if (ev.point) plant(ev.point.x);
+      } else if (phase === 'planted') {
+        if (inSection) toAbove(); else toSection();
+      }
+    },
+    render: (renderer, camera) => st.post.render(renderer, camera),
+    resize: (w, h) => st.post.resize(w, h),
+    dispose() {
+      alive = false;
+      st.dispose();
+    },
+  };
+}

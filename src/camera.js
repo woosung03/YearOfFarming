@@ -193,6 +193,8 @@ export function createCameraDirector({ camera, controls, hooks }) {
   }
 
   function busy() { return seg !== null || queue.length > 0 || view !== null || dragging || waiting; }
+  /** 무대 이탈(Esc ← →)은 ctx.view 이동 중에도 받음 — leaveField가 endView로 이동을 끊고 지금 자리에서 물러남 (사용자 2026-12-10) */
+  function leaveBlocked() { return seg !== null || queue.length > 0 || dragging || waiting; }
 
   // ---------- 무대 카메라 ----------
   const orbitOf = (cam) => ({ ...CONFIG.stage.orbit, ...(cam?.orbit || {}) });
@@ -457,7 +459,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
 
   /** 무대 → SELECT(같은 달): 무대 안에서 물러남 → dispose → 허브 곡선 상승 */
   function rise() {
-    if (state !== STATE.FIELD || busy()) return;
+    if (state !== STATE.FIELD || leaveBlocked()) return;
     leaveField(STATE.RISE);
     sfx('swoop', { phase: 'rise' });
     stageOut(() => hubUp());
@@ -465,7 +467,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
 
   /** 무대 → 옆 달 무대: 물러남 → dispose → 하늘에서 옆 달로 → 다음 무대 대기 → 미끄러짐 */
   function switchTo(dir) {
-    if (state !== STATE.FIELD || busy()) return;
+    if (state !== STATE.FIELD || leaveBlocked()) return;
     leaveField(STATE.SWITCH);
     sfx('swoop', { phase: 'switch' });
     stageOut(() => {

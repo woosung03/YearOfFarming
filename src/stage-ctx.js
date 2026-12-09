@@ -36,6 +36,7 @@
 // ctx.view(opts) — 무대 안 시점 이동. 이 달이 FIELD일 때만, 아니면 바로 resolve. returns Promise
 //   opts = { target: [x,y,z] | Vector3 (무대 좌표), distance?, height?, dur? } | null(대표 구도 복귀)
 //   이동 중 궤도 카메라는 꺼지고 끝나면 이전 상태로. 거리 제한은 distance를 담도록 넓혀지고 null·이탈 때 복원.
+//   이동 중에도 Esc ← → 이탈은 받는다(이동을 끊고 약속을 resolve) → 무대는 onExit 뒤 then 콜백을 무시할 것.
 // ctx.perf — 성능 예산(CPU 시뮬 ≤ 2 ms/프레임) 측정: const end = ctx.perf.time('rd'); …; end();
 //   또는 ctx.perf.cpu('rd', ms). ?perf 오버레이·tools/shot --perf 표에 라벨별 평균 ms가 나온다.
 import * as THREE from 'three';
