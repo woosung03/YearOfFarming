@@ -1,5 +1,15 @@
-// 모든 수치(반지름·높이·시간·색)는 여기에만. 작품은 ctx.config로 읽기만 한다.
+// 모든 수치(반지름·높이·시간·색)는 여기와 src/config/ 아래에만. 작품은 ctx.config로 읽기만 한다.
 // 출처: design-overview §2-3 · design-camera §2 · design-sky-season §2 · design-barn
+
+// 달 무대 수치는 달마다 파일 하나 (배치 6 병렬 충돌 방지 — 사용자 2026-12-09 승인) → CONFIG.stages[m]
+import s03 from './config/stages/m03.js';
+import s04 from './config/stages/m04.js';
+import s05 from './config/stages/m05.js';
+import s06 from './config/stages/m06.js';
+import s09 from './config/stages/m09.js';
+import s10 from './config/stages/m10.js';
+import s11 from './config/stages/m11.js';
+import s12 from './config/stages/m12.js';
 
 export const CONFIG = Object.freeze({
   // --- 공간 (design-overview §2-3) ---------------------------------------
@@ -937,6 +947,8 @@ export const CONFIG = Object.freeze({
       },
     },
   }),
+  // 달 무대별 수치 (src/config/stages/mXX.js — 그 달 무대 담당만 고침)
+  stages: deepFreeze({ 3: s03, 4: s04, 5: s05, 6: s06, 9: s09, 10: s10, 11: s11, 12: s12 }),
   // 배치 5 자리표시 무대 (stages/_placeholder.js — 배치 6에서 달마다 교체)
   placeholder: Object.freeze({
     camera: Object.freeze({ position: Object.freeze([0, 9, 24]), target: Object.freeze([0, 1.6, 0]) }),

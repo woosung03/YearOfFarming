@@ -28,7 +28,7 @@ Visual Poetry with Algorithm 기말 대체 과제. 2026년 8개월(3·4·5·6·9
 - 수업 지시(Three.js 가이드 PDF): html·css·js 분리, 정보 텍스트는 HTML+CSS, OrbitControls, 3점 조명, glb 로드, 파티클·기본 조형, 마우스 인터랙션.
 - **빌드 도구 없음**: ES 모듈 + importmap(CDN, 버전 고정). npm 번들러·프레임워크 금지 (GitHub Pages에 그대로 올라가야 함).
 - 작품은 `works/mXX.js` 모듈 하나 = 밭 하나. 계약(`design-overview` §작품 모듈 계약) 밖의 전역 상태를 건드리지 않는다.
-- 수치(반지름·높이·시간)는 `src/config.js`에만. 하드코딩 금지.
+- 수치(반지름·높이·시간)는 `src/config.js`와 `src/config/` 아래(달 무대 `src/config/stages/mXX.js`)에만. 하드코딩 금지.
 - 디버그 로그는 `[DBG:<시스템>]` 형식만, 병합 전 0줄.
 
 ## 5. 검증

@@ -4,7 +4,10 @@
 //   createLand(ctx, opts?) → { group, mesh, fieldR, state, heightAt(x, z), fieldMask(x, z), contains(x, z) }
 //     가운데 = 가꾸는 밭(이랑), 둘레 = 그 달 땅이 안개 속 지평선까지. 원점 = 밭 가운데 지면(y ≈ 0), +Z = 관람자 쪽.
 //     heightAt = 지면 높이(메시와 같은 함수) · fieldMask = 밭 안 1 → 둘레 0 · contains = 밭 안인가
-//     opts = CONFIG.land.months[m]의 값을 덮어씀 (예: { tufts: [] , trees: false })
+//     opts = CONFIG.land.months[m]의 값을 덮어씀 (예: { tufts: [] , trees: false }) + 달 무대 손질 고리 (배치 6 준비, 2026-12-09):
+//       height(x, z, h) → 새 높이   (구덩이·반쪽 밭 등 — heightAt·메시·풀·나무 위치에 모두 반영)
+//       tint(x, z, color, h)        (THREE.Color를 제자리에서 바꿈 — 지면 정점색 마지막 단계)
+//       clear: [{ x, z, r }]        (이 원들 안에는 풀·작물·나무를 놓지 않음 — 주인공 자리)
 //   draw call = 땅 1 + 풀 층 ≤ 2 + 나무 2
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -69,8 +72,11 @@ export function createLand(ctx, opts = {}) {
     const r = Math.hypot(x, z);
     const ramp = smooth(fl0, fl1, r) * (1 + (hg - 1) * smooth(h0, h1, r));
     const fm = fieldMask(x, z);
-    return relief(x, z) * ramp + F.amp * (ridgeOf(x, z) - 0.5) * fm;
+    const h = relief(x, z) * ramp + F.amp * (ridgeOf(x, z) - 0.5) * fm;
+    return M.height ? M.height(x, z, h) : h;
   }
+  const clears = M.clear || [];
+  const cleared = (x, z) => clears.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r);
 
   // ---------- 격자: 가운데 촘촘, 바깥으로 점점 넓게 ----------
   const G = L.grid;
@@ -128,6 +134,7 @@ export function createLand(ctx, opts = {}) {
         tmp.lerp(frostC, fr);
       }
       tmp.offsetHSL(0, 0, (rand() * 2 - 1) * L.colorNoise);
+      if (M.tint) M.tint(x, z, tmp, h);
       col[k * 3] = tmp.r; col[k * 3 + 1] = tmp.g; col[k * 3 + 2] = tmp.b;
     }
   }
@@ -196,6 +203,7 @@ export function createLand(ctx, opts = {}) {
           x = u2 * fc - w * fs; z = u2 * fs + w * fc;
         }
       }
+      if (cleared(x, z)) continue;
       const h = T.h[0] + rand() * (T.h[1] - T.h[0]);
       q.setFromAxisAngle(up, rand() * TAU);
       s.set(0.6 + h * 0.8, h, 0.6 + h * 0.8);
@@ -238,6 +246,7 @@ export function createLand(ctx, opts = {}) {
       const a = rand() * TAU;
       const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       const md = TL.minDist * (rr / r0);
+      if (cleared(x, z)) continue;
       if (pts.some((pp) => (pp[0] - x) ** 2 + (pp[1] - z) ** 2 < md * md)) continue;
       pts.push([x, z]);
     }
