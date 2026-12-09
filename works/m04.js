@@ -10,7 +10,7 @@ import {
 } from './_lib_d.js';
 import {
   barkMaterial, leafMaterial, createBranches, createLeaves, lsystem, turtle, pipeRadii, leafSpots,
-} from './_tree.js';
+} from '../stages/_tree.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
 import { PoissonSampler } from '../src/algo/poisson.js';
 

@@ -29,6 +29,8 @@ export function createSigns(scene) {
       polar(h, S.r, 0, sign.position);
       sign.rotation.y = -h;                 // +Z(판 앞) → 마당 중심
       sign.name = `sign_${month}`;
+      // C안 허브 draw call 예산(≤ 120): 작은 팻말은 그림자를 던지지 않음 (받기만)
+      sign.traverse((o) => { if (o.isMesh) o.castShadow = false; });
       group.add(sign);
 
       const anchor = sign.getObjectByName('barn_sign_face') ?? sign;

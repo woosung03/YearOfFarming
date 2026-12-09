@@ -14,7 +14,7 @@ Visual Poetry with Algorithm 기말 대체 과제. 2026년 8개월(3·4·5·6·9
 | 작업 | 스킬 |
 |---|---|
 | 콘셉트·범위·키워드 표·원 그래프 배치·파일 구조·기술 스택·작품 모듈 계약 | `design-overview` |
-| 카메라 상태(INTRO 항공 하강·SELECT 회전·DROP GTA식 끊김 하강·FIELD·RISE·SWITCH)·입력 | `design-camera` |
+| 카메라 상태(INTRO 항공 하강·SELECT 회전·DROP 곡선 하강·무대 진입/이탈·FIELD·RISE·SWITCH)·입력 | `design-camera` |
 | 하늘·조명·안개·계절 지면 색·날씨(봄비·아지랑이·낙엽·서리·눈) | `design-sky-season` |
 | 헛간(=프로젝트) 모델·월별 상태·헛간 클릭 요약 | `design-barn` |
 | 8개 밭 작품(오브젝트·인터랙션) — 월별 보조 파일 `m03.md`…`m12.md` | `design-works` |

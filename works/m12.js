@@ -8,7 +8,7 @@
 //   3월과 같은 씨앗(m03_seed 표면 점) 모양으로 모여 돌다가 밭 가운데로 내려앉아 심김 → 도장 (한 해의 순환).
 // 격자 갱신 = FIELD에서만 (focus = 가장자리가 아주 느리게, 녹은 비율 상한까지). idle = 정지.
 import { smooth, clamp01, lerp, damp, glowTexture, disposeTree } from './_lib_e.js';
-import { loadSeed } from './_tree.js';
+import { loadSeed } from '../stages/_tree.js';
 import { mulberry32 } from '../src/algo/noise.js';
 
 export const month = 12;

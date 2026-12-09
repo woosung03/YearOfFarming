@@ -9,7 +9,7 @@
 // 상태별 비용: idle = 갱신 0 · focus = 덩굴이 아주 느리게 자람 + CA 느리게 · field = 인터랙션.
 import { disposeTree, clamp01, easeOutCubic } from './_lib_d.js';
 import { mulberry32, createNoise } from '../src/algo/noise.js';
-import { barkMaterial, leafMaterial, createBranches, createLeaves } from './_tree.js';
+import { barkMaterial, leafMaterial, createBranches, createLeaves } from '../stages/_tree.js';
 
 export const month = 5;
 

@@ -1,41 +1,65 @@
 // 달별 텍스트. keyword·text = 손글씨 정본 (design-overview §2-2) — 문장 수정 금지.
-// stage·hint = design-works §2 요약 (작품 구현 때 각 mXX가 다듬는다)
-// algo = 카드 "알고리즘 · …" 줄 = design-works/algorithms.md 월별 배정 + §배치 3 변경 (수업 사이트 카드 영문명 그대로, 주 · 보조)
+// C안 (배치 5, design-ui §2 C안 = 기획서 v3 §6 초안 — 사용자 수정 예정, 바꾸면 여기 한 곳만):
+//   stage = 농사 단계 · desc = 설명 · hint = 관람(무대가 ctx.ui.setHint로 바꿀 수 있음)
+//   algo = 카드 알고리즘 하나(수업 사이트 카드 영문명) · algoNote = 한두 문장 풀이
+// 배치 6 wt는 이 파일을 건드리지 않는다 (텍스트 수정은 사용자 확인 뒤 한 번에).
 
 export const MONTHS = Object.freeze([
   { month: 3, keyword: '설렘', stage: '파종',
     text: '새 프로젝트나 새 학기의 씨앗을 심어서 막연하게 긍정적인 느낌',
+    desc: '무엇이 될지 모르는 씨앗 하나를 묻었습니다. 땅 위는 아직 조용하지만, 흙 속에서는 뿌리가 갈래갈래 길을 찾기 시작합니다.',
     hint: '밭을 클릭해 씨앗을 심어 보세요.',
-    algo: 'L-System · Curl Noise' },
+    algo: 'L-System',
+    algoNote: '짧은 규칙을 되풀이해 다시 쓰면 가지가 갈라지는 모양이 자랍니다. 뿌리는 세대마다 한 번씩 그 규칙을 따라 뻗습니다.' },
   { month: 4, keyword: '공허함', stage: '돌보지 못한 어린 나무',
     text: '중간고사 기간과 겹치면서 팀원과 내가 피곤해지고 작업 속도도 느려져서 프로젝트 관리를 못함',
-    hint: '랜턴에 마우스를 올려 보세요.',
-    algo: 'L-System · Random Walk' },
-  { month: 5, keyword: '인내의 시간', stage: '김매기·가뭄',
+    desc: '싹은 났지만 돌봐 줄 손이 없었습니다. 잎은 마르고 벌레가 지나간 자리만 남았습니다. 나무 발치의 두 등불은 팀원과 나, 둘 다 점점 흐려집니다.',
+    hint: '등불에 마우스를 올려 나무를 비춰 보세요.',
+    algo: 'Random Walk',
+    algoNote: '매 걸음 방향을 무작위로 고르는 걸음. 벌레가 잎 위를 그렇게 헤매며 남긴 길이 구멍이 됩니다.' },
+  { month: 5, keyword: '인내의 시간', stage: '김매기와 가뭄',
     text: '팀원 일정 관리와 프로젝트 운영에 있어서 자기 자신의 한계가 보여서 급한 일들만 우선 처리하고 넘기는 기억',
-    hint: '붉은 꽃이 핀 덩굴을 끊어 보세요.',
-    algo: 'Differential Growth · Cellular Automata' },
+    desc: '사방에서 덩굴이 나무를 감아 옵니다. 다 걷어 낼 수는 없어서 붉게 핀 급한 덩굴만 끊어 냅니다. 넘긴 덩굴은 오늘도 조금씩 나무를 타고 오릅니다.',
+    hint: '붉은 꽃이 핀 덩굴을 클릭해 끊어 보세요.',
+    algo: 'Differential Growth',
+    algoNote: '이웃은 당기고 너무 가까운 것은 밀어내며 곡선에 점을 끼워 넣으면, 덩굴처럼 구불구불 자라는 선이 됩니다.' },
   { month: 6, keyword: '열의', stage: '한여름 노동',
     text: '단기간에 다량의 작업을 끝내고 방학이 오기 전에 버그 수정 및 아트 디렉팅도 같이 진행. 열정이 넘쳐서 1.5시간 자고 일어나서 작업함',
+    desc: '하늘에 떠 있는 빛 하나하나가 해야 할 일, 커밋입니다. 나무는 그 빛을 향해 쉬지 않고 가지를 뻗습니다. 너무 뜨거워지면 짧은 밤이 오고, 한 시간 반 뒤 다시 해가 뜹니다.',
     hint: '나무를 누르고 있어 보세요.',
-    algo: 'Space Colonization · Particle System' },
+    algo: 'Space Colonization',
+    algoNote: '가지 끝이 주변의 목표 점들을 향해 자라고, 닿은 점은 사라집니다. 목표가 모두 사라질 때까지 나무는 자랍니다.' },
   { month: 9, keyword: '고뇌', stage: '혼자 짓는 넓은 농사',
     text: '2학기가 시작되었지만 설렘은 없고 팀 프로젝트를 빨리 끝내고 싶었음. 광활한 대지에 혼자 농사짓는 기분',
-    hint: '클릭할 때마다 고랑을 이어 냅니다.',
-    algo: 'Fractal Brownian Motion + Flow Field · TSP Art' },
+    desc: '밭은 지평선까지 이어집니다. 허수아비 하나가 고랑을 긋지만, 고개를 들면 끝은 아까보다 멉니다.',
+    hint: '클릭할 때마다 고랑이 한 구간씩 이어집니다.',
+    algo: 'TSP Art',
+    algoNote: '흩어진 점들을 한 번씩만 지나는 가장 짧은 한붓 길을 찾습니다. 혼자 이어 가는 고랑 한 줄이 그 길입니다.' },
   { month: 10, keyword: '해탈', stage: '휴경',
     text: '개발과 필요한 아트 에셋은 점점 늘어나는데 진전이 없어서 프로젝트 중단',
-    hint: '길게 눌러 놓아주세요.',
-    algo: 'Boids / Flocking · Easing & Interpolation' },
-  { month: 11, keyword: '쇄신', stage: '갈아엎기·새 밭',
+    desc: '그려지지 않은 상자들이 작업대 뒤로 쌓여 갑니다. 무너뜨리는 대신, 손을 펴서 놓아줍니다.',
+    hint: '화면을 길게 눌러 보세요.',
+    algo: 'Boids',
+    algoNote: '가까운 무리와 떨어지고, 방향을 맞추고, 가운데로 모이는 세 규칙만으로 새 떼처럼 함께 나는 움직임이 생깁니다.' },
+  { month: 11, keyword: '쇄신', stage: '갈아엎기',
     text: '프로젝트를 정리하고 새로운 프로젝트를 기획. 새롭게 시작해서 이전 프로젝트는 아깝지만 버림',
-    hint: '클릭해서 밭을 갈아엎으세요.',
-    algo: 'Wave Function Collapse · Voronoi Diagram' },
-  { month: 12, keyword: '여명', stage: '겨울 새벽 작은 새 밭',
+    desc: '봄부터 키운 밭을 갈아엎습니다. 쟁기가 지나간 자리마다 새 고랑이 한 칸씩 정해지고, 끝내 가져가지 못한 조각은 서리 위에서 잠깐 반짝이다 사라집니다.',
+    hint: '밭을 클릭해 쟁기를 출발시키세요.',
+    algo: 'Wave Function Collapse',
+    algoNote: '이웃과 이어질 수 있는 조각만 남기며, 가능성이 가장 적은 칸부터 하나씩 정해 나갑니다. 새 계획이 그렇게 칸칸이 결정됩니다.' },
+  { month: 12, keyword: '여명', stage: '겨울 새벽',
     text: '새 프로젝트는 팀원이 줄었기 때문에 할 일은 늘었지만 개발 항목도 줄어서 실질적 진행 속도는 빨라짐',
-    hint: '마우스를 위로 올려 해를 띄우세요.',
-    algo: 'Reaction-Diffusion · Shape Morphing' },
+    desc: '밭은 작아졌지만 해는 빨리 뜹니다. 눈이 녹은 자리마다 새싹이 올라오고, 그 빛이 모여 다시 3월의 씨앗이 됩니다.',
+    hint: '마우스를 위로 올려 해를 띄워 보세요.',
+    algo: 'Reaction-Diffusion',
+    algoNote: '두 물질이 서로 번지고 반응하며 얼룩과 줄무늬를 만듭니다. 눈이 녹는 모양이 그 무늬를 따릅니다.' },
 ]);
+
+/** 입구 텍스트 (design-ui §2 C안 — v3 §6 초안) */
+export const ENTRY = Object.freeze({
+  sub: '2026년, 여덟 달의 마음을 한 해 농사로',
+  guide: '← → 로 밭을 고르고 Enter로 내려가세요 · 밭에서는 Esc로 마당, ← → 로 옆 달',
+});
 
 export function monthInfo(month) {
   return MONTHS.find((m) => m.month === month);

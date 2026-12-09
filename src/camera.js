@@ -1,20 +1,23 @@
-// 카메라 감독 (design-camera): INTRO → SELECT ⇄ DROP → FIELD → RISE / SWITCH.
+// 카메라 감독 (design-camera): INTRO → SELECT ⇄ DROP → FIELD(무대) → RISE / SWITCH.
 //
-// 포즈 = { h, s, y, ls, ly } : heading h 방향 수평선 위에서
+// 허브 포즈 = { h, s, y, ls, ly } : heading h 방향 수평선 위에서
 //   카메라 = polar(h, s, y), 시선 = polar(h, ls, ly). s<0이면 마당 반대편.
-// 키프레임 세그먼트를 순서대로 재생한다 (design-camera §공통). 세그먼트 두 종류:
+// 키프레임 세그먼트를 순서대로 재생한다 (design-camera §공통). 세그먼트 세 종류:
 //   포즈 보간 { to, dur, ease(이름 | 채널별 {h,s,y,ls,ly}) | vel(에르미트) } — INTRO(·단축)·SELECT 회전·드래그 스냅
-//   곡선     { to, curve: { c1, c2 }, dur, fromOrbit } — DROP·RISE·SWITCH.
-//            포즈 공간 3차 베지어 하나를 ease 하나(기본 'smoother' = 5차 최소 저크)로 재생 →
-//            위치·시선 모두 속도·가속도 0에서 출발·도착, 중간 정지·끊김 없음.
-//            fromOrbit = 출발이 궤도 카메라(사용자가 돌려 본 위치)면 기본 시점과의 차이를
-//            같은 진행도로 줄여 나감 (출발 순간 위치·시선 연속).
+//   곡선     { to, curve: { c1, c2 }, dur } — 허브 쪽 하강·상승·옆 달 (포즈 공간 3차 베지어 × ease 하나)
+//   직선     { cart: { fromPos, fromLook, toPos, toLook }, dur } — 무대 안 미끄러짐 (무대 좌표)
+// C안 (design-camera §2 C안, 사용자 2026-12-09):
+//   DROP = 허브 곡선 SELECT → dropEnd(높이 ≈40) + 덮개(veil 0 → 1) → 무대 로드 대기("…") →
+//          hooks.showStage → 무대 좌표 접근 포즈에서 대표 구도로 미끄러짐(veil 1 → 0) → FIELD
+//   RISE = 무대 안 접근 포즈로 물러남(veil 0 → 1) → hooks.hideStage(dispose) → 허브 곡선 dropEnd → SELECT(veil 1 → 0)
+//   SWITCH = 무대 물러남 → hideStage → 허브 하늘에서 옆 달 dropEnd로(veil 1 → 0 → 1) → 다음 무대 대기 → 미끄러짐
+// 덮개 값 `veil`(0..1)과 대기 표시 `waiting`은 main이 읽어 그린다.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { MID_R, SECTOR_COUNT, SECTOR_RAD, indexOfHeading, polar } from './layout.js';
+import { SECTOR_COUNT, SECTOR_RAD, indexOfHeading, polar } from './layout.js';
 
 const C = CONFIG.camera;
-const M = C.move;
+const SM = CONFIG.stageMove;
 
 const EASE = {
   linear: (k) => k,
@@ -28,6 +31,7 @@ const EASE = {
   outQuint: (k) => 1 - Math.pow(1 - k, 5),
 };
 const ease = (name) => EASE[name] || EASE.inOut;
+const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 
 export const STATE = Object.freeze({
   ENTRY: 'ENTRY', INTRO: 'INTRO', SELECT: 'SELECT', DROP: 'DROP',
@@ -35,7 +39,7 @@ export const STATE = Object.freeze({
 });
 
 const selectPose = (h) => ({ h, s: -C.select.back, y: C.select.y, ls: C.select.lookR, ly: 0 });
-const fieldPose = (h) => ({ h, s: C.field.camR, y: C.field.eyeY, ls: MID_R, ly: C.field.lookY });   // 시선 = 밭 중심 = 궤도 중심
+const dropEndPose = (h) => ({ h, ...SM.dropEnd });
 const introPose = () => ({ h: C.intro.twist, s: 0, y: C.introStartY, ls: 0.05, ly: 0 });
 
 function poseToCart(p, pos = new THREE.Vector3(), look = new THREE.Vector3()) {
@@ -70,16 +74,29 @@ function hermitePose(a, b, vel, dur, k) {
   return o;
 }
 
+const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
 /**
  * @param deps { camera, controls, hooks }
  *   hooks: { onState(state, index), onLanded(index), onLeaveField(index), onDrag(index),
+ *            loadStage(index) → Promise<stageCamera>   (무대 load 시작 — DROP·SWITCH 시작에)
+ *            showStage(index)   (덮개가 가장 짙을 때 — 무대 장면으로 전환)
+ *            hideStage(index)   (덮개가 가장 짙을 때 — 무대 dispose, 허브로)
  *            onSfx(name, info) — 효과음 자리 (사운드 미정, 지금은 빈 훅) }
+ *   stageCamera = { pose: { position:[x,y,z], target:[x,y,z] }, orbit: { minDistance, maxDistance, minPolar, maxPolar, azimuth, enabled } }
+ *     (무대 좌표 — design-overview §2-6, 기본값 CONFIG.stage.orbit)
  */
 export function createCameraDirector({ camera, controls, hooks }) {
   let state = STATE.ENTRY;
   let index = 0;              // 현재(정면) 밭 인덱스
-  let pose = introPose();     // 마지막으로 계산한 포즈 (FIELD 중엔 착지 포즈)
+  let pose = introPose();     // 마지막 허브 포즈 (무대에 있는 동안엔 dropEnd 포즈로 멈춤 — 하늘·헛간 보간용)
   let introMix = 1;           // 1 = 중립 새벽색
+  let veil = 0;               // 허브 ↔ 무대 전환 덮개 0..1
+  let waiting = false;        // 무대 로드 대기 중
+  let waitT = 0;
+  let stageCam = null;        // 지금 무대 카메라 사양 (FIELD 동안)
+  let stagePromise = null;
+  let token = 0;              // 무대 대기 무효화 (jump 등)
   const queue = [];
   let seg = null;
   let segT = 0;
@@ -87,8 +104,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
   const _pos = new THREE.Vector3();
   const _look = new THREE.Vector3();
   const lookNow = new THREE.Vector3();   // 마지막으로 바라본 점
-  let view = null;            // FIELD 안 시점 이동 트윈 (ctx.view) { fromPos, fromLook, toPos, toLook, dur, t, orbitWas, resolve }
-  const _a = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  let view = null;            // FIELD 안 시점 이동 트윈 (ctx.view)
 
   function setState(s) {
     state = s;
@@ -97,9 +113,8 @@ export function createCameraDirector({ camera, controls, hooks }) {
 
   function sfx(name, info) { hooks.onSfx?.(name, { state, index, ...info }); }
 
-  function apply(p, offPos = null, offLook = null, k = 0) {
+  function apply(p) {
     poseToCart(p, _pos, _look);
-    if (offPos) { _pos.addScaledVector(offPos, k); _look.addScaledVector(offLook, k); }
     camera.position.copy(_pos);
     camera.lookAt(_look);
     lookNow.copy(_look);
@@ -112,12 +127,6 @@ export function createCameraDirector({ camera, controls, hooks }) {
     segT = 0;
     if (!seg) return;
     seg.from = { ...pose };
-    if (seg.curve) {
-      // 실제 출발 위치·시선과 곡선 출발점의 차이 (궤도 카메라·ctx.view로 옮긴 시점)
-      poseToCart(seg.from, _a.pos, _a.look);
-      seg.offPos = camera.position.clone().sub(_a.pos);
-      seg.offLook = (seg.fromOrbit ? controls.target : lookNow).clone().sub(_a.look);
-    }
     seg.start?.();
   }
 
@@ -139,6 +148,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
   let clock = 0;              // director 시계 (드래그 속도 측정용)
   function update(dt) {
     clock += dt;
+    if (waiting) waitT += dt;
     if (view) updateView(dt);
     if (dragging) updateDrag(dt);
     if (!seg && queue.length) next();
@@ -146,10 +156,16 @@ export function createCameraDirector({ camera, controls, hooks }) {
 
     segT += dt;
     const k = seg.dur > 0 ? Math.min(1, segT / seg.dur) : 1;
-    if (seg.curve) {
-      const u = ease(seg.ease || M.ease)(k);
+    if (seg.cart) {
+      const u = EASE.smoother(k);
+      const c = seg.cart;
+      camera.position.lerpVectors(c.fromPos, c.toPos, u);
+      lookNow.lerpVectors(c.fromLook, c.toLook, u);
+      camera.lookAt(lookNow);
+    } else if (seg.curve) {
+      const u = ease(seg.ease || CONFIG.camera.move.ease)(k);
       pose = curvePose(seg.from, seg.to, seg.curve.c1, seg.curve.c2, u);
-      apply(pose, seg.offPos, seg.offLook, 1 - u);
+      apply(pose);
     } else if (seg.vel) {
       pose = hermitePose(seg.from, seg.to, seg.vel, seg.dur, k);
       apply(pose);
@@ -157,25 +173,129 @@ export function createCameraDirector({ camera, controls, hooks }) {
       pose = lerpPose(seg.from, seg.to, channelK(seg.ease || 'inOut', k));
       apply(pose);
     }
+    if (seg.veil) veil = seg.veil(k);
     if (seg.introFade) introMix = seg.introFrom * (1 - ease(seg.vel ? 'out' : seg.ease?.y || 'inOut')(k));
 
     if (k >= 1) {
       const done = seg;
       seg = null;
-      pose = { ...done.to };
+      if (!done.cart) pose = { ...done.to };
       done.end?.();
       if (queue.length) next();
     }
   }
 
-  function busy() { return seg !== null || queue.length > 0 || view !== null || dragging; }
+  function busy() { return seg !== null || queue.length > 0 || view !== null || dragging || waiting; }
 
-  // ---------- FIELD 안 시점 이동 (ctx.view — design-overview §2-5) ----------
-  const _off = new THREE.Vector3();
+  // ---------- 무대 카메라 ----------
+  const orbitOf = (cam) => ({ ...CONFIG.stage.orbit, ...(cam?.orbit || {}) });
+
   function setDistLimits(d) {
-    controls.minDistance = Math.min(C.field.minDist, d ?? Infinity);
-    controls.maxDistance = Math.max(C.field.maxDist, d ?? 0);
+    const o = orbitOf(stageCam);
+    controls.minDistance = Math.min(o.minDistance, d ?? Infinity);
+    controls.maxDistance = Math.max(o.maxDistance, d ?? 0);
   }
+
+  /** 대표 구도에서 거리 × back만큼 뒤·× lift만큼 위 (미끄러져 들어오고 나가는 자리) */
+  function approachOf(cam) {
+    const pos = v3(cam.pose.position);
+    const look = v3(cam.pose.target);
+    const off = pos.clone().sub(look);
+    const d = off.length();
+    const out = look.clone().add(off.multiplyScalar(1 + SM.slide.back));
+    out.y += d * SM.slide.lift;
+    return { pos: out, look };
+  }
+
+  /** 지금 index 무대 load 시작 (거부는 awaitStage가 받음 — 그 전에 거부돼도 '처리 안 된 거부'가 안 뜨게 빈 catch) */
+  function startLoad() {
+    stagePromise = Promise.resolve().then(() => hooks.loadStage(index));
+    stagePromise.catch(() => {});
+  }
+
+  function landStage(cam) {
+    const o = orbitOf(cam);
+    const pos = v3(cam.pose.position);
+    const look = v3(cam.pose.target);
+    controls.target.copy(look);
+    camera.position.copy(pos);
+    camera.lookAt(look);
+    lookNow.copy(look);
+    setDistLimits(null);
+    controls.minPolarAngle = o.minPolar;
+    controls.maxPolarAngle = o.maxPolar;
+    const az = Math.atan2(pos.x - look.x, pos.z - look.z);
+    controls.minAzimuthAngle = az - o.azimuth;
+    controls.maxAzimuthAngle = az + o.azimuth;
+    controls.update();
+    controls.enabled = o.enabled !== false;
+    veil = 0;
+    setState(STATE.FIELD);
+    sfx('land');
+    hooks.onLanded?.(index);
+  }
+
+  /** 허브 쪽 곡선이 끝나 덮개가 가장 짙은 때: 무대가 준비되면 들어감 (instant = 스크린샷 jump) */
+  function awaitStage(instant = false) {
+    const my = ++token;
+    waiting = true;
+    waitT = 0;
+    veil = 1;
+    stagePromise.then((cam) => {
+      if (my !== token) return;
+      waiting = false;
+      stageCam = cam;
+      hooks.showStage?.(index);
+      if (instant) { landStage(cam); return; }
+      const a = approachOf(cam);
+      camera.position.copy(a.pos);
+      lookNow.copy(a.look);
+      camera.lookAt(a.look);
+      push({
+        cart: { fromPos: a.pos, fromLook: a.look, toPos: v3(cam.pose.position), toLook: v3(cam.pose.target) },
+        dur: SM.slide.dur,
+        veil: (k) => 1 - smooth(0, 1, k),
+        end: () => landStage(cam),
+      });
+    }, (err) => {
+      if (my !== token) return;
+      console.error('[stage] load failed', err);
+      waiting = false;
+      hubUp();
+    });
+  }
+
+  /** 허브: dropEnd → SELECT (덮개 1 → 0) */
+  function hubUp() {
+    const h = pose.h;
+    pose = dropEndPose(h);
+    apply(pose);
+    setState(STATE.RISE);
+    push({
+      to: selectPose(h), dur: SM.rise.dur, curve: { c1: SM.drop.c2, c2: SM.drop.c1 },
+      veil: (k) => 1 - smooth(0, SM.rise.veilTo, k),
+      end: () => { veil = 0; enterSelect(); },
+    });
+  }
+
+  /** 무대 안: 지금 시점에서 접근 포즈로 물러나며 덮개 0 → 1, 끝에 무대 dispose */
+  function stageOut(then) {
+    const a = approachOf(stageCam);
+    push({
+      cart: { fromPos: camera.position.clone(), fromLook: controls.target.clone(), toPos: a.pos, toLook: a.look },
+      dur: SM.slide.dur,
+      veil: (k) => smooth(0, 1, k),
+      end: () => {
+        veil = 1;
+        hooks.hideStage?.(index);
+        stageCam = null;
+        then();
+      },
+    });
+  }
+
+  // ---------- FIELD(무대) 안 시점 이동 (ctx.view — design-overview §2-6) ----------
+  const _off = new THREE.Vector3();
   function endView(snap) {
     if (!view) return;
     const v = view;
@@ -194,18 +314,17 @@ export function createCameraDirector({ camera, controls, hooks }) {
     if (k >= 1) endView(true);
   }
   /**
-   * i번 밭이 FIELD일 때만. opts = null(착지 시점으로 복귀) |
-   *   { target: Vector3(월드), distance?, height?, dur? }
+   * i번 달 무대가 FIELD일 때만. opts = null(대표 구도로 복귀) |
+   *   { target: Vector3(무대 좌표), distance?, height?, dur? }
    *   distance = target까지 거리(기본: 지금 거리), height = target 기준 카메라 높이(기본: 지금 방향 유지)
    * @returns Promise — 이동이 끝나거나 FIELD를 벗어나면 resolve
    */
   function fieldView(i, opts) {
-    if (state !== STATE.FIELD || i !== index || seg || queue.length) return Promise.resolve();
+    if (state !== STATE.FIELD || i !== index || seg || queue.length || !stageCam) return Promise.resolve();
     endView(true);
     let toLook, toPos;
     if (!opts) {
-      poseToCart(fieldPose(pose.h), _a.pos, _a.look);
-      toLook = _a.look.clone(); toPos = _a.pos.clone();
+      toLook = v3(stageCam.pose.target); toPos = v3(stageCam.pose.position);
       setDistLimits(null);
     } else {
       toLook = opts.target.clone();
@@ -226,7 +345,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
     return new Promise((resolve) => {
       view = {
         fromPos: camera.position.clone(), fromLook: controls.target.clone(),
-        toPos, toLook, dur: opts?.dur ?? C.field.viewDur, t: 0,
+        toPos, toLook, dur: opts?.dur ?? CONFIG.stage.viewDur, t: 0,
         orbitWas: controls.enabled, resolve,
       };
       controls.enabled = false;
@@ -248,7 +367,6 @@ export function createCameraDirector({ camera, controls, hooks }) {
   /** 남은 진행을 introSkipDur 안에 끝냄 — 지금 속도에서 그대로 이어(5차 에르미트) 감속하며 도착 */
   function skipIntro() {
     if (state !== STATE.INTRO || !seg || seg.skipped) return;
-    // 채널별 지금 속도 (단위/초) = 원래 보간의 수치 미분
     const k = Math.min(1, segT / seg.dur);
     const dk = 1e-3;
     const ahead = lerpPose(seg.from, seg.to, channelK(seg.ease, Math.min(1, k + dk)));
@@ -291,72 +409,55 @@ export function createCameraDirector({ camera, controls, hooks }) {
     rotateSeg(pose.h + d * SECTOR_RAD, C.rotateDur * Math.min(2, Math.abs(d) ** 0.5), thenDrop);
   }
 
-  function land(h) {
-    pose = fieldPose(h);
-    poseToCart(pose, _pos, _look);
-    controls.target.copy(_look);
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-    lookNow.copy(_look);
-    controls.update();
-    // 정면 기준 좌우 회전 제한
-    const az = Math.atan2(_pos.x - _look.x, _pos.z - _look.z);
-    controls.minAzimuthAngle = az - C.field.maxAzimuth;
-    controls.maxAzimuthAngle = az + C.field.maxAzimuth;
-    controls.enabled = true;
-    setState(STATE.FIELD);
-    hooks.onLanded?.(index);
-  }
-
-  /** SELECT → FIELD: 곡선 하나 (마당 위를 지나 밭 입구로 내려감) */
+  /** SELECT → 무대: 무대 load 시작 + 허브 곡선 하강(후반에 덮개) → 대기 → 미끄러져 착지 */
   function drop() {
     if (state !== STATE.SELECT) return;
     setState(STATE.DROP);
+    startLoad();
     const h = pose.h;
     push({
-      to: fieldPose(h), dur: M.drop.dur, curve: { c1: M.drop.c1, c2: M.drop.c2 },
+      to: dropEndPose(h), dur: SM.drop.dur, curve: { c1: SM.drop.c1, c2: SM.drop.c2 },
+      veil: (k) => smooth(SM.drop.veilFrom, 1, k),
       start: () => sfx('swoop', { phase: 'drop' }),
-      end: () => { sfx('land'); land(h); },
+      end: () => awaitStage(),
     });
   }
 
   function leaveField(nextState) {
     endView(false);
-    setDistLimits(null);
     controls.enabled = false;
     hooks.onLeaveField?.(index);
     setState(nextState);
   }
 
-  /** FIELD → SELECT(같은 달): DROP 곡선을 거꾸로, 지금 궤도 위치에서 출발 */
+  /** 무대 → SELECT(같은 달): 무대 안에서 물러남 → dispose → 허브 곡선 상승 */
   function rise() {
     if (state !== STATE.FIELD || busy()) return;
     leaveField(STATE.RISE);
-    const h = pose.h;
-    push({
-      to: selectPose(h), dur: M.rise.dur, curve: { c1: M.drop.c2, c2: M.drop.c1 }, fromOrbit: true,
-      start: () => sfx('swoop', { phase: 'rise' }),
-      end: () => enterSelect(),
-    });
+    sfx('swoop', { phase: 'rise' });
+    stageOut(() => hubUp());
   }
 
-  /** FIELD → 옆 달 FIELD: 마당 둘레를 따라 heading 45°를 이어서 도는 호 하나 (높이 살짝 올림) */
+  /** 무대 → 옆 달 무대: 물러남 → dispose → 하늘에서 옆 달로 → 다음 무대 대기 → 미끄러짐 */
   function switchTo(dir) {
     if (state !== STATE.FIELD || busy()) return;
     leaveField(STATE.SWITCH);
-    const h2 = pose.h + dir * SECTOR_RAD;
-    // 베지어 꼭대기(u=0.5) 높이 = 직선 + 0.75 × 제어점 오프셋 → lift·back이 그대로 꼭대기 값이 되게
-    const up = M.switch.lift / 0.75;
-    const back = -M.switch.back / 0.75;
-    const c = { y: up, s: back };
-    push({
-      to: fieldPose(h2), dur: M.switch.dur, curve: { c1: c, c2: c }, fromOrbit: true,
-      start: () => {
-        index = ((index + dir) % SECTOR_COUNT + SECTOR_COUNT) % SECTOR_COUNT;
-        hooks.onState?.(STATE.SWITCH, index);
-        sfx('swoop', { phase: 'switch' });
-      },
-      end: () => { sfx('land'); land(normH(h2)); },
+    sfx('swoop', { phase: 'switch' });
+    stageOut(() => {
+      const h = pose.h;
+      const h2 = h + dir * SECTOR_RAD;
+      index = ((index + dir) % SECTOR_COUNT + SECTOR_COUNT) % SECTOR_COUNT;
+      hooks.onState?.(STATE.SWITCH, index);
+      startLoad();
+      pose = dropEndPose(h);
+      apply(pose);
+      // 베지어 꼭대기(u=0.5) = 직선 + 0.75 × 제어점 오프셋 → lift·back이 그대로 꼭대기 값
+      const c = { y: SM.switch.lift / 0.75, s: -SM.switch.back / 0.75 };
+      push({
+        to: dropEndPose(h2), dur: SM.switch.dur, curve: { c1: c, c2: c },
+        veil: (k) => Math.max(1 - smooth(0, SM.switch.veilOut, k), smooth(SM.switch.veilIn, 1, k)),
+        end: () => { pose.h = normH(h2); awaitStage(); },
+      });
     });
   }
 
@@ -405,7 +506,6 @@ export function createCameraDirector({ camera, controls, hooks }) {
   function dragEnd() {
     if (!dragging) return;
     dragging = false;
-    // 마지막 움직임 후 오래 멈춰 있었으면 플릭 없음
     const idle = clock - dragLastT;
     const vel = idle > 0.12 ? 0 : dragVel;
     const lead = THREE.MathUtils.clamp(vel * C.drag.flick, -SECTOR_RAD * 0.75, SECTOR_RAD * 0.75);
@@ -423,14 +523,21 @@ export function createCameraDirector({ camera, controls, hooks }) {
   // ---------- 스크린샷용 즉시 이동 ----------
   function jump(target, i = 0) {
     queue.length = 0; seg = null; dragging = false;
+    token++; waiting = false;
     if (state === STATE.FIELD) leaveField(STATE.SELECT);
+    if (stageCam || state === STATE.DROP || state === STATE.SWITCH) { hooks.hideStage?.(index); stageCam = null; }
+    endView(false);
     index = i;
     const h = i * SECTOR_RAD;
     introMix = 0;
+    veil = 0;
     if (target === STATE.ENTRY || target === STATE.INTRO) {
       pose = introPose(); introMix = 1; apply(pose); setState(STATE.ENTRY);
     } else if (target === STATE.FIELD) {
-      land(h);
+      pose = dropEndPose(h); apply(pose);
+      setState(STATE.DROP);
+      startLoad();
+      awaitStage(true);
     } else {
       pose = selectPose(h); apply(pose); enterSelect();
     }
@@ -444,6 +551,10 @@ export function createCameraDirector({ camera, controls, hooks }) {
     /** 하늘·헛간 보간용 연속 인덱스 */
     get blend() { return pose.h / SECTOR_RAD; },
     get introMix() { return introMix; },
+    /** 허브 ↔ 무대 전환 덮개 0..1 (main이 그 달 지평선 색으로 그림) */
+    get veil() { return veil; },
+    /** 무대 로드가 SM.waitDots보다 늦어지는 중 ("…" 표시) */
+    get waiting() { return waiting && waitT > SM.waitDots; },
     busy,
     update,
     startIntro, skipIntro,

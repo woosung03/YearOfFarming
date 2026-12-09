@@ -1,21 +1,45 @@
 ---
 name: design-overview
 description: >-
-  한해 농사 쇼룸 개요 SoT — 콘셉트, 감정 키워드 8개, 원 그래프 배치, 범위, 파일 구조, 기술 스택, 작품 모듈 계약. Triggers: 개요, 콘셉트, 배치, 범위, 파일 구조, 계약, /design-overview. NOT: design-works, design-camera.
+  한해 농사 쇼룸 개요 SoT — 콘셉트, 키워드 8개, 허브·달 무대 구조(C안), 원칙, 무대 모듈 계약, 성능 예산, 파일 구조. Triggers: 개요, 콘셉트, 구조, 무대, 계약, 성능 예산, /design-overview. NOT: design-works, design-camera.
 ---
 
 # Design: 개요
 
 ## 0. 언제
-- 쓴다: 전체 콘셉트·공간 배치·범위·폴더 구조·작품 모듈 계약을 정하거나 확인할 때
-- 안 쓴다: 개별 작품(→ `design-works`), 카메라(→ `design-camera`), 하늘(→ `design-sky-season`)
+- 쓴다: 전체 콘셉트·허브/무대 구조·원칙·폴더 구조·무대 모듈 계약·성능 예산을 정하거나 확인할 때
+- 안 쓴다: 달별 무대 내용(→ `design-works`), 카메라(→ `design-camera`), 하늘(→ `design-sky-season`)
 
 ## 1. SoT 고지
-- 원본: `reference/기획서_v2.md`(2026-12-03, 동결), `reference/레퍼런스_정리.md`
+- **원본 우선순위: 기획서 v3 C안 > v2.** v3 = `C:\Game\YearOfFarming-wt\기획서_v3_C안.md`(사용자 승인 2026-12-09 "추천안 승인" — 배포판 직접 관람 진단 후 방향 A·B·C 중 C). v2·배치 2~4 재기획과 다르면 v3가 이김
+- 옛 원본: `reference/기획서_v2.md`(2026-12-03, 동결), `reference/레퍼런스_정리.md`
+- 보류(사용자 2026-12-09): 마음글. `reference/마음글_초안.md`는 옛 기획 기준 → 쓰지 않음
 - 수업: Visual Poetry with Algorithm 기말 대체 과제. 1단계 손글씨(월별 키워드·묘사) 제출 완료(2026-11-30). 이 프로젝트 = 2단계 AI 아트워크
 - 수업 자료: Three.js 쇼룸 가이드 PDF(Ch.1 소개·환경, Ch.2 Blender glb 내보내기, Ch.3 쇼룸 완성) — 지시 체크리스트는 CLAUDE.md §4
 
 ## 2. CONFIRMED
+### 2-0. C안 — 원 그래프 허브 + 달마다 독립 무대 (사용자 승인 2026-12-09, v3 §0~2)
+- 진단(배포판 2026-12-09): 160 m 부채꼴을 알고리즘으로 채우려다 밀도 부족·주인공이 작음 / 달마다 알고리즘 2개 "시연"이 목적이 됨 / 8개 밭 동시 존재 + 밭마다 인스턴싱·입자·CPU 시뮬 → 렉(30~37 fps, 최악 200 ms — 창 숨김 상태라 참고값). 9월이 가장 나음(유지 기준)
+- **원칙 (모든 작업의 판정 기준)**
+  1. **지금 보는 장면만 존재한다.** 허브에 있을 때 달 무대는 메모리에 없다. 들어갈 때 `load()`, 나올 때 `dispose()`
+  2. **달마다 주인공 하나 + 알고리즘 하나.** 카드 알고리즘 줄도 하나. 분위기 효과(날씨·빛 입자)는 알고리즘으로 세지 않고 카드에 안 씀
+  3. **넓이보다 밀도.** 무대는 작게, 카메라는 가깝게. 빈 평면이 화면 절반을 넘으면 실패
+  4. **그림으로 먼저 완성.** 정지 스크린샷 한 장이 포스터처럼 읽혀야 함. 알고리즘은 그 그림을 움직이는 엔진
+  5. **성능 예산 지킴**(§2-7). 넘는 연출은 깎는다
+- 흐름:
+```
+[입구] → [허브: 원 그래프 부감·SELECT 회전] --Enter--> [하강 + 무대 로드] → [무대(그 달만)]
+                    ^                                                     |
+                    +------------- Esc (상승 + 무대 dispose) ---------------+
+[무대] --←/→--> 상승 → 하늘에서 옆 달로 → 하강 (이전 무대 dispose, 다음 무대 로드)
+```
+- 이웃 달 미리 불러오기: 무대에 있는 동안 여유 프레임에 ±1달 **glb만** 캐시(장면 생성 안 함)
+- **허브** = 마당 + 헛간(월별 상태 유지, `design-barn`) + 8개 부채꼴. 부채꼴 = **정지 미리보기**: 계절 지면 색 + 그 달 주인공 **실루엣 소품 1개**(저폴리 glb, 움직임 없음 또는 셰이더 흔들림만) + 팻말. 매 프레임 CPU 갱신 0. 6월 부채꼴 나무만 크게(1학기 세계수가 농장 위로 — 배치 4 의도 유지). 공용 날씨는 SELECT 정면 부채꼴 하나만. `works/mXX.js`는 허브에서 안 씀
+- **무대 = 쐐기 디오라마**: 원 그래프에서 그 달 조각을 뽑아 올린 흙덩이. 윗면 = 밭(반지름 [초안] 12~20 m, 45° 쐐기 — 달마다 조절), 옆면 = 흙 단면(지층·뿌리·돌, 3월은 단면이 주무대). 무대 밖 = 그 달 하늘 + 안개 + 먼 배경 실루엣(9월만 예외: 쐐기 너머로 대지가 끝없이)
+  - 카메라 = 주인공이 화면 1/3~1/2인 **대표 구도** 하나 + OrbitControls(좁은 각도·거리 제한)
+  - 조명 = 키 + 림 + 하늘 반사광, 그림자 맵 1장(무대 크기에 맞춤), 달마다 색보정(후처리 톤). 후처리(블룸 — 빛나는 것만 + 비네트)는 무대 안에서만, 예산 안 — 넣음(사용자 2026-12-09)
+- 범위 밖: 엔딩 Harmonograph 등(도장 8개 = 허브에서 12월 쪽 해가 뜨고 마무리 문구), 사운드
+
 ### 2-1. 콘셉트 (사용자 2026-12-03)
 - 전체 느낌 = **한해 농사**. 8개월 = 농사 달력 8단계
 - 쇼룸 사이트 **1개**에 작품 8개
@@ -35,9 +59,9 @@ description: >-
 | 12 | 여명 | 새 프로젝트는 팀원이 줄었기 때문에 할 일은 늘었지만 개발 항목도 줄어서 실질적 진행 속도는 빨라짐 |
 (판독 확인 대기: 6월 "아트 디렉팅", 9월 "광활한 대지에 혼자 농사짓는 기분" — `project-state`)
 
-### 2-3. 공간 치수 (초안 수치 — 구현 시 `src/config.js`에)
+### 2-3. 허브 공간 치수 (초안 수치 — 구현 시 `src/config.js`에)
+- C안(2026-12-09): 아래 치수는 **허브(원 그래프)** 에만 적용. 달 무대는 별도 씬·별도 좌표(§2-0, §2-6). "작품이 부채꼴 전체를 쓴다"는 폐기(§4)
 - **밭 확대 (사용자 2026-12-03, 배치 2)**: 밭 바깥 반지름 **60 → 160 m** (부채꼴 면적 약 7배). 울타리 = 160 m 호. 9월만 그 너머 지평선까지(끝없음 유지). 밭 중심(작품 원점) 반지름 37.5 → **87.5 m**. 카메라 거리·안개·풀·날씨 범위가 같이 바뀜(`design-camera`·`design-sky-season`)
-- **작품은 부채꼴 전체를 쓴다 (사용자 2026-12-03)**: 가운데 소품 하나가 아니라 각 달의 알고리즘이 `sector.contains(x,z)` 영역 전체에 펼쳐짐 (`design-works` §2)
 - 마당 반지름 15 m, 밭 바깥 반지름 160 m(배치 2 계약 7fc138b — 배치 1은 60), 부채꼴 45°, 경계 = 방사형 흙길(길가 풀) + 바깥 호의 낮은 나무 울타리(배치 1 wt-b, `src/world.js`), 입구에 팻말(wt-c `src/signs.js`)
 - 9월 부채꼴만 바깥 울타리 없음 — 바깥 땅에 9월 계절색이 이어짐(지평선 고랑은 m09 작품)
 
@@ -45,8 +69,9 @@ description: >-
 - Three.js **0.187.0**(r187, jsDelivr importmap — `index.html`·`tools/shot/calibration.html` 두 곳), 빌드 도구 없음
 - 배포 = **GitHub Pages** (사용자 2026-12-03, 저장소 `woosung03/YearOfFarming`)
 - 파일: `index.html` / `style.css` / `main.js` · `src/`(공용 모듈) · `works/m03.js … m12.js` · `models/*.glb` · `tools/Blender/`(생성기) · `tools/shot/`(스크린샷 검증, 배치 0에서 생성)
+- C안 추가(v3 §3, 배치 5 계약 커밋에서 확정): `stages/mXX.js`(달 무대) · `stages/_stage.js`(무대 공용: 쐐기 디오라마 지오메트리·단면 재질·하늘·조명·그림자·후처리 프리셋) · `stages/_tree.js`(← `works/_tree.js` 이동, 재질·골격·L-System·Space Colonization) · 허브 = 지금 `src/world.js`·`signs.js`·`barn.js`·`sky.js` 재사용(자리 그대로) + 새 허브 코드 `src/hub/`(정지 미리보기 소품)
 
-### 2-5. 작품 모듈 계약 (배치 0 계약 커밋에서 확정, 2026-12-03 — 원문 = `src/ctx.js` 머리 주석)
+### 2-5. 작품 모듈 계약 — 배치 0~3 (C안에서 **대체 예정**: 배치 5 무대 계약 → 배치 6에서 달마다 `stages/`로 옮기며 `works/` 은퇴. 원문 = `src/ctx.js` 머리 주석)
 ```js
 // works/mXX.js
 export const month = 3;
@@ -70,10 +95,52 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 - 좌드래그는 OrbitControls도 받는다 → 작품이 드래그를 써야 하면 `ctx.orbit(false)`
 - 배치 0 자리표시 = `works/_placeholder.js`(받침 + 큐브, 클릭 → 도장)
 
+### 2-6. 무대 모듈 계약 (배치 5에서 확정 — **원문 = `src/stage-ctx.js` 머리 주석**, 아래는 v3 §3 초안 요약)
+- 확정에서 늘어난 것: `camera.pose = { position:[x,y,z], target:[x,y,z] }`(무대 좌표) · `camera.orbit = { minDistance, maxDistance, minPolar, maxPolar, azimuth(±rad), enabled }`(빠진 값 = `CONFIG.stage.orbit`) · 선택 `onEnter/onExit`·`render(renderer, camera)`·`resize(w,h)` · 선택 `export const assets = [glb…]`(이웃 달 미리 받기) · ctx에 `month`·`info`·`camera`(읽기)·`orbit(enabled)`·`view(opts)`(무대 좌표)·`sky.palette{top,mid,horizon,stars,sunElev,sunIntensity}`·`perf.time(label)/cpu(label,ms)` · `ctx.audio = null`
+- 무대 좌표: 원점 = 쐐기 윗면 가운데, +Z = 관람자(꼭짓점) 쪽
+- 배치 5 = 8달 모두 `stages/mXX.js` 한 줄 파일 → `stages/_placeholder.js`(쐐기 + 빛나는 큐브, 클릭 = 도장). 배치 6에서 wt마다 자기 달 파일만 교체 → 충돌 없음
+```js
+// stages/mXX.js
+export const month = 3;
+export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resolve
+  // ctx: { THREE, renderer, sky, ui, config, loadGLB, audio?, perf }
+  return {
+    scene,                // 무대 전용 THREE.Scene (허브 scene과 분리)
+    camera: { pose, orbit },   // 대표 구도 + 회전 제한
+    update(dt, t),        // 무대에 있을 때만 호출
+    onPointer(ev), onKey?(ev),
+    dispose(),            // 지오메트리·재질·텍스처·렌더 타깃 전부 해제
+  };
+}
+```
+- 1학기(3~6) = 한 그루 이야기 유지: 같은 시드·같은 나무가 무대마다 자람 (`stages/_tree.js`)
+
+### 2-7. 성능 예산 (v3 §5 — 사용자 PC: Windows, RX 6600 XT, 1080p 기준)
+| 항목 | 허브 | 무대 |
+|---|---|---|
+| 목표 | 60 fps, 최악 프레임 < 33 ms | 60 fps, 최악 프레임 < 33 ms |
+| draw call | ≤ 120 | ≤ 150 |
+| 삼각형 | ≤ 300k | ≤ 600k |
+| 입자 | 날씨 1개 시스템(GPU) | ≤ 20k, GPU 셰이더 이동 |
+| CPU 시뮬 | 0 | ≤ 2 ms/프레임 (넘으면 프레임 분할 또는 GPU) |
+| 그림자 | 1장 1024 | 1장 2048, 무대 크기에 맞춤 |
+| 픽셀 비율 | min(devicePixelRatio, 1.5) | 같음 |
+- `ctx.perf`: `?perf`면 화면 구석에 fps·draw call·삼각형·메모리(geometries·textures 수). 무대 진입·이탈을 반복해도 geometries·textures 수가 늘지 않아야 함(누수 검사)
+- `tools/shot` 성능 모드: 무대마다 5초 fps·`renderer.info` 기록 → 보고에 표로. 배치 6 각 wt 보고에 무대 성능 표 필수
+
 ## 3. UNRESOLVED
 - 제목 확정(가제 「한해 농사」 — `index.html` `<title>`·입구에 이미 씀), 마감일, 사운드 여부 → `project-state`
+- 무대 계약 세부(카메라 pose 형식·ctx 항목) → 배치 5 계약 커밋에서 확정
+
+### 배치 5 결정 (사용자 2026-12-09, Scope Lock ★ 승인)
+- `src/hub/` = **새 허브 코드만**(정지 미리보기 등). 기존 `world.js`·`barn.js`·`sky.js`·`signs.js`는 `src/`에 그대로
+- `works/` = main에서 로드만 끊고 파일은 배치 6 재사용 원천으로 남김. `works/_tree.js`만 배치 5에서 `stages/_tree.js`로 이동
+- 후처리 = **넣음**(블룸 — 빛나는 것만 + 비네트, 무대 안에서만, 예산 안). 배치 5는 `_stage.js`에 프리셋 자리
+- 카드 텍스트 8달분(v3 §6 초안)은 배치 5에서 `months.js`에 다 넣음 → 배치 6 wt는 `months.js`를 안 건드림
 
 ## 4. 충돌 주의
+- C안(2026-12-09)으로 폐기: "작품은 부채꼴 전체(`sector.contains`)를 쓴다"(배치 2) · 8개 밭 작품이 항상 동시에 씬에 있음 · 달마다 주 + 보조 알고리즘 2개 · focus 미리보기(SELECT에서 알고리즘이 돎) → 허브는 정지 미리보기
+- 배치 4(세계수, wt 하나) 취소(2026-12-09) → 6월 무대에 흡수. 브랜치 `feature/m06-tree-4x`(cd5c240)는 main 미병합
 - v1 "밭길 따라 걷기" 구조 폐기(2026-12-03) · 트랙터 직접 운전 보류
 - 「여명까지」 가제 폐기 → 「한해 농사」
 
@@ -81,17 +148,22 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 - `index.html`·`style.css`·`main.js`(렌더러·루프·입력 배선·작품 로드)
 - `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `works/_tree.js`(배치 3 계약: 1학기 공용 씨앗·나무껍질·잎·가지 인스턴싱, 수치 `config.tree`) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
 - `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
-- `works/mXX.js` + `works/_placeholder.js` · 검증 `tools/shot/`
+- `works/mXX.js` + `works/_placeholder.js` — 배치 5부터 **main이 로드하지 않음**(배치 6 재사용 원천, `_tree.js` import 경로만 `../stages/_tree.js`로) · 검증 `tools/shot/`
+- C안 (배치 5): `src/stage-ctx.js`(계약 원문·`createStageCtx`·`skyPalette`) · `src/stage-host.js`(load·show·hide(dispose)·이웃 glb 프리페치·포인터 레이캐스트·render) · `src/perf.js`(`?perf` 오버레이·`__yof.perf.reset/read`) · `src/hub/previews.js`(8달 실루엣 자리표시를 메시 하나로 합침, 6월만 70 m) · `stages/_stage.js`(`createTracker`·`createWedge`·`createSkyDome`·`applyFog`·`createLights`·`createPost`(블룸 + 곱셈 비네트)·`buildStage`) · `stages/_placeholder.js` · `stages/m03~m12.js` · `stages/_tree.js` · 수치 `CONFIG.render`·`stageMove`·`stage`·`placeholder`·`previews`·`perf`
+- 텍스트 = `src/months.js`(`desc`·`hint`=관람·`algo`·`algoNote`, `ENTRY` 부제·안내)
 
 ## 6. 알려진 함정
 - GitHub Pages는 Jekyll이 `_`로 시작하는 파일을 뺀다 → 루트 `.nojekyll` 유지 (지우면 `works/_placeholder.js` 404로 작품 전부 로드 실패)
-- `?shot` URL = 스크린샷 전용(입구 생략 + `window.__yof`). `?shot&flow` = 입구부터 실제 입력
+- `?shot` URL = 스크린샷 전용(입구 생략 + `window.__yof`). `?shot&flow` = 입구부터 실제 입력. `?perf` = 성능 오버레이 (같이 써도 됨)
+- `__yof.goto('FIELD', m)`은 무대 load가 끝나야 `state === 'FIELD'` → `__yof.stageMonth === m`까지 기다릴 것
+- `renderer.info.memory`는 처음 그려질 때 올라감 → 누수 검사는 같은 달로 한 번 예열한 뒤 기준을 잼 (`shot.py --perf`). 무대 그림자 맵은 `light.shadow.dispose()` 해야 빠짐 (`createTracker`가 함)
+- `stages/_stage.js` 하늘 돔도 후처리 OutputPass에서 톤 매핑을 받음 → 덮개(CSS 지평선색)와 무대 하늘 색이 아주 조금 다름 (사용자 눈 확인)
 
 ## 7. 관련 스킬
 | 스킬 | 왜 |
 |---|---|
-| `design-works` | 밭별 작품 |
-| `design-camera` | 관람 동선 |
+| `design-works` | 달별 무대 (주인공·알고리즘) |
+| `design-camera` | 관람 동선·무대 진입/이탈 |
 | `project-state` | 열린 질문·다음 배치 |
 
-<!-- provenance: reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-03 (배치 2 기획: 밭 160 m) -->
+<!-- provenance: 기획서_v3_C안.md (YearOfFarming-wt) · reference/기획서_v2.md · 손글씨 제출본 2022218001 / synced_date: 2026-12-09 (배치 5 계약 구현: 무대 계약·호스트·_stage·perf·허브 미리보기) -->
