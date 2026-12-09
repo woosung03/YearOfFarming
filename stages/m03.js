@@ -17,7 +17,6 @@ const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const easeInOut = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const easeOutCubic = (k) => 1 - (1 - k) ** 3;
-const easeOutBack = (k, c) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
 /** 심장 박동 (0..1 위상 → 0..1): 쿵-쿵 두 번 */
 function heartbeat(phase) {
   const bump = (x, c, w) => Math.exp(-((x - c) * (x - c)) / (2 * w * w));
@@ -231,38 +230,69 @@ export async function load(ctx) {
   const rain = createRain(THREE, S.rain);
   scene.add(rain.mesh);
 
-  // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 숨김(맨 이랑) → 심은 뒤 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 돋음.
-  // 땅이 만든 InstancedMesh(stage_tufts_N)의 원래 행렬을 두고 크기만 0 → 1(튀어 오름)로 다시 씀 — 공용 _land.js 그대로
+  // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 맨 이랑 → 심은 뒤 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 물결처럼,
+  // 심은 새싹과 같은 모델(m03_sprout)·같은 자람(닫힌 눈이 흙을 밀고 올라옴 → 떡잎 펼침 → 떡잎 둘 + 본잎 눈)으로 서서히 돋음
+  // ("내가 심은 씨앗처럼 위로 서서히"). 자리 = 땅 이랑 새싹 층(stage_tufts_N — 이랑 꼭대기·구덩이 비킴)을 빌리고 그 층은 숨김
+  // — 공용 _land.js 그대로. InstancedMesh 하나 + 인스턴스 Shape Key(setMorphAt → morphTexture)
   const FS = S.fieldSprouts;
-  const fsMesh = scene.getObjectByName(`stage_tufts_${FS.layer}`);
-  const fsOrig = fsMesh ? fsMesh.instanceMatrix.array.slice(0, fsMesh.count * 16) : null;
-  const fsDelay = fsMesh ? new Float32Array(fsMesh.count) : null;
-  let fsT = -1, fsEnd = 0;      // −1 = 아직(숨김) · ≥ 0 = 돋기 시작 뒤 시간
-  if (fsMesh) fsMesh.visible = false;
+  const tufts = scene.getObjectByName(`stage_tufts_${FS.layer}`);
+  if (tufts) tufts.visible = false;
+  const fsN = tufts && sprout ? tufts.count : 0;
+  const fsX = new Float32Array(fsN * 3), fsYaw = new Float32Array(fsN * 2), fsS = new Float32Array(fsN), fsDelay = new Float32Array(fsN);
+  const pose = [0, 0, 0];
+  let field = null, fsMorph = null, fsT = -1, fsEnd = 0;      // fsT: −1 = 아직(숨김) · ≥ 0 = 돋기 시작 뒤 시간
+  if (fsN) {
+    const ta = tufts.instanceMatrix.array, r = mulberry32(311);
+    for (let i = 0; i < fsN; i++) {
+      fsX.set([ta[i * 16 + 12], ta[i * 16 + 13], ta[i * 16 + 14]], i * 3);
+      const a = r() * Math.PI * 2;
+      fsYaw[i * 2] = Math.cos(a); fsYaw[i * 2 + 1] = Math.sin(a);
+      fsS[i] = FS.scale[0] + r() * (FS.scale[1] - FS.scale[0]);
+    }
+    const mat = (sproutMat || sprout.material).clone();
+    mat.emissiveIntensity = FS.emissive;
+    field = new THREE.InstancedMesh(sprout.geometry, mat, fsN);
+    field.name = 'm03_field_sprouts';
+    field.frustumCulled = false;        // 처음 크기가 0이라 경계 구가 틀림 — 밭 하나라 그냥 그림
+    field.receiveShadow = true;
+    field.visible = false;
+    const c = new THREE.Color(), zero = { morphTargetInfluences: new Array(keys.length).fill(0) };
+    for (let i = 0; i < fsN; i++) {
+      field.setColorAt(i, c.setRGB(1, 1, 1).offsetHSL((r() - 0.5) * 0.03, 0, -r() * FS.tint));
+      field.setMorphAt(i, zero);
+    }
+    fsMorph = field.morphTexture.source.data.data;
+    scene.add(field);
+  }
   function startFieldSprouts() {
-    if (!fsMesh || fsT >= 0) return;
-    const r = mulberry32(311);
-    for (let i = 0; i < fsMesh.count; i++) {
-      const d = Math.hypot(fsOrig[i * 16 + 12] - px, fsOrig[i * 16 + 14] - zW);
+    if (!field || fsT >= 0) return;
+    const r = mulberry32(313);
+    for (let i = 0; i < fsN; i++) {
+      const d = Math.hypot(fsX[i * 3] - px, fsX[i * 3 + 2] - zW);
       fsDelay[i] = FS.delay + d / FS.speed + r() * FS.jitter;
       fsEnd = Math.max(fsEnd, fsDelay[i] + FS.dur);
     }
     fsT = 0;
     writeFieldSprouts();
-    fsMesh.visible = true;
+    field.visible = true;
   }
   function writeFieldSprouts() {
-    const a = fsMesh.instanceMatrix.array;
-    for (let i = 0; i < fsMesh.count; i++) {
-      const o = i * 16;
-      const k = clamp01((fsT - fsDelay[i]) / FS.dur);
-      const s = k > 0 ? Math.max(1e-3, easeOutBack(k, FS.overshoot)) : 1e-3;   // 0 크기는 법선이 NaN — 아주 작게
-      a[o] = fsOrig[o] * s; a[o + 1] = fsOrig[o + 1] * s; a[o + 2] = fsOrig[o + 2] * s;
-      a[o + 4] = fsOrig[o + 4] * s; a[o + 5] = fsOrig[o + 5] * s; a[o + 6] = fsOrig[o + 6] * s;
-      a[o + 8] = fsOrig[o + 8] * s; a[o + 9] = fsOrig[o + 9] * s; a[o + 10] = fsOrig[o + 10] * s;
-      a[o + 13] = fsOrig[o + 13] - FS.sink * (1 - Math.min(1, s));
+    const a = field.instanceMatrix.array, L = keys.length + 1, rel = sprout.geometry.morphTargetsRelative;
+    for (let i = 0; i < fsN; i++) {
+      const p = clamp01((fsT - fsDelay[i]) / FS.dur) * G;        // 심은 새싹과 같은 진행 0..G
+      sproutPose(p, pose);
+      const s = p > 0 ? fsS[i] * (0.3 + 0.7 * pose[0]) : 1e-3;   // 0 크기는 법선이 NaN — 아주 작게
+      const o = i * 16, cs = fsYaw[i * 2] * s, sn = fsYaw[i * 2 + 1] * s;
+      a[o] = cs; a[o + 1] = 0; a[o + 2] = -sn; a[o + 3] = 0;
+      a[o + 4] = 0; a[o + 5] = s; a[o + 6] = 0; a[o + 7] = 0;
+      a[o + 8] = sn; a[o + 9] = 0; a[o + 10] = cs; a[o + 11] = 0;
+      a[o + 12] = fsX[i * 3]; a[o + 13] = fsX[i * 3 + 1] - FS.sink * (1 - pose[0]); a[o + 14] = fsX[i * 3 + 2]; a[o + 15] = 1;
+      const m = i * L;
+      fsMorph[m] = rel ? 1 : 1 - pose[1] - pose[2];
+      fsMorph[m + 1] = pose[1]; fsMorph[m + 2] = pose[2];
     }
-    fsMesh.instanceMatrix.needsUpdate = true;
+    field.instanceMatrix.needsUpdate = true;
+    field.morphTexture.needsUpdate = true;
   }
 
   // ---------- 상태 ----------
@@ -445,13 +475,19 @@ export async function load(ctx) {
   }
 
   /** 새싹 Shape Key: 진행 0..open[0] 닫힌 눈이 자람 → open 떡잎 펼침(stage1) → grow 떡잎 둘 + 본잎 눈(stage2) */
+  /** 새싹 모양 (진행 0..G — 심은 새싹·밭 새싹이 같이 씀) → out = [눈 자람 0..1, stage1, stage2] */
+  function sproutPose(p, out) {
+    out[0] = easeOutCubic(clamp01(p / SP.open[0]));
+    if (p <= SP.grow[0]) { out[1] = easeInOut(clamp01((p - SP.open[0]) / (SP.open[1] - SP.open[0]))); out[2] = 0; }
+    else { const k = easeInOut(clamp01((p - SP.grow[0]) / (SP.grow[1] - SP.grow[0]))); out[1] = 1 - k; out[2] = k; }
+    return out;
+  }
   function applySprout() {
     if (!sprout) return;
-    const p = growP;
-    sprout.scale.setScalar(0.4 + 0.6 * easeOutCubic(clamp01(p / SP.open[0])));
+    sproutPose(growP, pose);
+    sprout.scale.setScalar(0.4 + 0.6 * pose[0]);
     keys.fill(0);
-    if (p <= SP.grow[0]) keys[0] = easeInOut(clamp01((p - SP.open[0]) / (SP.open[1] - SP.open[0])));
-    else { const k = easeInOut(clamp01((p - SP.grow[0]) / (SP.grow[1] - SP.grow[0]))); keys[0] = 1 - k; keys[1] = k; }
+    keys[0] = pose[1]; keys[1] = pose[2];
   }
 
   function finish() {

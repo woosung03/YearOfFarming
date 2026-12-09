@@ -56,10 +56,12 @@ export default {
   //   세대 1·2 = near(가까이, 씨앗이 트는 것) → 진행 stepAt을 넘으면 한 번 stepDur 동안 물러남 (이동 중에도 Esc·← → 이탈 가능 — design-camera)
   // autoRise = 다 자라 도장 뒤 단면에 있으면 이만큼 (s) 뒤 저절로 밭 위로 → 밭 새싹 물결이 끝 장면 (사용자 2026-12-10 ★ 승인)
   view: { dist: 6.2, eyeY: 0.3, lookY: -0.75, near: { dist: 3.6, lookY: -0.45 }, stepAt: 2, stepDur: 2.4, offX: 0.55, dur: 2.8, autoRise: 1.5 },
-  // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 맨 이랑 → 씨앗을 심고 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 물결처럼 돋음
-  //   layer = 땅 풀 무리 층 번호(src/config.js land.months[3].tufts[0] = 이랑 새싹, 메시 stage_tufts_0) · delay = 올라가기 시작 뒤 (s)
-  //   speed = 물결 속도 (m/s) · jitter = 포기마다 늦음 (s) · dur = 한 포기 돋는 시간 (s) · overshoot = 튀어 오름(easeOutBack) · sink = 처음 땅속 깊이 (m)
-  fieldSprouts: { layer: 0, delay: 0.8, speed: 3.0, jitter: 0.6, dur: 0.9, overshoot: 1.5, sink: 0.06 },
+  // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 맨 이랑 → 심은 뒤 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 물결처럼,
+  //   심은 새싹과 같은 모델·같은 자람 곡선(sprout)으로 서서히 돋음 ("내가 심은 씨앗처럼 위로 서서히")
+  //   layer = 자리를 빌릴 땅 풀 무리 층(src/config.js land.months[3].tufts[0] = 이랑 새싹, 메시 stage_tufts_0 — 숨김)
+  //   delay = 올라가기 시작 뒤 (s) · speed = 물결 속도 (m/s) · jitter = 포기마다 늦음 (s) · dur = 한 포기가 닫힌 눈 → 떡잎 둘까지 (s)
+  //   scale = 포기 크기(모델 그대로 = 1, 심은 새싹 = 1.3) · sink = 눈이 처음 묻힌 깊이 (m) · emissive = 떡잎 빛(심은 새싹 0.12보다 약하게) · tint = 포기마다 어두워짐
+  fieldSprouts: { layer: 0, delay: 0.8, speed: 3.0, jitter: 0.8, dur: 6.0, scale: [0.55, 0.8], sink: 0.08, emissive: 0.06, tint: 0.12 },
   // 새싹 Shape Key (m03_sprout): 진행 0..gens → 닫힌 눈 → stage1(떡잎 펼침) → stage2(떡잎 둘 + 본잎 눈)
   sprout: { open: [1.2, 2.6], grow: [2.6, 4.0], emissive: 0.12 },
   // 물기 (분위기): 단면 앞 평면 입자가 컬 노이즈를 따라 흐르다 가까운 뿌리 끝으로 끌려가 스며듦
