@@ -5,7 +5,7 @@ export const CONFIG = Object.freeze({
   // --- 공간 (design-overview §2-3) ---------------------------------------
   layout: Object.freeze({
     yardR: 15,              // 중앙 원형 마당 반지름 (m)
-    outerR: 160,            // 밭 바깥 반지름 (m) — 배치 2: 60 → 160 (밭 중심 MID_R = 87.5)
+    outerR: 38,             // 밭 바깥 반지름 (m) — 하늘 섬 (사용자 2026-12-09: 문 뒤를 지움, 160 → 38. 밭 중심 MID_R = 26.5)
     sectorDeg: 45,          // 부채꼴 각도
     // 12시 = 3월, 시계방향. 인덱스 i의 중심 방향 = i * 45° (위에서 볼 때 -Z가 12시)
     months: Object.freeze([3, 4, 5, 6, 9, 10, 11, 12]),
@@ -23,7 +23,7 @@ export const CONFIG = Object.freeze({
     // far: 하늘 돔(src/sky.js) = 원점 중심 반지름 far × 0.9 → 카메라가 원점에서 0.1 × far 넘게 떨어지면
     //      반대편 돔이 far 밖으로 잘려 검게 보인다 (배치 2: 1200 → 2400, SELECT 카메라 = 원점에서 ≈ 186 m)
     fov: 45, near: 0.1, far: 2400,
-    introStartY: 560,       // 정수리 부감 — 160 m 원 + 울타리 전체가 화면에 들어오는 높이
+    introStartY: 170,       // 정수리 부감 — 하늘 섬(반지름 40) 전체 + 둘레 구름이 화면에 들어오는 높이 (160 m 밭 땐 560)
     introDur: 6.0,
     introSkipDur: 1.0,
     intro: Object.freeze({
@@ -33,9 +33,9 @@ export const CONFIG = Object.freeze({
       easeTwist: 'inOutCubic',
     }),
     // SELECT: 마당 중심 축, 카메라 = 정면 밭 반대쪽으로 back m 물러나 높이 y, 시선 = 정면 반지름 lookR 지면
-    //   → 정면 부채꼴 15~160 전체 + 양옆 밭 일부, 헛간 = 화면 아래 가운데(하단 달 안내 바로 위)
+    //   → 정면 문 + 양옆 문, 헛간 = 화면 아래 가운데(하단 달 안내 바로 위), 섬 너머 구름 바다·하늘
     //   (sky.js가 select.y를 안개 기준 높이로 읽음 — 키 이름 유지)
-    select: Object.freeze({ back: 110, y: 150, lookR: 57 }),
+    select: Object.freeze({ back: 58, y: 46, lookR: 20 }),   // 하늘 섬 [초안 — 스크린샷 조정] (160 m 밭 땐 110·150·57)
     rotateDur: 1.2,
     rotateEase: 'inOutCubic',
     dragPxPerSector: 220,   // 드래그 이 픽셀만큼 = 45°
@@ -100,18 +100,18 @@ export const CONFIG = Object.freeze({
     shadow: Object.freeze({
       mapSize: 1024,        // C안 허브 예산 1장 1024 (배치 4까지 2048)
       // 배치 2 (밭 160 m): 그림자 카메라가 바라보는 밭을 따라감. 중심 = heading 방향 MID_R × follow (0 = 원점 고정)
-      follow: 0.92,         // → 중심 ≈ 80 m: 헛간(원점)부터 바깥 호(160)까지
-      extent: 92,           // 그림자 카메라 반폭 (m) — 텍셀 ≈ 9 cm
-      dist: 150,            // 태양 위치 = 그림자 중심에서 이 거리
-      depth: 135,           // near/far = dist ∓ depth (낮은 태양 14°에서도 extent를 덮게)
+      follow: 0,            // 하늘 섬: 원점 고정 (섬 전체가 extent 안)
+      extent: 46,           // 그림자 카메라 반폭 (m) — 섬 반지름 40 + 기둥 그림자, 텍셀 ≈ 9 cm
+      dist: 110,            // 태양 위치 = 그림자 중심에서 이 거리
+      depth: 100,           // near/far = dist ∓ depth
       bias: -0.0003, normalBias: 0.06,
     }),
   }),
 
   // --- 지면 색 (tools/Blender/common/palette.py와 같은 값) ----------------
   ground: Object.freeze({
-    yard: '#8A6E52',
-    path: '#7A5E44',
+    yard: '#CFC6B4',          // 하늘 섬: 흰 돌 마당 (배치 5까지 흙 #8A6E52)
+    path: '#BDB3A0',          // 부채꼴 경계 돌 줄눈 (배치 5까지 흙길 #7A5E44)
     sectors: Object.freeze(['#A8C878', '#9C8466', '#6F7A4E', '#3F6E35', '#C9A24A', '#8A5A34', '#B8C2C8', '#EEF1F4']),
     highlight: 0.18,          // SELECT 정면 밭 밝기 가산
   }),
@@ -167,38 +167,33 @@ export const CONFIG = Object.freeze({
     }),
   }),
 
-  // --- 월드 디테일 (wt-b): 풀·울타리·바깥 땅 --------------------------------
+  // --- 월드 디테일 ------------------------------------------------------------
   world2: Object.freeze({
-    farR: 1150,               // 바깥 땅 반지름 — 배치 2: FIELD에서 camera.far(1200) 안쪽까지
-    farColor: '#6A6450',      // 바깥 땅 기본색 (계절색이 tint만큼 섞임) [초안]
-    farTint: 0.1,
-    openTint: 0.45,            // 바깥 울타리 없는 밭(9월)의 계절색이 지평선 쪽으로 이어지는 세기
-    openReach: 1.2,           // 그 쐐기는 배경색으로 번지는 거리가 이 배율만큼 멀다
-    fadeR: Object.freeze([130, 260, 900]),  // 바깥 땅: r0~r1 안개색으로, r1~r2 배경색(하늘 가운데색)으로 — 배치 2: 울타리(160)에서 이미 살짝 흐림
     groundNoise: 0.07,        // 지면 정점 색 노이즈 ±
-    // 풀 = Poisson Disk(#20) 포기 배치: 포기 중심끼리 minDist 이상 → 뭉침·빈틈 없는 분포, 포기마다 잎 몇 장 (배치 2)
-    grass: Object.freeze({
-      yard: Object.freeze({ minDist: 0.42, band: Object.freeze([-1.3, 1.7]), blades: Object.freeze([3, 5]) }),   // 마당 가장자리 띠 (yardR 기준 안/밖 m)
-      path: Object.freeze({ minDist: 0.62, band: 1.5, blades: Object.freeze([5, 2]) }),   // 흙길 한쪽 띠 폭 (m), 잎 수 = 길가 → 띠 끝
-      tuft: 0.16,             // 포기 안 잎 흩어짐 반지름 (m)
-      sparseMonths: Object.freeze([9]),   // 이 달 쪽 길가 풀은 마당 근처만 (m09 fBm 대지가 위에 얹힘)
-      sparseReach: 10,        // 그 달 길가 풀이 마당 가장자리에서 이만큼만 (m)
-      maxBlades: 40000,       // 잎 예산 (넘으면 잘라냄)
-      height: Object.freeze([0.35, 0.8]),
-      width: 0.09,
-      // 달별 풀색 (마당 둘레는 가까운 두 달 사이 보간) [초안]
-      colors: Object.freeze(['#93B85C', '#8C8A60', '#6E8442', '#3F7A31', '#D3B25C', '#9C6C3A', '#AEBBB4', '#E6ECF0']),
-      wind: Object.freeze([0.10, 0.02, 0.06, 0.08, 0.32, 0.18, 0.04, 0.04]),   // 끝 흔들림 (m) — 4 무풍, 9 마른 풀 바람
-      windSpeed: 1.7,
-    }),
-    fence: Object.freeze({
-      skipMonths: Object.freeze([9]),   // 바깥 울타리 없음 (m09 대지가 지평선까지)
-      offset: 0.4,            // 밭 바깥 반지름에서 바깥으로
-      spacing: 2.6,           // 기둥 간격 (m)
-      postH: 1.15, postW: 0.14,
-      rails: Object.freeze([0.42, 0.86]),
-      railH: 0.09, railD: 0.05,
-      color: '#6E4D30',
+  }),
+
+  // --- 하늘 섬 (사용자 2026-12-09 "문과 문 밑 공간만 남기고 뒤를 지움", ★ 떠 있는 섬) [초안] ---
+  //   흰 돌 원형 단 + 가장자리 돌 테두리·돌기둥 8개 + 아래로 좁아지는 바위 밑동 + 떠 있는 바위 + 구름 바다
+  island: Object.freeze({
+    rimR: 40,               // 돌 테두리 바깥 반지름 (밭은 layout.outerR까지)
+    rimH: 0.35,             // 테두리 높이 (지면 위)
+    lipH: 1.6,              // 테두리 돌 띠가 지면 아래로 내려오는 깊이
+    stone: '#D9D2C3', stoneDark: '#B9AF9C',
+    rock: Object.freeze(['#8C7A64', '#5E4E40', '#3E332B']),   // 밑동 위 → 아래
+    depth: 46,              // 밑동 깊이 (m)
+    tipR: 2.5,              // 밑동 끝 반지름
+    jag: 0.16,              // 밑동 울퉁불퉁 (반지름 비율)
+    pillar: Object.freeze({ r: 39, h: 5.2, radius: 0.55, cap: '#E6D3A0' }),   // 부채꼴 경계 위 8개, 기둥머리 금빛 돌
+    rocks: Object.freeze({ count: 7, r: Object.freeze([52, 86]), y: Object.freeze([-26, -4]), size: Object.freeze([2.2, 6]), seed: 77 }),
+    clouds: Object.freeze({
+      y: -30,               // 구름 바다 높이
+      radius: 1100,
+      scale: 0.006,         // 무늬 크기 (1/m)
+      speed: 0.012,         // 흐름 (무늬 단위/s)
+      cover: 0.4,           // 구름 덮임 문턱 (낮을수록 빽빽)
+      fade: Object.freeze([260, 900]),   // 카메라 거리: 이 사이에서 하늘 배경색으로
+      light: 0.55,          // 밝은 면 = 지평선색을 흰빛 쪽으로
+      shade: 0.42,          // 그늘 = 하늘 가운데색 어둡게
     }),
   }),
 
@@ -797,7 +792,7 @@ export const CONFIG = Object.freeze({
   stageMove: Object.freeze({
     // 문 진입 (사용자 2026-12-09 "달마다 빛나는 문"): 허브 곡선이 그 달 문 앞(눈높이)에서 멈추고,
     // 문이 열리며 카메라가 문간을 지나 문빛(덮개)에 잠긴 뒤 무대로. 포즈 = 문 앞 doorFront · 문 너머 doorThrough (camera.js)
-    drop: Object.freeze({ dur: 2.6, c1: Object.freeze({ y: 12, s: 30 }), c2: Object.freeze({ y: -40, s: 24 }) }),   // SELECT → 문 앞 (헛간 위 ≥ 19 m 지나감)
+    drop: Object.freeze({ dur: 2.4, c1: Object.freeze({ y: 14, s: 26 }), c2: Object.freeze({ y: -8, s: 16 }) }),   // SELECT → 문 앞 (헛간 위 ≥ 18 m 지나감 — 하늘 섬 SELECT 기준)
     pass: Object.freeze({ dur: 1.0, ease: 'in', veilFrom: 0.3, veilTo: 0.95 }),   // 문 앞 → 문 너머: 점점 빨라지며 빛에 잠김
     back: Object.freeze({ dur: 1.0, ease: 'out', veilTo: 0.6 }),                    // 문 너머 → 문 앞 (RISE): 빛에서 뒤로 빠져나옴
     rise: Object.freeze({ dur: 2.2 }),                                               // 문 앞 → SELECT (drop 곡선 거꾸로)
@@ -847,21 +842,6 @@ export const CONFIG = Object.freeze({
   placeholder: Object.freeze({
     hero: Object.freeze({ size: 2.4, y: 2.2, spin: 0.35, glow: 1.6 }),
     camera: Object.freeze({ position: Object.freeze([0, 9, 24]), target: Object.freeze([0, 1.6, 0]) }),
-  }),
-  // 허브 정지 미리보기 자리표시 (src/hub/previews.js — 배치 6에서 달마다 저폴리 glb로 교체)
-  //   kind: tree | post | box | plow | hut, h = 높이 (m). 6월만 크게 (1학기 세계수가 농장 위로)
-  previews: Object.freeze({
-    color: '#2E2A26',
-    items: Object.freeze([
-      Object.freeze({ month: 3, kind: 'tree', h: 3 }),
-      Object.freeze({ month: 4, kind: 'tree', h: 9 }),
-      Object.freeze({ month: 5, kind: 'tree', h: 16 }),
-      Object.freeze({ month: 6, kind: 'tree', h: 70 }),
-      Object.freeze({ month: 9, kind: 'post', h: 4 }),
-      Object.freeze({ month: 10, kind: 'box', h: 7 }),
-      Object.freeze({ month: 11, kind: 'plow', h: 2.5 }),
-      Object.freeze({ month: 12, kind: 'hut', h: 5 }),
-    ]),
   }),
   // ?perf 오버레이·tools/shot --perf (design-overview §2-7)
   perf: Object.freeze({
