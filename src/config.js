@@ -194,6 +194,8 @@ export const CONFIG = Object.freeze({
     tipR: 2.5,              // 밑동 끝 반지름
     jag: 0.16,              // 밑동 울퉁불퉁 (반지름 비율)
     pillar: Object.freeze({ r: 39, h: 5.2, radius: 0.55, cap: '#E6D3A0' }),   // 부채꼴 경계 위 8개, 기둥머리 금빛 돌
+    // 돌 테두리 눈금 12개 (사용자 2026-12-10 — 일반 시계 모티프, 금빛 줄눈). heading 0(3월 문)부터 30°마다, major마다 길게
+    ticks: Object.freeze({ count: 12, major: 3, len: Object.freeze([1.3, 1.9]), width: Object.freeze([0.4, 0.7]), h: 0.05, color: '#D9B45A' }),
     rocks: Object.freeze({ count: 7, r: Object.freeze([52, 86]), y: Object.freeze([-26, -4]), size: Object.freeze([2.2, 6]), seed: 77 }),
     clouds: Object.freeze({
       y: -30,               // 구름 바다 높이
@@ -838,6 +840,12 @@ export const CONFIG = Object.freeze({
     post: Object.freeze({
       bloom: Object.freeze({ strength: 0.55, radius: 0.4, threshold: 0.9 }),   // 빛나는 것만 (밝기 문턱)
       vignette: Object.freeze({ amount: 0.38, start: 0.45 }),   // 가장자리 곱셈 어둡게: 화면 가운데에서 start(대각 비율)부터 amount까지
+    }),
+    // 분위기 (기획서 v3 §10 결정 2 — 사용자 2026-12-10 ★): 땅은 그대로, 하늘 섬 분위기만. buildStage opts.mood로 달마다 덮어씀(false = 끔)
+    mood: deepFreeze({
+      pastel: { amount: 0.22, top: '#C7B9E6', mid: '#E4D6EE', horizon: '#F5E9D8' },   // 그 달 하늘 3색을 파스텔 쪽으로 (안개도 같은 지평선색)
+      motes: { count: 360, r: 30, y: [0.4, 9], size: 0.07, maxPx: 6, opacity: 0.42, color: '#FFF2CF', drift: 0.6, speed: 0.12, seed: 515 },   // 떠다니는 빛 입자 (GPU 이동, 블룸 문턱 아래)
+      rocks: { count: 6, r: [260, 360], arc: 1.2, elev: [0.025, 0.07], size: [4, 10], color: '#6C6880', mix: 0.55, bob: 0.8, bobSpeed: 0.12, seed: 91 },   // 먼 하늘 떠 있는 바위 실루엣 (관람자 앞 −Z 쪽 ±arc rad, 안개 안 받음 → 지평선색과 섞어 공기 원근)
     }),
   }),
   // 무대 땅 (stages/_land.js — 사용자 2026-12-09 "원을 자른 일부분이 아니라 그냥 땅을 가꾸는 모습", "평지 말고 월별 상태에 따라 다르게, 계절이 변하는 것처럼")

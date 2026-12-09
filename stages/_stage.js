@@ -10,9 +10,12 @@
 //   createLights(ctx, scene, { radius, sunElev?, sunAzimuth?, intensity? })
 //       → { hemi, key, rim }  키 = 그 달 태양(고도 = CONFIG.sky.sunElev, 최소 lightMinElev), 그림자 맵 1장을 무대 크기에 맞춤
 //   createPost(ctx, scene, opts?)                → { render(renderer, camera), resize(w, h), dispose() }
+//   skyColors(ctx, opts?)                        → { top, mid, horizon } THREE.Color — 그 달 하늘 3색 + 파스텔 분위기(mood.pastel)
+//   createMood(ctx, opts?)                       → Group  (떠다니는 빛 입자 + 먼 하늘 떠 있는 바위 실루엣 — 기획서 v3 §10 결정 2)
 //   buildStage(ctx, opts?)                       → { scene, land, lights, post, tracker } — 위를 한 번에 (자리표시·달 무대 출발점)
 import * as THREE from 'three';
 import { createLand } from './_land.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -87,16 +90,27 @@ const domeFragment = /* glsl */`
     #include <colorspace_fragment>
   }`;
 
-export function createSkyDome(ctx, opts = {}) {
-  const S = { ...ctx.config.stage, ...opts };
+/** 그 달 하늘 3색 (opts로 바꾼 색 우선) → 파스텔 쪽으로 mood.pastel.amount만큼. pastel = false면 그대로 */
+export function skyColors(ctx, opts = {}, pastel = ctx.config.stage.mood.pastel) {
   const p = ctx.sky.palette;
-  const hor = new THREE.Color(opts.horizon ?? p.horizon);
+  const out = {};
+  for (const k of ['top', 'mid', 'horizon']) {
+    out[k] = new THREE.Color(opts[k] ?? p[k]);
+    if (pastel && pastel.amount > 0) out[k].lerp(new THREE.Color(pastel[k]), pastel.amount);
+  }
+  return out;
+}
+
+export function createSkyDome(ctx, opts = {}, pastel) {
+  const S = { ...ctx.config.stage, ...opts };
+  const C = skyColors(ctx, opts, pastel);
+  const hor = C.horizon;
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(S.skyRadius, 32, 16),
     new THREE.ShaderMaterial({
       uniforms: {
-        uTop: { value: new THREE.Color(opts.top ?? p.top) },
-        uMid: { value: new THREE.Color(opts.mid ?? p.mid) },
+        uTop: { value: C.top },
+        uMid: { value: C.mid },
         uHor: { value: hor },
         uBelow: { value: hor.clone() },   // 지평선 아래 = 지평선색 (안개와 같은 색 → 무대가 떠 있는 느낌)
       },
@@ -112,11 +126,125 @@ export function createSkyDome(ctx, opts = {}) {
   return dome;
 }
 
-export function applyFog(ctx, scene, opts = {}) {
+export function applyFog(ctx, scene, opts = {}, pastel) {
   const S = { ...ctx.config.stage, ...opts };
-  const hor = new THREE.Color(opts.horizon ?? ctx.sky.palette.horizon);
+  const hor = skyColors(ctx, opts, pastel).horizon;
   scene.fog = new THREE.Fog(hor, S.fogNear, S.fogFar);
   scene.background = hor.clone();
+}
+
+// ---------- 분위기 (기획서 v3 §10 결정 2, 사용자 2026-12-10) ----------
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const moteVertex = /* glsl */`
+  uniform float uTime, uSize, uDrift, uSpeed, uMax;
+  attribute vec4 aSeed;
+  varying float vTw;
+  void main() {
+    vec3 p = position;
+    float t = uTime * uSpeed + aSeed.w * 6.2831;
+    p.x += sin(t * 0.9 + aSeed.x * 4.0) * uDrift;
+    p.z += cos(t * 0.7 + aSeed.y * 4.0) * uDrift;
+    p.y += sin(t * 0.5 + aSeed.z * 6.2831) * uDrift * 0.7;
+    vTw = 0.55 + 0.45 * sin(uTime * (0.6 + aSeed.x) + aSeed.y * 6.2831);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_PointSize = min(uSize * 900.0 / max(-mv.z, 0.5), uMax);
+    gl_Position = projectionMatrix * mv;
+  }`;
+const moteFragment = /* glsl */`
+  uniform vec3 uColor; uniform float uOpacity;
+  varying float vTw;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    float a = smoothstep(1.0, 0.0, d);
+    a *= a;
+    gl_FragColor = vec4(uColor, a * uOpacity * vTw);
+    #include <colorspace_fragment>
+  }`;
+
+/** 떠다니는 빛 입자 + 먼 하늘 떠 있는 바위. opts = CONFIG.stage.mood 덮어쓰기 ({ motes: false } 등) */
+export function createMood(ctx, opts = {}) {
+  const D = ctx.config.stage.mood;
+  const M = { motes: opts.motes === false ? null : { ...D.motes, ...(opts.motes || {}) },
+    rocks: opts.rocks === false ? null : { ...D.rocks, ...(opts.rocks || {}) } };
+  const group = new THREE.Group();
+  group.name = 'stage_mood';
+  const clock = { t0: performance.now() };
+
+  if (M.motes && M.motes.count > 0) {
+    const m = M.motes, r = rng(m.seed);
+    const pos = new Float32Array(m.count * 3), seed = new Float32Array(m.count * 4);
+    for (let i = 0; i < m.count; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * m.r;
+      pos[i * 3] = Math.cos(a) * d;
+      pos[i * 3 + 1] = m.y[0] + r() * (m.y[1] - m.y[0]);
+      pos[i * 3 + 2] = Math.sin(a) * d;
+      for (let k = 0; k < 4; k++) seed[i * 4 + k] = r();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uSize: { value: m.size }, uDrift: { value: m.drift }, uSpeed: { value: m.speed }, uMax: { value: m.maxPx },
+        uColor: { value: new THREE.Color(m.color) }, uOpacity: { value: m.opacity },
+      },
+      vertexShader: moteVertex, fragmentShader: moteFragment,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    });
+    const pts = new THREE.Points(geo, mat);
+    pts.name = 'stage_mood_motes';
+    pts.frustumCulled = false;
+    pts.raycast = () => {};
+    pts.onBeforeRender = () => { mat.uniforms.uTime.value = (performance.now() - clock.t0) / 1000; };
+    group.add(pts);
+  }
+
+  if (M.rocks && M.rocks.count > 0) {
+    const k = M.rocks, r = rng(k.seed);
+    const parts = [];
+    for (let i = 0; i < k.count; i++) {
+      const s = k.size[0] + r() * (k.size[1] - k.size[0]);
+      const g = new THREE.IcosahedronGeometry(1, 1);
+      const p = g.attributes.position;
+      for (let v = 0; v < p.count; v++) {
+        let x = p.getX(v), y = p.getY(v), z = p.getZ(v);
+        // 같은 꼭짓점(면마다 복사본)은 같은 값으로 흔들어야 틈이 안 생김 → 위치 해시
+        const hsh = Math.abs(Math.sin(x * 12.99 + y * 78.23 + z * 37.71 + i * 1.7) * 43758.55) % 1;
+        const j = 0.82 + 0.3 * hsh;
+        if (y > 0.2) y = 0.25 + (y - 0.2) * 0.25;          // 윗면 = 평평한 땅
+        else y = y * (2.0 + 0.8 * hsh);                       // 아래 = 뾰족하게 매달린 흙덩이
+        p.setXYZ(v, x * j * 1.3, y, z * j * 1.3);
+      }
+      const a = (r() * 2 - 1) * k.arc;                       // −Z(관람자 앞) 기준
+      const d = k.r[0] + r() * (k.r[1] - k.r[0]);
+      const e = k.elev[0] + r() * (k.elev[1] - k.elev[0]);
+      g.scale(s, s, s).rotateY(r() * Math.PI * 2)
+        .translate(Math.sin(a) * d, Math.tan(e) * d, -Math.cos(a) * d);
+      parts.push(g.index ? g.toNonIndexed() : g);
+    }
+    const geo = mergeGeometries(parts, false);
+    parts.forEach((x) => x.dispose());
+    geo.computeVertexNormals();
+    const col = new THREE.Color(k.color).lerp(skyColors(ctx, opts.sky || {}, opts.pastel).horizon, k.mix);
+    const rocks = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, fog: false }));
+    rocks.name = 'stage_mood_rocks';
+    rocks.raycast = () => {};
+    rocks.onBeforeRender = () => {
+      rocks.position.y = Math.sin((performance.now() - clock.t0) / 1000 * k.bobSpeed * Math.PI * 2) * k.bob;
+      rocks.updateMatrixWorld();
+    };
+    group.add(rocks);
+  }
+  return group;
 }
 
 // ---------- 조명 ----------
@@ -204,14 +332,18 @@ export function createPost(ctx, scene, opts = {}) {
 
 // ---------- 한 번에 ----------
 /**
- * opts = { land?: createLand opts | false, sky?: {top,mid,horizon} , fog?: {fogNear,fogFar}, light?: createLights opts, post?: false | createPost opts }
+ * opts = { land?: createLand opts | false, sky?: {top,mid,horizon} , fog?: {fogNear,fogFar}, light?: createLights opts, post?: false | createPost opts,
+ *         mood?: false | { pastel?: false | {amount,top,mid,horizon}, motes?: false | {...}, rocks?: false | {...} } }
  */
 export function buildStage(ctx, opts = {}) {
   const tracker = createTracker();
   const scene = new THREE.Scene();
   scene.name = `stage_m${String(ctx.month).padStart(2, '0')}`;
-  applyFog(ctx, scene, { ...(opts.sky || {}), ...(opts.fog || {}) });
-  scene.add(createSkyDome(ctx, opts.sky || {}));
+  const mood = opts.mood === false ? { pastel: false, motes: false, rocks: false } : (opts.mood || {});
+  const pastel = mood.pastel === false ? false : { ...ctx.config.stage.mood.pastel, ...(mood.pastel || {}) };
+  applyFog(ctx, scene, { ...(opts.sky || {}), ...(opts.fog || {}) }, pastel);
+  scene.add(createSkyDome(ctx, opts.sky || {}, pastel));
+  scene.add(createMood(ctx, { ...mood, pastel, sky: opts.sky }));
   const land = opts.land === false ? null : createLand(ctx, opts.land || {});
   if (land) scene.add(land.group);
   const lights = createLights(ctx, scene, { radius: land?.fieldR, ground: land?.state.grass, ...(opts.light || {}) });

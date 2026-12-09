@@ -145,6 +145,25 @@ function pillarGeometry() {
   return g;
 }
 
+/** 테두리 윗면 눈금 (금빛 줄눈) — 한 메시, 정점색 */
+function tickGeometry() {
+  const T = I.ticks;
+  const gold = new THREE.Color(T.color);
+  const mid = (L.outerR + I.rimR) / 2;
+  const parts = [];
+  for (let k = 0; k < T.count; k++) {
+    const big = k % T.major === 0 ? 1 : 0;
+    const h = (k / T.count) * Math.PI * 2;
+    const g = nonIndexed(new THREE.BoxGeometry(T.width[big], T.h, T.len[big]))
+      .translate(0, I.rimH + T.h / 2, -mid)
+      .rotateY(-h);
+    parts.push(paint(g, (x, y, z, out) => out.copy(gold)));
+  }
+  const g = mergeGeometries(parts, false);
+  parts.forEach((x) => x.dispose());
+  return g;
+}
+
 const CLOUD_VERT = /* glsl */ `
   varying vec3 vWorld;
   void main() {
@@ -202,6 +221,8 @@ export function createIsland(scene) {
   const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
   add(undersideGeometry(), rockMat, { receive: false });
   add(rocksGeometry(), rockMat, { receive: false });
+
+  add(tickGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }));
 
   // 돌기둥 8개: 부채꼴 경계 위 (문 = 부채꼴 중심선, 기둥 = 그 사이)
   const pillars = new THREE.InstancedMesh(pillarGeometry(), stoneMat, SECTOR_COUNT);
