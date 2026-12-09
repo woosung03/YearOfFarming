@@ -27,7 +27,8 @@ description: >-
 | 315° | 12 | 겨울 새벽 | #1B2A55 → #F2A6A0 → #FFD98A | 눈 |
 - 12월 해 뜨는 쪽 = **12월 밭 너머 지평선**(heading 315°)이 #FFD98A, 그 위 #F2A6A0, 천정 #1B2A55 (3색 원본 복원, 배치 1)
 - 하늘 = **방향 파노라마**: 돔의 각 방향에 그 방향 달의 [천정·가운데·지평선] 3색, 달 사이 smoothstep 보간 → 회전하면 하늘이 같이 돌고 옆 달 하늘이 화면 끝에 미리 보인다. 조명·안개·태양은 바라보는 방향으로 같은 보간 (배치 1)
-- SELECT 부감은 화면 위쪽이 하늘이 아니라 바깥 땅 → 바깥 땅이 반지름 따라 안개색 → 하늘 가운데색으로 번져 하늘 그라디언트를 대신한다 (배치 1)
+- **하늘 섬 (사용자 2026-12-09)**: 바깥 땅·풀·울타리 삭제 → SELECT 위쪽 = 구름 바다(`src/hub/island.js`, 밝은 면 = 지평선색 → 흰빛 55%, 그늘 = 가운데색 × 0.58, 260~900 m에서 `BACKDROP`색으로). 그림자 = 원점 고정·반폭 46(섬 전체). 날씨는 섬 위 부채꼴(15~38) 안
+- (옛) SELECT 부감은 화면 위쪽이 하늘이 아니라 바깥 땅 → 바깥 땅이 반지름 따라 안개색 → 하늘 가운데색으로 번져 하늘 그라디언트를 대신한다 (배치 1)
 - 밤 쪽(10·11·12) 하늘에 별 (FIELD에서 보임)
 - INTRO 시작 하늘 = 중립 새벽색
 - 지면: 마당은 공통 흙색. 부채꼴만 계절색(3 새싹 연두 · 4 마른 흙 · 5 탁한 초록 · 6 진초록 · 9 황금 · 10 낙엽 갈색 · 11 서리 · 12 눈) → 부감에서 계절이 도는 원 그래프
@@ -69,7 +70,7 @@ description: >-
 - 그림자: 그림자 중심 = heading 방향 `MID_R × shadow.follow`(텍셀 단위로 맞춤), 키 라이트 = 그 중심에서 `shadow.dist` 거리, 그림자 카메라 ±`extent` · near/far = dist ∓ depth, 태양 고도는 그림자용으로 `lightMinElev`(14°) 아래로 안 내려감
 - `src/weather.js` — `createWeather(scene)` → `update(f, intro, camY, mult)`. 시스템 하나 = `THREE.Points` 하나(종류 = 셰이더 define: rain·mist·dust·haze·straw·leaf·frost·snow), 움직임은 전부 정점 셰이더(시간 uniform) → CPU 갱신 없음. 위치 = 밭 부채꼴 극좌표(결정적 난수라 스크린샷 고정), 점 크기 하한 `minPx`. 11월 서리 자람(`updateFrost`)·성에 반짝이도 여기서
 - `src/frost.js` (배치 2) — 11월 서리 DLA: `runDLA` 제너레이터를 `sliceMs`씩 setTimeout으로 나눠 계산(로드·화면 안 막음) → 텍스처(R 성에, G 붙은 순서) + 월드→uv 행렬. `applyFrost(재질)` = world.js 11월 부채꼴 MeshStandardMaterial onBeforeCompile(색 섞기 + 막 붙은 끝 발광), `createFrostSparkles()`, `updateFrost(f, intro, dt)`
-- `src/world.js` — 마당·부채꼴(정점 색 노이즈, 11월은 `applyFrost`)·흙길(polygonOffset)·바깥 땅 고리(밭과 안 겹침, 반지름 따라 안개색 → `BACKDROP`색, 9월 쐐기는 계절색이 바깥으로 이어짐)·풀(`poissonDisk` 포기 → InstancedMesh, project_vertex에 바람 주입)·울타리(기둥·가로대 InstancedMesh). `BACKDROP` uniform은 sky.js가 매 프레임 채움
+- (하늘 섬 이후) `src/world.js` = 흰 돌 마당·부채꼴·경계 돌 줄눈만, 섬 나머지 = `src/hub/island.js`. 아래는 옛 구성: `src/world.js` — 마당·부채꼴(정점 색 노이즈, 11월은 `applyFrost`)·흙길(polygonOffset)·바깥 땅 고리(밭과 안 겹침, 반지름 따라 안개색 → `BACKDROP`색, 9월 쐐기는 계절색이 바깥으로 이어짐)·풀(`poissonDisk` 포기 → InstancedMesh, project_vertex에 바람 주입)·울타리(기둥·가로대 InstancedMesh). `BACKDROP` uniform은 sky.js가 매 프레임 채움
 - 값 = `src/config.js` `sky`(colors 3색·stars·fogNear/Far·fogHeightGain·fogScale·sunElev·sunIntensity·lightMinElev·intro*·backdropY·shadow{follow·extent·dist·depth})·`ground`·`lights`·`weather`(systems·minPx·frost{DLA·자람·반짝이})·`world2`(바깥 땅·풀{yard·path·tuft·sparse·maxBlades}·울타리)
 
 ## 6. 알려진 함정

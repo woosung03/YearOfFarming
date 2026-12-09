@@ -1,5 +1,5 @@
 // 「한해 농사」 진입점: 렌더러·허브 씬·무대 호스트·루프·입력 배선 (C안 — design-overview §2-0).
-// 허브 = 원 그래프(src/) + 정지 미리보기(src/hub/). 달 무대 = stages/mXX.js — 들어갈 때 load, 나올 때 dispose.
+// 허브 = 하늘 섬 위 원 그래프(src/world.js) + 섬·문(src/hub/). 달 무대 = stages/mXX.js — 들어갈 때 load, 나올 때 dispose.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CONFIG } from './src/config.js';
@@ -8,7 +8,7 @@ import { createWorld } from './src/world.js';
 import { createSky } from './src/sky.js';
 import { createBarn } from './src/barn.js';
 import { createUI } from './src/ui.js';
-import { createPreviews } from './src/hub/previews.js';
+import { createIsland } from './src/hub/island.js';
 import { createDoors, doorLightColor } from './src/hub/doors.js';
 import { createStageHost } from './src/stage-host.js';
 import { createPerf } from './src/perf.js';
@@ -39,7 +39,7 @@ controls.enablePan = false;
 const world = createWorld(scene);
 const sky = createSky(scene);
 const barn = createBarn(scene);
-createPreviews(scene);
+const island = createIsland(scene);
 const doors = createDoors(scene);
 const ui = createUI();
 const perf = createPerf(renderer, { show: PERF });
@@ -206,6 +206,7 @@ function frame() {
     sky.setBlend(director.blend, director.introMix);
     barn.setBlend(director.blend);
     doors.update(director.doors);
+    island.update(dt, director.blend);
     renderer.render(scene, camera);
     perf.end('hub');
   }
