@@ -818,15 +818,7 @@ export const CONFIG = Object.freeze({
   }),
   // 무대 공용 기본값 (stages/_stage.js) — 달마다 load()에서 바꿔 씀
   stage: Object.freeze({
-    radius: 16,             // 쐐기 윗면 반지름 (m) [초안 12~20]
-    span: 45,               // 쐐기 각도 (°)
-    inner: 0.12,            // 꼭짓점을 잘라 낸 안쪽 반지름 비율
-    depth: 6,               // 흙 단면 깊이 (m)
-    segments: 32,           // 호 분할
-    rows: 12,               // 단면 세로 분할 (지층 색 띠)
-    topColor: '#7A6A4E',
-    layers: Object.freeze(['#5E4A36', '#4A3A2C', '#6B5A48', '#3A2E24', '#57493C']),   // 위 → 아래 지층
-    colorNoise: 0.06,
+    radius: 17,             // 가꾸는 밭 반지름 (m) — 그림자 맵·조명 거리 기준 (= land.fieldR)
     skyRadius: 900,
     fogNear: 40, fogFar: 260,
     shadow: Object.freeze({ mapSize: 2048, margin: 1.25, bias: -0.0004, normalBias: 0.03 }),
@@ -838,9 +830,115 @@ export const CONFIG = Object.freeze({
       vignette: Object.freeze({ amount: 0.38, start: 0.45 }),   // 가장자리 곱셈 어둡게: 화면 가운데에서 start(대각 비율)부터 amount까지
     }),
   }),
+  // 무대 땅 (stages/_land.js — 사용자 2026-12-09 "원을 자른 일부분이 아니라 그냥 땅을 가꾸는 모습", "평지 말고 월별 상태에 따라 다르게, 계절이 변하는 것처럼")
+  //   가운데 = 가꾸는 밭(이랑), 둘레 = 그 달 땅(풀·가뭄·그루터기·서리·눈)이 지평선 안개까지. 원점 = 밭 가운데 지면 y ≈ 0
+  land: deepFreeze({
+    fieldR: 17,             // 밭 반지름 (m)
+    edgeJag: 0.16,          // 밭 가장자리 들쭉날쭉 (반지름 비율)
+    edgeSoft: 2.5,          // 밭 → 둘레 섞이는 폭 (m)
+    flat: [9, 36],          // 높낮이: 이 반지름 안 = 평평, 바깥으로 갈수록 전부
+    hills: [60, 230, 2.4],  // 먼 언덕: 반지름 a → b 사이에 높낮이를 배율 c까지 키움
+    grid: { innerHalf: 26, step: 0.25, outer: 24, farR: 380 },   // 격자: ±innerHalf 안 = step 간격, 바깥 outer칸 = farR까지 점점 넓게
+    farFade: [50, 230],     // 지면 색 → 그 달 far 색
+    colorNoise: 0.05,
+    trees: { count: 80, r: [42, 190], minDist: 9, h: [4, 9], seed: 4242 },
+    // 달별 상태. relief.type: roll(완만) · bumpy(울퉁불퉁) · ridged(가뭄 골짜기) · waves(출렁이는 대지) · terrace(다락 단) · drift(눈 언덕)
+    //   furrow = 밭 이랑 { amp(m), spacing(m), sharp(봉우리 뾰족함), angle(rad) } · shade = 이랑 골 어둡게
+    //   patches = 둘레 얼룩 { color, amount, scale } · snow = 덮임 0..1 · snowLine = 이 높이 위만 눈(m) · frost = 서리 0..1
+    //   cracks = 가뭄 균열 { amount, scale(칸/m), width, color } · tufts = 풀·작물 무리 층 [{ mode: sprouts|rows|field|ring, count, h, r?, colors }]
+    //   trees = { shape: round|cone|bare, crowns[], scale, density }
+    months: {
+      3: {
+        soil: '#5A4330', grass: '#A3BC6C', far: '#93A877', shade: 0.35,
+        relief: { type: 'roll', amp: 2.6, scale: 0.02 },
+        furrow: { amp: 0.24, spacing: 1.0, sharp: 1.6, angle: 0 },
+        patches: { color: '#7A6448', amount: 0.35, scale: 0.06 },
+        snowLine: 5.5, snowColor: '#F2F4F6',
+        tufts: [
+          { mode: 'sprouts', count: 420, h: [0.08, 0.16], colors: ['#8CCB5A', '#A6D86A'] },
+          { mode: 'ring', count: 650, h: [0.14, 0.3], r: [18, 60], colors: ['#A9C46E', '#8FB25A', '#B8CC78'] },
+        ],
+        trees: { shape: 'round', crowns: ['#C6E09A', '#F0C4D0', '#B2D488', '#F6DCE2'], scale: 0.8, density: 1 },
+      },
+      4: {
+        soil: '#6C6253', grass: '#8A8E70', far: '#8A8C7E', shade: 0.15,
+        relief: { type: 'bumpy', amp: 1.8, scale: 0.05 },
+        furrow: { amp: 0.07, spacing: 1.0, sharp: 1, angle: 0.12 },
+        patches: { color: '#77705E', amount: 0.5, scale: 0.09 },
+        tufts: [
+          { mode: 'field', count: 950, h: [0.25, 0.7], colors: ['#7E8A5A', '#9A9468', '#6B7350', '#8C8660'] },
+          { mode: 'ring', count: 500, h: [0.2, 0.5], r: [18, 55], colors: ['#7C8460', '#8E8C68'] },
+        ],
+        trees: { shape: 'round', crowns: ['#8E9A78', '#7F8A6C', '#9AA08A'], scale: 0.7, density: 0.7 },
+      },
+      5: {
+        soil: '#AE875A', grass: '#B8A271', far: '#C0AA82', shade: 0.1,
+        relief: { type: 'ridged', amp: 4.2, scale: 0.012 },
+        furrow: { amp: 0.04, spacing: 1.0, sharp: 1, angle: 0 },
+        patches: { color: '#C49C6A', amount: 0.4, scale: 0.05 },
+        cracks: { amount: 1, scale: 0.9, width: 0.07, color: '#5E4630' },
+        tufts: [
+          { mode: 'ring', count: 260, h: [0.2, 0.45], r: [8, 60], colors: ['#B8A060', '#9C8650', '#A89058'] },
+        ],
+        trees: { shape: 'round', crowns: ['#8C8A55', '#7A7A4A', '#98905C'], scale: 0.6, density: 0.45 },
+      },
+      6: {
+        soil: '#5C4632', grass: '#4E8A34', far: '#5A8648', shade: 0.3,
+        relief: { type: 'roll', amp: 6, scale: 0.011 },
+        furrow: { amp: 0.16, spacing: 1.1, sharp: 1.4, angle: 0 },
+        patches: { color: '#3E7A2C', amount: 0.4, scale: 0.05 },
+        tufts: [
+          { mode: 'rows', count: 1500, h: [0.5, 1.0], colors: ['#4E9A36', '#5FAE42', '#3E8A2E'] },
+          { mode: 'ring', count: 800, h: [0.3, 0.6], r: [19, 62], colors: ['#5A9A3A', '#6FAE42', '#4A8A30'] },
+        ],
+        trees: { shape: 'round', crowns: ['#2F6B2A', '#3E7A30', '#4C8A36'], scale: 1.15, density: 1.2 },
+      },
+      9: {
+        soil: '#6A5236', grass: '#C9A54A', far: '#B48E4A', shade: 0.3,
+        relief: { type: 'waves', amp: 3.6, scale: 0.012, wave: 70, angle: 0.45 },
+        furrow: { amp: 0.18, spacing: 0.9, sharp: 1.4, angle: 0 },
+        patches: { color: '#D8B858', amount: 0.4, scale: 0.04 },
+        tufts: [
+          { mode: 'ring', count: 1700, h: [0.5, 0.9], r: [18, 80], colors: ['#D8B656', '#C9A040', '#E2C46A'] },
+        ],
+        trees: { shape: 'round', crowns: ['#B8A040', '#9A8A3A', '#7A8A3A'], scale: 0.9, density: 0.6 },
+      },
+      10: {
+        soil: '#6B5640', grass: '#A08A5A', far: '#857660', shade: 0.25,
+        relief: { type: 'terrace', amp: 5.5, scale: 0.014, step: 1.3 },
+        furrow: { amp: 0.1, spacing: 1.0, sharp: 1.2, angle: 0 },
+        patches: { color: '#8C7448', amount: 0.35, scale: 0.05 },
+        tufts: [
+          { mode: 'rows', count: 1100, h: [0.12, 0.22], colors: ['#D2B474', '#BFA060', '#C8A868'] },
+        ],
+        trees: { shape: 'round', crowns: ['#D2642A', '#B8432A', '#E09A3A', '#A8552A'], scale: 0.95, density: 1 },
+      },
+      11: {
+        soil: '#4A3A2C', grass: '#6C6856', far: '#5E6070', shade: 0.45,
+        relief: { type: 'ridged', amp: 2.6, scale: 0.022 },
+        furrow: { amp: 0.28, spacing: 1.1, sharp: 2, angle: 0 },
+        patches: { color: '#5A5244', amount: 0.4, scale: 0.06 },
+        frost: 0.55, frostColor: '#DCE6F0',
+        tufts: [
+          { mode: 'field', count: 300, h: [0.3, 0.6], colors: ['#7A6448', '#8C7656', '#6A5640'] },
+        ],
+        trees: { shape: 'bare', crowns: ['#4A3A2C', '#3E3226'], scale: 0.85, density: 1 },
+      },
+      12: {
+        soil: '#4A3A2C', grass: '#7A7460', far: '#8890A4', shade: 0.2,
+        relief: { type: 'drift', amp: 3.2, scale: 0.02 },
+        furrow: { amp: 0.06, spacing: 1.0, sharp: 1, angle: 0 },
+        patches: { color: '#5A5244', amount: 0.3, scale: 0.06 },
+        snow: 0.9, snowColor: '#F2F5FA', snowShade: '#B8C4D8',
+        tufts: [
+          { mode: 'field', count: 90, h: [0.15, 0.35], colors: ['#4A3E30', '#5A4C3C'] },
+        ],
+        trees: { shape: 'cone', crowns: ['#E8EEF4', '#DDE6EE', '#CFD9E4'], scale: 1, density: 1 },
+      },
+    },
+  }),
   // 배치 5 자리표시 무대 (stages/_placeholder.js — 배치 6에서 달마다 교체)
   placeholder: Object.freeze({
-    hero: Object.freeze({ size: 2.4, y: 2.2, spin: 0.35, glow: 1.6 }),
     camera: Object.freeze({ position: Object.freeze([0, 9, 24]), target: Object.freeze([0, 1.6, 0]) }),
   }),
   // ?perf 오버레이·tools/shot --perf (design-overview §2-7)
@@ -853,3 +951,9 @@ export const CONFIG = Object.freeze({
     }),
   }),
 });
+
+// 안쪽 객체·배열까지 얼림 (land처럼 중첩이 깊은 블록용 — 선언 끌어올림으로 위 CONFIG 안에서 씀)
+function deepFreeze(o) {
+  for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
+  return Object.freeze(o);
+}

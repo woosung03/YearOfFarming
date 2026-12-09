@@ -38,7 +38,10 @@ description: >-
 - **허브 = 하늘 섬 (사용자 2026-12-09 "문과 문 밑 공간만 남기고 뒤를 지우자" ★ 추천안 승인 + "메인 섬은 메이플스토리 시간의 신전에서 디자인 따오자")**: 구름 바다 위에 떠 있는 흰 돌 원형 제단. 윗면 = 흰 돌 마당 + 헛간(월별 상태 유지, `design-barn`) + 8개 부채꼴(계절 지면 색 = 원 그래프, 반지름 15~38) + 팻말 + **빛나는 문**(반지름 32). 가장자리 = 돌 테두리(38~40) + 부채꼴 경계 위 돌기둥 8개(금빛 기둥머리). 아래 = 좁아지는 바위 밑동(깊이 46) + 둘레에 떠 있는 바위 7개 + 구름 바다(높이 −30, GPU fbm). 매 프레임 CPU = 구름 유니폼·문짝(전환 중)뿐. 공용 날씨는 SELECT 정면 부채꼴 하나만. `works/mXX.js`는 허브에서 안 씀
   - **디자인 한계**: 특정 게임 장소(「시간의 신전」)의 형태·시계탑·색 배합·장식을 그대로 옮기지 않는다 — "구름 위 하늘 섬·흰 돌 제단·돌기둥·떠 있는 바위"라는 일반 분위기만 가져와 새로 디자인
   - 폐기(같은 날): 반지름 38~160 밭·바깥 땅·풀·울타리·**정지 미리보기 소품**(`src/hub/previews.js` 삭제, 6월 70 m 나무 포함 — 배치 6 "허브 미리보기 소품" 범위에서 빠짐)
-- **무대 = 쐐기 디오라마**: 원 그래프에서 그 달 조각을 뽑아 올린 흙덩이. 윗면 = 밭(반지름 [초안] 12~20 m, 45° 쐐기 — 달마다 조절), 옆면 = 흙 단면(지층·뿌리·돌, 3월은 단면이 주무대). 무대 밖 = 그 달 하늘 + 안개 + 먼 배경 실루엣(9월만 예외: 쐐기 너머로 대지가 끝없이)
+- **무대 = 그 달 땅을 가꾸는 모습 (사용자 2026-12-09 "원을 자른 일부분이 아니라 그냥 땅을 가꾸는 모습을 월별로" ★ 추천안 승인 + "평지 말고 월별 상태에 따라 다르게, 계절이 변하는 것처럼")**: 가운데 = 가꾸는 밭(반지름 17 m, 이랑, 가장자리 들쭉날쭉), 둘레 = 그 달 땅이 안개 속 지평선까지 — 잘린 단면 없음. 원 그래프는 허브에만. 달마다 높낮이 모양·이랑·지면 색·풀/작물·먼 나무 잎색·눈/서리/균열이 다름(`stages/_land.js`, 수치 `CONFIG.land.months`):
+  - 3 완만한 언덕 + 갓 간 이랑·새싹, 먼 언덕 꼭대기 잔설, 연두·꽃눈 나무 · 4 울퉁불퉁 묵은 밭 + 잡초, 잿빛 나무 · 5 가뭄 골짜기(ridged) + 균열(셰이더 Voronoi), 마른 풀 · 6 큰 구릉 + 이랑 따라 무성한 작물, 짙은 숲 · 9 출렁이는 대지(waves) + 황금 풀 · 10 다락 단(terrace) + 그루터기, 단풍 · 11 단단한 골 + 깊은 새 이랑·서리, 앙상한 나무 · 12 눈 언덕(drift) 눈 덮임, 눈 쌓인 침엽수
+  - 사람(농부) 없음 — 일하는 모습은 농기구·흔적으로(배치 6 주인공 몫). 달별 주인공·알고리즘·인터랙션(`design-works` §2)은 그대로, 땅은 그 밑에 깔림
+  - 원점 = 밭 가운데 지면(y ≈ 0, 높이는 `land.heightAt`) — 둘레 높낮이는 반지름 9 m부터 커짐
   - 카메라 = 주인공이 화면 1/3~1/2인 **대표 구도** 하나 + OrbitControls(좁은 각도·거리 제한)
   - 조명 = 키 + 림 + 하늘 반사광, 그림자 맵 1장(무대 크기에 맞춤), 달마다 색보정(후처리 톤). 후처리(블룸 — 빛나는 것만 + 비네트)는 무대 안에서만, 예산 안 — 넣음(사용자 2026-12-09)
 - 범위 밖: 엔딩 Harmonograph 등(도장 8개 = 허브에서 12월 쪽 해가 뜨고 마무리 문구), 사운드
@@ -73,7 +76,7 @@ description: >-
 - Three.js **0.187.0**(r187, jsDelivr importmap — `index.html`·`tools/shot/calibration.html` 두 곳), 빌드 도구 없음
 - 배포 = **GitHub Pages** (사용자 2026-12-03, 저장소 `woosung03/YearOfFarming`)
 - 파일: `index.html` / `style.css` / `main.js` · `src/`(공용 모듈) · `works/m03.js … m12.js` · `models/*.glb` · `tools/Blender/`(생성기) · `tools/shot/`(스크린샷 검증, 배치 0에서 생성)
-- C안 추가(v3 §3, 배치 5 계약 커밋에서 확정): `stages/mXX.js`(달 무대) · `stages/_stage.js`(무대 공용: 쐐기 디오라마 지오메트리·단면 재질·하늘·조명·그림자·후처리 프리셋) · `stages/_tree.js`(← `works/_tree.js` 이동, 재질·골격·L-System·Space Colonization) · 허브 = 지금 `src/world.js`·`signs.js`·`barn.js`·`sky.js` 재사용(자리 그대로) + 새 허브 코드 `src/hub/`(정지 미리보기 소품)
+- C안 추가(v3 §3, 배치 5 계약 커밋에서 확정): `stages/mXX.js`(달 무대) · `stages/_stage.js`(무대 공용: 하늘·조명·그림자·후처리 프리셋, 땅 = `stages/_land.js`) · `stages/_tree.js`(← `works/_tree.js` 이동, 재질·골격·L-System·Space Colonization) · 허브 = 지금 `src/world.js`·`signs.js`·`barn.js`·`sky.js` 재사용(자리 그대로) + 새 허브 코드 `src/hub/`(정지 미리보기 소품)
 
 ### 2-5. 작품 모듈 계약 — 배치 0~3 (C안에서 **대체 예정**: 배치 5 무대 계약 → 배치 6에서 달마다 `stages/`로 옮기며 `works/` 은퇴. 원문 = `src/ctx.js` 머리 주석)
 ```js
@@ -101,8 +104,8 @@ export function createWork(ctx) {   // async 가능 (main이 await)
 
 ### 2-6. 무대 모듈 계약 (배치 5에서 확정 — **원문 = `src/stage-ctx.js` 머리 주석**, 아래는 v3 §3 초안 요약)
 - 확정에서 늘어난 것: `camera.pose = { position:[x,y,z], target:[x,y,z] }`(무대 좌표) · `camera.orbit = { minDistance, maxDistance, minPolar, maxPolar, azimuth(±rad), enabled }`(빠진 값 = `CONFIG.stage.orbit`) · 선택 `onEnter/onExit`·`render(renderer, camera)`·`resize(w,h)` · 선택 `export const assets = [glb…]`(이웃 달 미리 받기) · ctx에 `month`·`info`·`camera`(읽기)·`orbit(enabled)`·`view(opts)`(무대 좌표)·`sky.palette{top,mid,horizon,stars,sunElev,sunIntensity}`·`perf.time(label)/cpu(label,ms)` · `ctx.audio = null`
-- 무대 좌표: 원점 = 쐐기 윗면 가운데, +Z = 관람자(꼭짓점) 쪽
-- 배치 5 = 8달 모두 `stages/mXX.js` 한 줄 파일 → `stages/_placeholder.js`(쐐기 + 빛나는 큐브, 클릭 = 도장). 배치 6에서 wt마다 자기 달 파일만 교체 → 충돌 없음
+- 무대 좌표: 원점 = 가꾸는 밭 가운데 지면(y ≈ 0), +Z = 관람자 쪽. `buildStage` → `{ scene, land, lights, post, tracker }`, `land = { heightAt(x,z), fieldMask, contains, fieldR, state }` (쐐기 `createWedge` 폐기 2026-12-09)
+- 배치 5 = 8달 모두 `stages/mXX.js` 한 줄 파일 → `stages/_placeholder.js`(그 달 땅만 — 빛나는 큐브는 사용자 2026-12-09 "네모 박스 지우자"로 삭제, 밭 클릭 = 도장). 배치 6에서 wt마다 자기 달 파일만 교체 → 충돌 없음
 ```js
 // stages/mXX.js
 export const month = 3;
@@ -153,7 +156,7 @@ export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resol
 - `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `works/_tree.js`(배치 3 계약: 1학기 공용 씨앗·나무껍질·잎·가지 인스턴싱, 수치 `config.tree`) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
 - `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
 - `works/mXX.js` + `works/_placeholder.js` — 배치 5부터 **main이 로드하지 않음**(배치 6 재사용 원천, `_tree.js` import 경로만 `../stages/_tree.js`로) · 검증 `tools/shot/`
-- C안 (배치 5): `src/stage-ctx.js`(계약 원문·`createStageCtx`·`skyPalette`) · `src/stage-host.js`(load·show·hide(dispose)·이웃 glb 프리페치·포인터 레이캐스트·render) · `src/perf.js`(`?perf` 오버레이·`__yof.perf.reset/read`) · `src/hub/island.js`(하늘 섬: 돌 테두리·돌기둥 InstancedMesh·바위 밑동·떠 있는 바위·구름 바다 셰이더, 수치 `CONFIG.island`) · `src/hub/doors.js`(문 8개: 문틀 재질별 합침·문짝 InstancedMesh·문빛/후광 정점색 메시 1개씩 — 허브 draw +10, `doorLightColor` = 덮개 색도 이걸로) · `models/door.glb`(`tools/Blender/generators/door.py`, 106 tris, `door_frame`·`door_leaf`(경첩 원점)·`door_glow`) · `stages/_stage.js`(`createTracker`·`createWedge`·`createSkyDome`·`applyFog`·`createLights`·`createPost`(블룸 + 곱셈 비네트)·`buildStage`) · `stages/_placeholder.js` · `stages/m03~m12.js` · `stages/_tree.js` · 수치 `CONFIG.render`·`stageMove`·`door`·`island`·`stage`·`placeholder`·`perf`
+- C안 (배치 5): `src/stage-ctx.js`(계약 원문·`createStageCtx`·`skyPalette`) · `src/stage-host.js`(load·show·hide(dispose)·이웃 glb 프리페치·포인터 레이캐스트·render) · `src/perf.js`(`?perf` 오버레이·`__yof.perf.reset/read`) · `src/hub/island.js`(하늘 섬: 돌 테두리·돌기둥 InstancedMesh·바위 밑동·떠 있는 바위·구름 바다 셰이더, 수치 `CONFIG.island`) · `src/hub/doors.js`(문 8개: 문틀 재질별 합침·문짝 InstancedMesh·문빛/후광 정점색 메시 1개씩 — 허브 draw +10, `doorLightColor` = 덮개 색도 이걸로) · `models/door.glb`(`tools/Blender/generators/door.py`, 106 tris, `door_frame`·`door_leaf`(경첩 원점)·`door_glow`) · `stages/_land.js`(`createLand` — 그 달 땅, 2026-12-09 쐐기 대체) · `stages/_stage.js`(`createTracker`·`createSkyDome`·`applyFog`·`createLights`·`createPost`(블룸 + 곱셈 비네트)·`buildStage`) · `stages/_placeholder.js` · `stages/m03~m12.js` · `stages/_tree.js` · 수치 `CONFIG.render`·`stageMove`·`door`·`island`·`stage`·`placeholder`·`perf`
 - 텍스트 = `src/months.js`(`desc`·`hint`=관람·`algo`·`algoNote`, `ENTRY` 부제·안내)
 
 ## 6. 알려진 함정
