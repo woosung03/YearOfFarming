@@ -1,5 +1,5 @@
 // 3월 설렘 — 파종 무대 (배치 6 1단계 · 무대 구도 기준 첫 구현). SoT = design-works/m03.md §C안 무대 · §배치 6 구현
-// 그 달 땅(3월: 갓 간 이랑·새싹·연두 언덕) 한쪽을 판 구덩이(도랑) — 땅은 buildStage land.height로 파고,
+// 그 달 땅(3월: 갓 간 이랑·연두 언덕 — 이랑 새싹은 심은 뒤 처음 밭 위로 올라갈 때 돋음) 한쪽을 판 구덩이(도랑) — 땅은 buildStage land.height로 파고,
 // 구덩이 안쪽 벽(z = pit.zWall, 앞 = +Z)에 흙 단면 판을 세운다. 밭 클릭 → 공중의 빛나는 씨앗(m03_seed)이 가장 가까운
 // 이랑 밑 벽 가장자리에 묻힘 → ctx.view로 구덩이 안 벽 앞 → 주인공 = 씨앗과 뿌리, 알고리즘 = L-System(#09) 하나:
 // 문법을 세대마다 한 번 다시 써서(시간) 뿌리가 단면 위로 갈라져 내려감 → 떡잎 둘(Shape Key) → 도장.
@@ -17,6 +17,7 @@ const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const easeInOut = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const easeOutCubic = (k) => 1 - (1 - k) ** 3;
+const easeOutBack = (k, c) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
 /** 심장 박동 (0..1 위상 → 0..1): 쿵-쿵 두 번 */
 function heartbeat(phase) {
   const bump = (x, c, w) => Math.exp(-((x - c) * (x - c)) / (2 * w * w));
@@ -230,6 +231,40 @@ export async function load(ctx) {
   const rain = createRain(THREE, S.rain);
   scene.add(rain.mesh);
 
+  // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 숨김(맨 이랑) → 심은 뒤 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 돋음.
+  // 땅이 만든 InstancedMesh(stage_tufts_N)의 원래 행렬을 두고 크기만 0 → 1(튀어 오름)로 다시 씀 — 공용 _land.js 그대로
+  const FS = S.fieldSprouts;
+  const fsMesh = scene.getObjectByName(`stage_tufts_${FS.layer}`);
+  const fsOrig = fsMesh ? fsMesh.instanceMatrix.array.slice(0, fsMesh.count * 16) : null;
+  const fsDelay = fsMesh ? new Float32Array(fsMesh.count) : null;
+  let fsT = -1, fsEnd = 0;      // −1 = 아직(숨김) · ≥ 0 = 돋기 시작 뒤 시간
+  if (fsMesh) fsMesh.visible = false;
+  function startFieldSprouts() {
+    if (!fsMesh || fsT >= 0) return;
+    const r = mulberry32(311);
+    for (let i = 0; i < fsMesh.count; i++) {
+      const d = Math.hypot(fsOrig[i * 16 + 12] - px, fsOrig[i * 16 + 14] - zW);
+      fsDelay[i] = FS.delay + d / FS.speed + r() * FS.jitter;
+      fsEnd = Math.max(fsEnd, fsDelay[i] + FS.dur);
+    }
+    fsT = 0;
+    writeFieldSprouts();
+    fsMesh.visible = true;
+  }
+  function writeFieldSprouts() {
+    const a = fsMesh.instanceMatrix.array;
+    for (let i = 0; i < fsMesh.count; i++) {
+      const o = i * 16;
+      const k = clamp01((fsT - fsDelay[i]) / FS.dur);
+      const s = k > 0 ? Math.max(1e-3, easeOutBack(k, FS.overshoot)) : 1e-3;   // 0 크기는 법선이 NaN — 아주 작게
+      a[o] = fsOrig[o] * s; a[o + 1] = fsOrig[o + 1] * s; a[o + 2] = fsOrig[o + 2] * s;
+      a[o + 4] = fsOrig[o + 4] * s; a[o + 5] = fsOrig[o + 5] * s; a[o + 6] = fsOrig[o + 6] * s;
+      a[o + 8] = fsOrig[o + 8] * s; a[o + 9] = fsOrig[o + 9] * s; a[o + 10] = fsOrig[o + 10] * s;
+      a[o + 13] = fsOrig[o + 13] - FS.sink * (1 - Math.min(1, s));
+    }
+    fsMesh.instanceMatrix.needsUpdate = true;
+  }
+
   // ---------- 상태 ----------
   let phase = 'hover';          // hover → falling → planted
   let px = 0;                   // 심은 이랑 x
@@ -238,6 +273,7 @@ export async function load(ctx) {
   let growing = false, growDelay = 0, growT = 0, shownGen = 0, done = false;
   let inSection = false, moving = false, viewTok = 0, alive = true;
   let rootsDirty = false, tipClock = 0, doneT = -1, stepped = false;
+  let riseT = -1;               // 다 자란 뒤 저절로 밭 위로까지 남은 시간 (−1 = 없음)
   let down = null;
   const segOut = [];
   const curl = [0, 0];
@@ -285,6 +321,7 @@ export async function load(ctx) {
     const tok = ++viewTok;
     inSection = false;
     moving = true;
+    startFieldSprouts();          // 심은 뒤 처음 올라갈 때 한 번 — 밭 새싹이 씨앗 자리에서 바깥으로 돋음
     ctx.view(null).then(() => {
       if (tok !== viewTok || !alive) return;
       moving = false;
@@ -422,6 +459,7 @@ export async function load(ctx) {
     doneT = 0;
     pulseT = 0;
     rootsDirty = true;
+    riseT = V.autoRise;
     hint();
     if (alive) ctx.ui.stamp();
   }
@@ -475,6 +513,7 @@ export async function load(ctx) {
           FU.uPulseA.value = 1 - k;
           if (k >= 1) pulseT = -1;
         }
+        if (fsT >= 0 && fsT < fsEnd) { fsT = Math.min(fsEnd, fsT + dt); writeFieldSprouts(); }
         if (growing && growP < G) {
           if (growDelay > 0) growDelay -= dt;
           else {
@@ -491,6 +530,11 @@ export async function load(ctx) {
         if (doneT >= 0 && doneT < R.doneDur) {   // 다 자란 순간: 뿌리 빛이 조금 더 따뜻해짐
           doneT += dt;
           rootMat.emissiveIntensity = R.emissiveIntensity + (R.doneEmissive - R.emissiveIntensity) * easeInOut(clamp01(doneT / R.doneDur));
+        }
+        // 다 자라면 잠시 뒤 저절로 밭 위로 (이미 올라가 있으면 그대로) → 처음이면 밭 새싹 물결
+        if (riseT >= 0 && !moving) {
+          riseT -= dt;
+          if (riseT < 0 && inSection) toAbove();
         }
         // 세대 3이 시작되면 단면 시점이 한 번 물러남 (뿌리가 화면 밖으로 넘치기 전에)
         if (!stepped && growP > V.stepAt && inSection && !moving) { stepped = true; toSection(V.stepDur); }
