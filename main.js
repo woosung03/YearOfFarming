@@ -9,6 +9,7 @@ import { createSky } from './src/sky.js';
 import { createBarn } from './src/barn.js';
 import { createUI } from './src/ui.js';
 import { createPreviews } from './src/hub/previews.js';
+import { createDoors, doorLightColor } from './src/hub/doors.js';
 import { createStageHost } from './src/stage-host.js';
 import { createPerf } from './src/perf.js';
 import { createCameraDirector, STATE } from './src/camera.js';
@@ -39,6 +40,7 @@ const world = createWorld(scene);
 const sky = createSky(scene);
 const barn = createBarn(scene);
 createPreviews(scene);
+const doors = createDoors(scene);
 const ui = createUI();
 const perf = createPerf(renderer, { show: PERF });
 
@@ -70,7 +72,7 @@ director = createCameraDirector({
       ui.hideCard();
       host.exit();
     },
-    // 효과음 자리 (사운드 범위 밖). name = 'swoop'(전환 시작: info.phase = drop·rise·switch) | 'land'(무대 착지)
+    // 효과음 자리 (사운드 범위 밖). name = 'swoop'(전환 시작: info.phase = drop·rise·switch) | 'door'(문간 통과) | 'land'(무대 착지)
     onSfx(name, info) {},
   },
 });
@@ -176,14 +178,10 @@ window.addEventListener('resize', () => {
   host.resize(window.innerWidth, window.innerHeight);
 });
 
-// 덮개 색 = 바라보는 달의 지평선색 (연속 인덱스로 보간 — 옆 달로 갈 때 색이 튀지 않게)
-const HOR = CONFIG.sky.colors.map((c) => new THREE.Color(c[2]));
+// 덮개 색 = 바라보는 달의 문빛 (지평선색 → 흰빛, 연속 인덱스로 보간 — 옆 달로 갈 때 색이 튀지 않게)
 const _veil = new THREE.Color();
 function veilColor(f) {
-  const n = HOR.length;
-  const i0 = ((Math.floor(f) % n) + n) % n;
-  const x = f - Math.floor(f);
-  return `#${_veil.copy(HOR[i0]).lerp(HOR[(i0 + 1) % n], x * x * (3 - 2 * x)).getHexString()}`;
+  return `#${doorLightColor(f, _veil).getHexString()}`;
 }
 
 // ---------- 루프 ----------
@@ -207,6 +205,7 @@ function frame() {
     sky.setCameraHeight(camera.position.y);
     sky.setBlend(director.blend, director.introMix);
     barn.setBlend(director.blend);
+    doors.update(director.doors);
     renderer.render(scene, camera);
     perf.end('hub');
   }
@@ -224,6 +223,8 @@ if (SHOT) {
     get state() { return director.state; },
     get busy() { return director.busy(); },
     get veil() { return director.veil; },
+    /** 달 인덱스별 문 열림 0..1 */
+    get doors() { return Array.from(director.doors); },
     /** 지금 보이는 무대의 달 (허브면 null) */
     get stageMonth() { return host.activeMonth; },
     /** state: 'ENTRY' | 'SELECT' | 'FIELD', month: 3..12 — FIELD는 무대 load가 끝나야 state === 'FIELD' */

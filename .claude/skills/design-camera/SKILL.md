@@ -28,6 +28,11 @@ description: >-
   - 전환 모양 = **그 달 지평선 색으로 걷혔다 나옴**(구름 뚫고 내려가는 느낌, 풀스크린 덮개 하나 — 렌더 타깃 2장 크로스페이드 아님)
   - 무대 착지 = 덮개가 가장 짙은 순간 카메라를 무대 좌표의 대응 포즈로 바꾸고 [초안] 0.8초 미끄러져 대표 구도에 착지. RISE는 거꾸로
 
+- **문 진입 (사용자 2026-12-09 "각 월별에 빛나는 문 하나씩 놓고 문으로 들어가는 연출", ★ 추천안 승인)** — 위 "높이 ≈40에서 덮개" 줄을 대체:
+  - DROP = 곡선 하나(2.6 s)로 SELECT → **그 달 문 앞 눈높이**(문에서 8 m, 높이 2.95 — 문간 가운데를 정면으로). 곡선은 헛간 위 ≥ 19 m로 지나 끝에서 수평에 가깝게 들어옴. 곡선 진행 0.72부터 문이 열림(마당 반대쪽으로 100°) → 이어서 **문간 통과 1.0 s**(ease `in` — 속도 0에서 이어 점점 빨라짐, 속도·가속도 끊김 없음), 진행 0.3~0.95에 덮개(= 문빛 색)가 짙어짐 → 문 너머(4 m)에서 무대로. 멈춰 서서 기다리는 단계 없음
+  - RISE = 무대 물러남 → 문 너머에서 **뒤로 빠져나옴 1.0 s**(ease `out`, 덮개 1 → 0) → drop 곡선 거꾸로 SELECT 2.2 s (진행 0.4까지 문이 닫힘)
+  - SWITCH = 무대 물러남 → 문 너머에서 하늘로(꼭대기 +22 m·마당 쪽 12 m) 옆 달 **문 앞**으로 2.6 s (덮개는 0.3까지 걷힘, 옛 문 닫히고 새 문 열림) → 문간 통과 → 무대
+  - 덮개 색 = 문빛(그 달 지평선색을 흰빛 쪽으로 30% — `doorLightColor`). 평소 문은 살짝 열린 틈(0.3 rad)으로 빛이 샘
 
 ### 상태 흐름
 ```
@@ -76,6 +81,7 @@ FIELD --←/→--> SWITCH(마당 둘레 호 하나) --> 옆 달 FIELD
 - 하늘 돔은 원점 중심 반지름 `camera.far × 0.9`(`src/sky.js`) → 카메라가 원점에서 `0.1 × far` 넘게 떨어지면 반대편 돔이 잘려 검게 보임. SELECT 포즈를 멀리 빼거나 far를 줄일 때 같이 볼 것
 
 ## 5. 코드 위치
+- **문 진입 (2026-12-09)**: 포즈 `doorFrontPose(h)`(s = r − front, 시선 = 문간 가운데) · `doorThroughPose(h)`(s = r + through, 시선 앞 30 m). `drop()` = 곡선 → `passDoor()`(포즈 보간 ease `in` + 덮개 → `awaitStage`). `hubUp()` = 문 너머 → 문 앞(`back`) → 곡선 SELECT. `switchTo()` = 문 너머(h) → 곡선 → 문 앞(h2) → `passDoor`. 세그먼트 `tick(k)`가 `director.doors[i]`(0 = 평소 틈 .. 1 = 다 열림)를 쓰고 main이 `doors.update`로 넘김(바뀐 문만 행렬 갱신). 수치 = `CONFIG.stageMove`(drop·pass·back·rise·switch) · `CONFIG.door`(r·scale·eyeY·front·through·lookAhead·ajar·open·openFrom·closeTo·light·halo). 아래 C안 줄의 `dropEnd`(높이 40)·`veilFrom`·`rise.veilTo`·`switch.veilIn`은 없어짐. 효과음 훅 `door`(문간 통과 시작). 검증 `shot.py --only door`(8달 문 앞) · `--flow` `flow_4_door_open`·`7b_switch_door`·`8a_rise_door`
 - **C안 (배치 5 구현)**: `src/camera.js` 세그먼트 3종(포즈 보간·허브 곡선·무대 직선 `cart`) + 세그먼트별 `veil(k)`. `drop()` = `startLoad()`(hooks.loadStage) + 곡선 SELECT → `dropEnd`(높이 40, 덮개 `veilFrom` 0.5부터) → `awaitStage()`(대기 > `waitDots` 0.25 s면 `waiting` → "…") → hooks.showStage → 접근 포즈(대표 구도 거리 × 1.45 뒤·× 0.18 위)에서 0.8 s 미끄러짐(덮개 1 → 0) → `landStage`(무대 orbit 제한, onLanded). `rise()` = `stageOut`(접근 포즈로 0.8 s, 덮개 0 → 1) → hooks.hideStage → `hubUp`(dropEnd → SELECT 2.0 s, 덮개 0.45까지 걷힘). `switchTo()` = stageOut → hideStage → 하늘 곡선 dropEnd(h) → dropEnd(h±45°)(꼭대기 +55 m·뒤 10 m, 덮개 0.3까지 걷히고 0.7부터 짙어짐) → awaitStage. 로드 실패 = console.error + hubUp. 수치 = `CONFIG.stageMove`(dropEnd·drop·rise·switch·slide·waitDots), 무대 궤도 기본 = `CONFIG.stage.orbit`, `ctx.view` 기본 시간 `CONFIG.stage.viewDur`
 - 덮개 그리기 = main.js `veilColor(director.blend)`(달 지평선색을 연속 인덱스로 보간) → `ui.setVeil`·`ui.setLoading`. 무대가 보이는 동안 허브는 갱신·그리기 멈춤
 - `jump('FIELD', i)`(스크린샷) = 무대 load 후 미끄러짐 없이 바로 착지

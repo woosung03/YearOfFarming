@@ -10,7 +10,8 @@ description: >-
 - **방향 전환: 기획서 v3 C안 승인** (사용자 2026-12-09 "추천안 승인", 배포판 직접 관람 진단 후 A·B·C 중 C) — 원 그래프 허브 + 달마다 독립 무대(쐐기 디오라마), 주인공 1·알고리즘 1, 성능 예산. 원본 `C:\Game\YearOfFarming-wt\기획서_v3_C안.md` → 스킬 반영 완료(2026-12-09): `design-overview` §2-0·2-6·2-7 · `design-camera` §2 C안 · `design-works` §2(v3 §4 표 정본)·`m03`~`m12.md` §C안 무대 · `design-ui` §2 C안 텍스트 · `design-sky-season` §C안
 - **배치 4(세계수) 취소** → 6월 무대에 흡수. 부분 구현 브랜치 `feature/m06-tree-4x`(cd5c240 나무 4배, main 미병합) — 버릴지 둘지 미정(§4)
 - 보류: 마음글(사용자 2026-12-09). `reference/마음글_초안.md`(미추적) 쓰지 않음
-- **배치 5 main 병합·push 완료 (77135a8, 2026-12-09) → Pages에서 사용자 눈 확인 대기.** 검증: `shot.py` 전체·`--flow`·`--perf` 콘솔 에러 0, 진입·이탈 10회 누수 geometries·textures +0, 허브 draw 104 / tri 164k, 자리표시 무대 draw 21 / tri 6k (헤드리스 fps 2~5는 참고값)
+- **배치 5 main 병합·push 완료 (77135a8, 2026-12-09) → Pages에서 사용자 눈 확인 대기.**
+- **문 진입 (사용자 2026-12-09 "달마다 빛나는 문", ★ 추천안 승인) main 병합·push (2026-12-09, `feature/door-entry`) → Pages에서 사용자 눈 확인 대기.** 검증: `shot.py` 전체·`--only door`·`--flow`·`--perf` 콘솔 에러 0, 허브 draw 114 / 120, 누수 +0. 사용자 눈 확인: ① 문 크기(SELECT에서 작게 보임, `door.scale` 2.2) ② 문빛 색(11월이 회색에 가까움, `door.light.mix`) ③ 문 앞에서 멈칫 → 빨려 들어가는 속도(통과 1.0 s) ④ 눈높이 허브 지면이 빈 평면으로 보이는지 ⑤ SWITCH가 하늘 → 옆 문 앞으로 가는 느낌 검증: `shot.py` 전체·`--flow`·`--perf` 콘솔 에러 0, 진입·이탈 10회 누수 geometries·textures +0, 허브 draw 104 / tri 164k, 자리표시 무대 draw 21 / tri 6k (헤드리스 fps 2~5는 참고값)
 - 사용자 눈 확인 대기 (배치 5): ① 허브 `?perf`에서 60 fps·최악 프레임 < 33 ms (RX 6600 XT) ② 하강 → 덮개(지평선 색) → 무대 미끄러짐 느낌·속도(곡선 2.4 s + 0.8 s), 멀미 여부 ③ SWITCH = 하늘로 올라 옆 달로 가는 느낌 ④ 6월 미리보기 자리표시 나무 70 m가 다른 달 SELECT에서 화면을 너무 가리는지 ⑤ 무대 블룸·비네트 세기 ⑥ 카드 길이(설명 줄 추가)
 - 배치 5 남은 것: 허브 CPU = 헛간 연기 Curl 입자(90개)·11월 서리 자람이 아직 매 프레임 돎(예산 "CPU 0"과 다름 — 작아서 둠, 사용자 확인) · `works/`는 배치 6 끝나면 삭제
 - 배포 https://woosung03.github.io/YearOfFarming/ (배치 5 상태) · 검사 `python tools/shot/shot.py --base <주소>` (+ `--flow`)

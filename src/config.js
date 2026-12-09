@@ -795,13 +795,31 @@ export const CONFIG = Object.freeze({
   }),
   // 허브 ↔ 무대 전환 카메라. 포즈 = camera.js { h, s, y, ls, ly } (heading 방향 직선 위 카메라·시선)
   stageMove: Object.freeze({
-    // 하강 끝 = 정면 밭 위 높이 ≈40 지점 — 여기서 덮개(지평선 색)가 가장 짙어지고 무대로 넘어감
-    dropEnd: Object.freeze({ s: 34, y: 40, ls: 87.5, ly: 0 }),
-    drop: Object.freeze({ dur: 2.4, c1: Object.freeze({ y: 8 }), c2: Object.freeze({ y: -10 }), veilFrom: 0.5 }),
-    rise: Object.freeze({ dur: 2.0, veilTo: 0.45 }),          // 허브 쪽 상승: 시작~veilTo 동안 덮개가 걷힘
-    switch: Object.freeze({ dur: 2.4, lift: 55, back: 10, veilOut: 0.3, veilIn: 0.7 }),   // 하늘에서 옆 달로 (꼭대기 기준 높이·뒤로)
+    // 문 진입 (사용자 2026-12-09 "달마다 빛나는 문"): 허브 곡선이 그 달 문 앞(눈높이)에서 멈추고,
+    // 문이 열리며 카메라가 문간을 지나 문빛(덮개)에 잠긴 뒤 무대로. 포즈 = 문 앞 doorFront · 문 너머 doorThrough (camera.js)
+    drop: Object.freeze({ dur: 2.6, c1: Object.freeze({ y: 12, s: 30 }), c2: Object.freeze({ y: -40, s: 24 }) }),   // SELECT → 문 앞 (헛간 위 ≥ 19 m 지나감)
+    pass: Object.freeze({ dur: 1.0, ease: 'in', veilFrom: 0.3, veilTo: 0.95 }),   // 문 앞 → 문 너머: 점점 빨라지며 빛에 잠김
+    back: Object.freeze({ dur: 1.0, ease: 'out', veilTo: 0.6 }),                    // 문 너머 → 문 앞 (RISE): 빛에서 뒤로 빠져나옴
+    rise: Object.freeze({ dur: 2.2 }),                                               // 문 앞 → SELECT (drop 곡선 거꾸로)
+    switch: Object.freeze({ dur: 2.6, lift: 22, back: 12, veilOut: 0.3 }),            // 문 너머 → 하늘 → 옆 달 문 앞 (꼭대기 기준 높이·마당 쪽으로)
     slide: Object.freeze({ dur: 0.8, back: 0.45, lift: 0.18 }),   // 무대 안: 대표 구도에서 거리 × back만큼 뒤·× lift만큼 위에서 미끄러져 착지
     waitDots: 0.25,                                            // 로드가 이만큼 늦으면 "…" 표시 (s)
+  }),
+  // 달마다 빛나는 문 (src/hub/doors.js, models/door.glb — 사용자 2026-12-09) [초안]
+  door: Object.freeze({
+    path: 'models/door.glb',
+    r: 32,                  // 마당 중심에서 거리 (부채꼴 중심선 위, 문 앞면 = 마당 쪽)
+    scale: 2.2,             // glb 배율 (문간 1.4 × 2.6 m → 3.1 × 5.7 m)
+    eyeY: 2.95,             // 문 앞·문 너머 카메라 눈높이 (문간 가운데)
+    front: 8,               // 문 앞 카메라 거리 (m)
+    through: 4,             // 문 너머 카메라 거리 (m)
+    lookAhead: 30,          // 문 너머에서 앞을 보는 거리 (m)
+    ajar: 0.3,              // 평소 문 열림 (rad) — 틈으로 빛이 샘
+    open: 1.75,             // 다 열림 (rad, 마당 반대쪽으로)
+    openFrom: 0.72,         // DROP 곡선 진행 이 지점부터 열림 (끝까지)
+    closeTo: 0.4,           // RISE·SWITCH 곡선 진행 이 지점까지 닫힘
+    light: Object.freeze({ mix: 0.3, white: '#FFF6E2', strength: 1.05 }),   // 문빛 = 그 달 지평선색을 white 쪽으로 mix, 문간 밝기 배율
+    halo: Object.freeze({ w: 2.6, h: 1.5, y: 0.5, alpha: 0.55 }),           // 문간 앞 후광 (문간 크기 배율·세로 중심 비율·세기)
   }),
   // 무대 공용 기본값 (stages/_stage.js) — 달마다 load()에서 바꿔 씀
   stage: Object.freeze({

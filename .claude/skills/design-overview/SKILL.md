@@ -28,13 +28,14 @@ description: >-
   5. **성능 예산 지킴**(§2-7). 넘는 연출은 깎는다
 - 흐름:
 ```
-[입구] → [허브: 원 그래프 부감·SELECT 회전] --Enter--> [하강 + 무대 로드] → [무대(그 달만)]
+[입구] → [허브: 원 그래프 부감·SELECT 회전] --Enter--> [하강 → 그 달 문 통과 + 무대 로드] → [무대(그 달만)]
                     ^                                                     |
                     +------------- Esc (상승 + 무대 dispose) ---------------+
-[무대] --←/→--> 상승 → 하늘에서 옆 달로 → 하강 (이전 무대 dispose, 다음 무대 로드)
+[무대] --←/→--> 상승 → 하늘에서 옆 달 문 앞으로 → 문 통과 (이전 무대 dispose, 다음 무대 로드)
 ```
+- **달마다 빛나는 문 (사용자 2026-12-09 "각 월별에 빛나는 문 하나씩 놓고 문으로 들어가는 연출", ★ 추천안 승인)**: 부채꼴 중심선 위 반지름 32 m에 문 하나, 앞면이 마당을 봄. 평소 살짝 열린 틈 + 문간에 그 달 문빛(지평선색 → 흰빛) + 후광. 문간에 무대는 비치지 않음(원칙 1). 모델 = Blender 생성기 `door.glb` 하나 공용, 달마다 빛 색만 다름. 카메라 연출 = `design-camera` §2 문 진입
 - 이웃 달 미리 불러오기: 무대에 있는 동안 여유 프레임에 ±1달 **glb만** 캐시(장면 생성 안 함)
-- **허브** = 마당 + 헛간(월별 상태 유지, `design-barn`) + 8개 부채꼴. 부채꼴 = **정지 미리보기**: 계절 지면 색 + 그 달 주인공 **실루엣 소품 1개**(저폴리 glb, 움직임 없음 또는 셰이더 흔들림만) + 팻말. 매 프레임 CPU 갱신 0. 6월 부채꼴 나무만 크게(1학기 세계수가 농장 위로 — 배치 4 의도 유지). 공용 날씨는 SELECT 정면 부채꼴 하나만. `works/mXX.js`는 허브에서 안 씀
+- **허브** = 마당 + 헛간(월별 상태 유지, `design-barn`) + 8개 부채꼴. 부채꼴 = **정지 미리보기**: 계절 지면 색 + 그 달 주인공 **실루엣 소품 1개**(저폴리 glb, 움직임 없음 또는 셰이더 흔들림만) + 팻말 + **빛나는 문**. 매 프레임 CPU 갱신 0(문짝은 전환 중에만 움직임). 6월 부채꼴 나무만 크게(1학기 세계수가 농장 위로 — 배치 4 의도 유지). 공용 날씨는 SELECT 정면 부채꼴 하나만. `works/mXX.js`는 허브에서 안 씀
 - **무대 = 쐐기 디오라마**: 원 그래프에서 그 달 조각을 뽑아 올린 흙덩이. 윗면 = 밭(반지름 [초안] 12~20 m, 45° 쐐기 — 달마다 조절), 옆면 = 흙 단면(지층·뿌리·돌, 3월은 단면이 주무대). 무대 밖 = 그 달 하늘 + 안개 + 먼 배경 실루엣(9월만 예외: 쐐기 너머로 대지가 끝없이)
   - 카메라 = 주인공이 화면 1/3~1/2인 **대표 구도** 하나 + OrbitControls(좁은 각도·거리 제한)
   - 조명 = 키 + 림 + 하늘 반사광, 그림자 맵 1장(무대 크기에 맞춤), 달마다 색보정(후처리 톤). 후처리(블룸 — 빛나는 것만 + 비네트)는 무대 안에서만, 예산 안 — 넣음(사용자 2026-12-09)
@@ -149,7 +150,7 @@ export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resol
 - `src/config.js`(수치 전부) · `src/months.js`(키워드·서술 원문·카드 알고리즘 줄 `algo`) · `src/algo/`(배치 2 공용 순수 함수: `noise.js` simplex·fBm·curl·`mulberry32`, `poisson.js` `PoissonSampler`(Bridson, `contains` 판정·`addNear`)) · `works/_tree.js`(배치 3 계약: 1학기 공용 씨앗·나무껍질·잎·가지 인스턴싱, 수치 `config.tree`) · `src/layout.js`(heading·부채꼴·작품 로컬 좌표) · `src/ctx.js`(계약) · `src/loader.js`(glb 캐시)
 - `src/world.js`·`src/sky.js`·`src/barn.js`·`src/ui.js`·`src/camera.js` — 각 design-* §5
 - `works/mXX.js` + `works/_placeholder.js` — 배치 5부터 **main이 로드하지 않음**(배치 6 재사용 원천, `_tree.js` import 경로만 `../stages/_tree.js`로) · 검증 `tools/shot/`
-- C안 (배치 5): `src/stage-ctx.js`(계약 원문·`createStageCtx`·`skyPalette`) · `src/stage-host.js`(load·show·hide(dispose)·이웃 glb 프리페치·포인터 레이캐스트·render) · `src/perf.js`(`?perf` 오버레이·`__yof.perf.reset/read`) · `src/hub/previews.js`(8달 실루엣 자리표시를 메시 하나로 합침, 6월만 70 m) · `stages/_stage.js`(`createTracker`·`createWedge`·`createSkyDome`·`applyFog`·`createLights`·`createPost`(블룸 + 곱셈 비네트)·`buildStage`) · `stages/_placeholder.js` · `stages/m03~m12.js` · `stages/_tree.js` · 수치 `CONFIG.render`·`stageMove`·`stage`·`placeholder`·`previews`·`perf`
+- C안 (배치 5): `src/stage-ctx.js`(계약 원문·`createStageCtx`·`skyPalette`) · `src/stage-host.js`(load·show·hide(dispose)·이웃 glb 프리페치·포인터 레이캐스트·render) · `src/perf.js`(`?perf` 오버레이·`__yof.perf.reset/read`) · `src/hub/previews.js`(8달 실루엣 자리표시를 메시 하나로 합침, 6월만 70 m) · `src/hub/doors.js`(문 8개: 문틀 재질별 합침·문짝 InstancedMesh·문빛/후광 정점색 메시 1개씩 — 허브 draw +10, `doorLightColor` = 덮개 색도 이걸로) · `models/door.glb`(`tools/Blender/generators/door.py`, 106 tris, `door_frame`·`door_leaf`(경첩 원점)·`door_glow`) · `stages/_stage.js`(`createTracker`·`createWedge`·`createSkyDome`·`applyFog`·`createLights`·`createPost`(블룸 + 곱셈 비네트)·`buildStage`) · `stages/_placeholder.js` · `stages/m03~m12.js` · `stages/_tree.js` · 수치 `CONFIG.render`·`stageMove`·`door`·`stage`·`placeholder`·`previews`·`perf`
 - 텍스트 = `src/months.js`(`desc`·`hint`=관람·`algo`·`algoNote`, `ENTRY` 부제·안내)
 
 ## 6. 알려진 함정
