@@ -6,7 +6,7 @@ index.html?shot 을 열어 INTRO·SELECT 각 달·FIELD 각 달을 찍는다.
 
 준비 (한 번):  pip install playwright
 실행 (저장소 루트):
-  python tools/shot/shot.py                 # intro + select 8 + field 8 + calibration
+  python tools/shot/shot.py                 # intro + select 8 + field 8 + door 8 + calibration
   python tools/shot/shot.py --only select --months 3 9
   python tools/shot/shot.py --flow          # 실제 입력으로 입구→INTRO→SELECT→DROP→무대→SWITCH→RISE 흐름
   python tools/shot/shot.py --perf          # 허브 + 무대마다 5초 fps·renderer.info 표 + 진입·이탈 반복 누수 검사
@@ -96,6 +96,17 @@ def run_states(page, base, only, months, errors):
         settle(page)
         page.screenshot(path=str(OUT / f"{name}.png"))
         print(f"  shot {name}")
+    if only in (None, "door"):
+        # 문 진입: SELECT에서 Enter → 문이 열리고 덮개가 아직 옅을 때 (문 앞 눈높이) → 무대 착지까지 기다림
+        for m in months:
+            page.evaluate(f"window.__yof.goto('SELECT', {m})")
+            settle(page, 300)
+            page.keyboard.press("Enter")
+            i = f"window.__yof.config.layout.months.indexOf({m})"
+            page.wait_for_function(f"window.__yof.state !== 'DROP' || (window.__yof.doors[{i}] > 0.6 && window.__yof.veil < 0.25)", timeout=120000)
+            page.screenshot(path=str(OUT / f"door_m{m:02d}.png"))
+            print(f"  shot door_m{m:02d}")
+            page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
 
 
 def wait_state(page, state, timeout=120000):
@@ -133,6 +144,8 @@ def run_flow(page, base, errors):
     settle(page, 300)
     page.screenshot(path=str(OUT / "flow_3_select_m04.png"))
     page.keyboard.press("Enter")
+    page.wait_for_function("window.__yof.state !== 'DROP' || (window.__yof.doors[1] > 0.6 && window.__yof.veil < 0.25)", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_4_door_open.png"))
     page.wait_for_function("window.__yof.state !== 'DROP' || window.__yof.veil > 0.4", timeout=120000)
     page.screenshot(path=str(OUT / "flow_4_drop_veil.png"))
     page.wait_for_function("window.__yof.stageMonth === 4", timeout=120000)
@@ -154,11 +167,15 @@ def run_flow(page, base, errors):
     wait_state(page, "SWITCH")
     page.wait_for_function("window.__yof.stageMonth === null", timeout=120000)
     page.screenshot(path=str(OUT / "flow_7a_switch_sky.png"))
+    page.wait_for_function("window.__yof.state !== 'SWITCH' || (window.__yof.doors[2] > 0.6 && window.__yof.veil < 0.25)", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_7b_switch_door.png"))
     wait_state(page, "FIELD")
     wait_still(page)
     page.screenshot(path=str(OUT / "flow_7_switch_m05.png"))
     page.keyboard.press("Escape")
     wait_state(page, "RISE")
+    page.wait_for_function("window.__yof.state !== 'RISE' || (window.__yof.stageMonth === null && window.__yof.veil < 0.05)", timeout=120000)
+    page.screenshot(path=str(OUT / "flow_8a_rise_door.png"))
     wait_state(page, "SELECT")
     page.screenshot(path=str(OUT / "flow_8_rise_select_m05.png"))
     stamps = page.eval_on_selector_all("#stamps li.stamped", "els => els.map(e => e.dataset.month)")
@@ -251,7 +268,7 @@ def run_calibration(page, base, errors):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", choices=["intro", "select", "field", "calibration"])
+    ap.add_argument("--only", choices=["intro", "select", "field", "door", "calibration"])
     ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
     ap.add_argument("--flow", action="store_true")
     ap.add_argument("--perf", action="store_true")
@@ -273,7 +290,7 @@ def main():
                 elif a.perf:
                     run_perf(page, base, a.months, errors)
                 else:
-                    if a.only in (None, "intro", "select", "field"):
+                    if a.only in (None, "intro", "select", "field", "door"):
                         run_states(page, base, a.only, a.months, errors)
                     if a.only in (None, "calibration"):
                         run_calibration(page, base, errors)

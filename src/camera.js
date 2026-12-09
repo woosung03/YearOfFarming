@@ -6,12 +6,13 @@
 //   포즈 보간 { to, dur, ease(이름 | 채널별 {h,s,y,ls,ly}) | vel(에르미트) } — INTRO(·단축)·SELECT 회전·드래그 스냅
 //   곡선     { to, curve: { c1, c2 }, dur } — 허브 쪽 하강·상승·옆 달 (포즈 공간 3차 베지어 × ease 하나)
 //   직선     { cart: { fromPos, fromLook, toPos, toLook }, dur } — 무대 안 미끄러짐 (무대 좌표)
-// C안 (design-camera §2 C안, 사용자 2026-12-09):
-//   DROP = 허브 곡선 SELECT → dropEnd(높이 ≈40) + 덮개(veil 0 → 1) → 무대 로드 대기("…") →
-//          hooks.showStage → 무대 좌표 접근 포즈에서 대표 구도로 미끄러짐(veil 1 → 0) → FIELD
-//   RISE = 무대 안 접근 포즈로 물러남(veil 0 → 1) → hooks.hideStage(dispose) → 허브 곡선 dropEnd → SELECT(veil 1 → 0)
-//   SWITCH = 무대 물러남 → hideStage → 허브 하늘에서 옆 달 dropEnd로(veil 1 → 0 → 1) → 다음 무대 대기 → 미끄러짐
-// 덮개 값 `veil`(0..1)과 대기 표시 `waiting`은 main이 읽어 그린다.
+// C안 + 문 진입 (design-camera §2, 사용자 2026-12-09):
+//   DROP = 허브 곡선 SELECT → 그 달 문 앞(눈높이, 끝에서 문이 열림) → 문간 통과(점점 빨라지며 veil 0 → 1) →
+//          무대 로드 대기("…") → hooks.showStage → 무대 좌표 접근 포즈에서 대표 구도로 미끄러짐(veil 1 → 0) → FIELD
+//   RISE = 무대 안 접근 포즈로 물러남(veil 0 → 1) → hooks.hideStage(dispose) → 문 너머에서 뒤로 빠져나옴(veil 1 → 0) →
+//          drop 곡선 거꾸로 SELECT (문이 닫힘)
+//   SWITCH = 무대 물러남 → hideStage → 문 너머에서 하늘로 올라 옆 달 문 앞(옛 문 닫힘·새 문 열림) → 문간 통과 → 대기 → 미끄러짐
+// 덮개 값 `veil`(0..1)·대기 표시 `waiting`·문 열림 `doors`(달 인덱스별 0 = 평소 틈 .. 1 = 다 열림)는 main이 읽어 그린다.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { SECTOR_COUNT, SECTOR_RAD, indexOfHeading, polar } from './layout.js';
@@ -39,7 +40,11 @@ export const STATE = Object.freeze({
 });
 
 const selectPose = (h) => ({ h, s: -C.select.back, y: C.select.y, ls: C.select.lookR, ly: 0 });
-const dropEndPose = (h) => ({ h, ...SM.dropEnd });
+const D = CONFIG.door;
+/** 문 앞: 문간 가운데를 정면으로 봄 */
+const doorFrontPose = (h) => ({ h, s: D.r - D.front, y: D.eyeY, ls: D.r, ly: D.eyeY });
+/** 문 너머: 문간을 지나 밭 쪽을 봄 (덮개가 가장 짙은 자리 — 무대 ↔ 허브가 바뀜) */
+const doorThroughPose = (h) => ({ h, s: D.r + D.through, y: D.eyeY, ls: D.r + D.through + D.lookAhead, ly: D.eyeY * 0.9 });
 const introPose = () => ({ h: C.intro.twist, s: 0, y: C.introStartY, ls: 0.05, ly: 0 });
 
 function poseToCart(p, pos = new THREE.Vector3(), look = new THREE.Vector3()) {
@@ -89,13 +94,14 @@ const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 export function createCameraDirector({ camera, controls, hooks }) {
   let state = STATE.ENTRY;
   let index = 0;              // 현재(정면) 밭 인덱스
-  let pose = introPose();     // 마지막 허브 포즈 (무대에 있는 동안엔 dropEnd 포즈로 멈춤 — 하늘·헛간 보간용)
+  let pose = introPose();     // 마지막 허브 포즈 (무대에 있는 동안엔 문 너머 포즈로 멈춤 — 하늘·헛간 보간용)
   let introMix = 1;           // 1 = 중립 새벽색
   let veil = 0;               // 허브 ↔ 무대 전환 덮개 0..1
   let waiting = false;        // 무대 로드 대기 중
   let waitT = 0;
   let stageCam = null;        // 지금 무대 카메라 사양 (FIELD 동안)
   let stagePromise = null;
+  const doors = new Float32Array(SECTOR_COUNT);   // 달 인덱스별 문 열림 0..1
   let token = 0;              // 무대 대기 무효화 (jump 등)
   const queue = [];
   let seg = null;
@@ -174,6 +180,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
       apply(pose);
     }
     if (seg.veil) veil = seg.veil(k);
+    seg.tick?.(k);
     if (seg.introFade) introMix = seg.introFrom * (1 - ease(seg.vel ? 'out' : seg.ease?.y || 'inOut')(k));
 
     if (k >= 1) {
@@ -265,16 +272,33 @@ export function createCameraDirector({ camera, controls, hooks }) {
     });
   }
 
-  /** 허브: dropEnd → SELECT (덮개 1 → 0) */
+  /** 허브: 문 너머 → 뒤로 빠져나와 문 앞(덮개 1 → 0) → SELECT (문이 닫힘) */
   function hubUp() {
     const h = pose.h;
-    pose = dropEndPose(h);
+    const i = index;
+    pose = doorThroughPose(h);
     apply(pose);
+    doors[i] = 1;
     setState(STATE.RISE);
     push({
+      to: doorFrontPose(h), dur: SM.back.dur, ease: SM.back.ease,
+      veil: (k) => 1 - smooth(0, SM.back.veilTo, k),
+    });
+    push({
       to: selectPose(h), dur: SM.rise.dur, curve: { c1: SM.drop.c2, c2: SM.drop.c1 },
-      veil: (k) => 1 - smooth(0, SM.rise.veilTo, k),
-      end: () => { veil = 0; enterSelect(); },
+      veil: () => 0,
+      tick: (k) => { doors[i] = 1 - smooth(0, D.closeTo, k); },
+      end: () => { veil = 0; doors[i] = 0; enterSelect(); },
+    });
+  }
+
+  /** 허브: 문 앞 → 문간 통과(점점 빨라지며 빛에 잠김) → 무대 대기 */
+  function passDoor() {
+    push({
+      to: doorThroughPose(pose.h), dur: SM.pass.dur, ease: SM.pass.ease,
+      veil: (k) => smooth(SM.pass.veilFrom, SM.pass.veilTo, k),
+      start: () => sfx('door', { phase: 'pass' }),
+      end: () => awaitStage(),
     });
   }
 
@@ -415,12 +439,13 @@ export function createCameraDirector({ camera, controls, hooks }) {
     setState(STATE.DROP);
     startLoad();
     const h = pose.h;
+    const i = index;
     push({
-      to: dropEndPose(h), dur: SM.drop.dur, curve: { c1: SM.drop.c1, c2: SM.drop.c2 },
-      veil: (k) => smooth(SM.drop.veilFrom, 1, k),
+      to: doorFrontPose(h), dur: SM.drop.dur, curve: { c1: SM.drop.c1, c2: SM.drop.c2 },
       start: () => sfx('swoop', { phase: 'drop' }),
-      end: () => awaitStage(),
+      tick: (k) => { doors[i] = smooth(D.openFrom, 1, k); },
     });
+    passDoor();
   }
 
   function leaveField(nextState) {
@@ -446,18 +471,26 @@ export function createCameraDirector({ camera, controls, hooks }) {
     stageOut(() => {
       const h = pose.h;
       const h2 = h + dir * SECTOR_RAD;
+      const i0 = index;
       index = ((index + dir) % SECTOR_COUNT + SECTOR_COUNT) % SECTOR_COUNT;
+      const i1 = index;
       hooks.onState?.(STATE.SWITCH, index);
       startLoad();
-      pose = dropEndPose(h);
+      pose = doorThroughPose(h);
       apply(pose);
+      doors[i0] = 1;
       // 베지어 꼭대기(u=0.5) = 직선 + 0.75 × 제어점 오프셋 → lift·back이 그대로 꼭대기 값
       const c = { y: SM.switch.lift / 0.75, s: -SM.switch.back / 0.75 };
       push({
-        to: dropEndPose(h2), dur: SM.switch.dur, curve: { c1: c, c2: c },
-        veil: (k) => Math.max(1 - smooth(0, SM.switch.veilOut, k), smooth(SM.switch.veilIn, 1, k)),
-        end: () => { pose.h = normH(h2); awaitStage(); },
+        to: doorFrontPose(h2), dur: SM.switch.dur, curve: { c1: c, c2: c },
+        veil: (k) => 1 - smooth(0, SM.switch.veilOut, k),
+        tick: (k) => {
+          doors[i0] = 1 - smooth(0, D.closeTo, k);
+          doors[i1] = smooth(D.openFrom, 1, k);
+        },
+        end: () => { pose.h = normH(h2); doors[i0] = 0; },
       });
+      passDoor();
     });
   }
 
@@ -531,10 +564,12 @@ export function createCameraDirector({ camera, controls, hooks }) {
     const h = i * SECTOR_RAD;
     introMix = 0;
     veil = 0;
+    doors.fill(0);
     if (target === STATE.ENTRY || target === STATE.INTRO) {
       pose = introPose(); introMix = 1; apply(pose); setState(STATE.ENTRY);
     } else if (target === STATE.FIELD) {
-      pose = dropEndPose(h); apply(pose);
+      pose = doorThroughPose(h); apply(pose);
+      doors[i] = 1;
       setState(STATE.DROP);
       startLoad();
       awaitStage(true);
@@ -553,6 +588,8 @@ export function createCameraDirector({ camera, controls, hooks }) {
     get introMix() { return introMix; },
     /** 허브 ↔ 무대 전환 덮개 0..1 (main이 그 달 지평선 색으로 그림) */
     get veil() { return veil; },
+    /** 달 인덱스별 문 열림 0(평소 틈)..1(다 열림) — hub/doors.js가 읽음 */
+    doors,
     /** 무대 로드가 SM.waitDots보다 늦어지는 중 ("…" 표시) */
     get waiting() { return waiting && waitT > SM.waitDots; },
     busy,
