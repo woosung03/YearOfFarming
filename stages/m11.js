@@ -7,19 +7,21 @@
 // 능선 끝은 둥글게 줄었다가 이웃이 정해지면 이어짐). 옛 작물은 쟁기 줄에서 밭 전체로 퍼지는 시각에 Voronoi 조각으로 갈라져 흙으로(효과),
 // 일부 조각은 끝내 남아 반짝이다 사라짐 → 도장. 시드 고정으로 로드 때 한 번 풀고, 모든 모습 = 타임라인 tau 하나의 함수(GPU).
 // 피드백 2라운드 (사용자 2026-12-10 ★): 착지 = 10월 끝 모습(오후 햇빛·10월 땅색·이랑 사이 상자 더미·덜 시든 황금빛 작물·
-// 먼 나무 단풍) → onEnter 뒤 5 s(buildStage intro)에 상자가 서리빛으로 바스러져 사라지고 작물이 시들고 서리·밤·달 →
-// 쟁기가 왼쪽 밖에서 출발 자리로 들어와 등불이 켜짐 → 그다음 클릭(변화 중 클릭은 무시).
+// 먼 나무 단풍) → onEnter 뒤 buildStage intro에 작물이 시들고 서리·밤·달 → 쟁기가 왼쪽 밖에서 출발 자리로 들어와 등불이 켜짐 → 그다음 클릭.
+// (상자 더미 대역·서리빛 디졸브는 3라운드에서 뺌 — 10월 끝엔 상자가 이미 날아가고 없음)
+// 피드백 3라운드 (사용자 2026-12-10 ★ 3A·4A): 착지 = 10월 끝 그대로(상자는 날아가고 빈 밭, 작업대 위 작은 빛) → 9 s 동안 단계로 하나씩
+// ① 작업대 빛이 툭 꺼짐 ② 찬바람에 단풍이 떨어져 쓸려 감 ③ 해가 지고 밤·달이 언덕 뒤에서 떠오름 ④ 서리(땅·작물 시듦·작업대 하얗게)
+// ⑤ 작업대가 땅속으로 가라앉음 ⑥ 쟁기가 들어와 등불 = "지난 것을 다 걷어 내고 새로 시작하려는 결심". 변화 중 클릭 = 바로 이 달(skip).
 // 재사용 원천 = works/m11.js (solveWFC · shardGeometries · shardMaterial — 옮겨 씀, 원본은 그대로).
-// 12월 착지(= 11월 끝 고랑)가 furrowPlan · furrowTiles · lightState · lightsNow · lightsMix · oldFieldTint를 import해서 씀.
+// 12월 착지(= 11월 끝 고랑)가 furrowPlan · furrowTiles · lightState · lightsNow · lightsMix · oldFieldTint · skyMixer를 import해서 씀.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m11.js (ctx.config.stages[11])
-import { buildStage } from './_stage.js';
+import { buildStage, skyColors } from './_stage.js';
 import { createFieldMask } from './_land.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
 import { skyPalette } from '../src/stage-ctx.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const month = 11;
-export const assets = ['models/m11_plow.glb', 'models/m11_oldcrop.glb'];
+export const assets = ['models/m11_plow.glb', 'models/m11_oldcrop.glb', 'models/m10_workbench.glb'];
 
 const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -72,6 +74,9 @@ export async function load(ctx) {
     },
   });
   const { scene, land } = st;
+  const ST = IN.stages;
+  // 하늘·안개 색 = 공용 intro가 k 하나로 섞음 → ③ 밤 단계 곡선으로 덮어씀, 땅색(land.setFrom)은 ④ 서리 단계로 (피드백 3라운드)
+  const skyMix = skyMixer(ctx, scene, S.sky, { ...ctx.config.stage.mood.pastel, ...(S.mood?.pastel || {}) });
   st.lights.key.color.set(S.keyColor);
   const lightTo = lightsNow(st.lights);                 // 이 달(밤·달빛) — 착지 = 10월 오후 햇빛에서 섞음
   const lightFrom = lightState(ctx, IN.from, IN.light, LC.months[IN.from].grass);
@@ -112,6 +117,10 @@ export async function load(ctx) {
   const rand = mulberry32(1111);
   const crops = [];
   const span = fieldR + LC.edgeSoft;
+  // 착지 10월 작업대 자리 (10월과 같은 자리·배율) — 둘레 옛 작물은 비움 (작업대가 가라앉은 뒤엔 빈 자리, 피드백 3라운드 ★ 4A)
+  const S10 = ctx.config.stages[IN.from], IB = IN.bench;
+  const [BX, BZ] = S10.bench.at;
+  const nearBench = (x, z) => Math.abs(x - BX) < IB.clear[0] && Math.abs(z - BZ) < IB.clear[1];
   const zStart = rowZ(0) - Math.ceil((rowZ(0) + span) / CR.rowGap) * CR.rowGap;
   const xStart = AX0 + CR.gap * 0.5 - Math.ceil((AX0 + span) / CR.gap) * CR.gap;
   for (let z = zStart; z <= span; z += CR.rowGap) {
@@ -119,11 +128,12 @@ export async function load(ctx) {
       const cx = x + (rand() * 2 - 1) * CR.jitter, cz = z + (rand() * 2 - 1) * CR.jitter;
       const k = fieldK(cx, cz);
       if (k < CR.edge || rand() > lerp(CR.edgeKeep, 1, smooth(CR.edge, 1, k))) continue;   // 밭 가장자리는 듬성듬성
-      crops.push({
+      const crop = {
         x: cx, z: cz, y: land.heightAt(cx, cz) - 0.03,
         s: lerp(CR.scale[0], CR.scale[1], rand()), yaw: rand() * Math.PI * 2, lean: (rand() * 2 - 1) * CR.lean,
         at: path.crackAt(cx, cz, CR.crackSpeed) + rand() * CR.jitterAt, seed: rand(), left: rand() < CR.leftCrops ? 1 : 0,
-      });
+      };
+      if (!nearBench(cx, cz)) crops.push(crop);       // 난수는 다 쓰고 거름 — 나머지 작물 배치는 그대로
     }
   }
   const CROPS_DONE = Math.max(...crops.map((c) => c.at)) + CR.breakDur;
@@ -264,21 +274,63 @@ export async function load(ctx) {
   scene.add(plow);
 
   // =====================================================================================
-  // 착지 = 10월 끝 모습 → 이 달 (피드백 2라운드, 사용자 2026-12-10 ★ 1A·2A·4A)
+  // 착지 = 10월 끝 모습 → 이 달 (피드백 2라운드 ★ 2A · 피드백 3라운드 ★ 3A·4A — 단계로 하나씩, IN.stages = raw 구간)
   // =====================================================================================
-  // 상자 더미 대역 (10월처럼 나무 테두리 + 빈 캔버스 면): 옛 이랑 사이 골에 1~3개씩 — 서리가 번지며 앞쪽부터 바스러지듯 사라짐
-  const IC = IN.crates;
-  const crates = crateDissolveMesh(THREE, IC, {
-    land, fieldK, camera: S.camera.position, lane: { x1: plan.colX(P.passes[0]) + 0.6, z0: path.poseAt(0)[1] - 0.8, z1: path.poseAt(0)[1] + IN.plow.r + 1.2 },
-    valleyZ: (n) => rowZ(0) + (n + 0.5) * O.ridgeSpacing, spacing: O.ridgeSpacing, span: fieldR + LC.edgeSoft,
+  const DUR = IN.dur;
+  // ---------- 10월 작업대 대역 (10월 glb·자리·배율 그대로) + 작은 빛 → ① 툭 꺼짐 → ④ 서리에 덮임 → ⑤ 땅속으로 가라앉음 ----------
+  const bench = await ctx.loadGLB('models/m10_workbench.glb');
+  bench.name = 'm11_oct_workbench';
+  const BU = {
+    uFrost: { value: 0 }, uFrostCol: { value: new THREE.Color(IB.frost) }, uFrostAmt: { value: IB.frostAmt }, uFrostNoise: { value: IB.frostNoise },
+  };
+  const benchMeshes = [];
+  bench.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.raycast = () => {};
+    benchMeshes.push(o);
+    o.material = [o.material].flat().map((m) => frostPatch(m.clone(), BU));   // 복제 — glb 캐시 재질은 그대로 (장면 추적기가 해제)
+    if (o.material.length === 1) o.material = o.material[0];
   });
-  scene.add(crates);
-  const CU = crates.material.userData.u;
+  bench.scale.setScalar(S10.bench.scale);
+  const benchY = land.heightAt(BX, BZ);
+  bench.position.set(BX, benchY, BZ);
+  scene.add(bench);
+  bench.updateMatrixWorld(true);
+  const benchLightAt = new THREE.Vector3();
+  (bench.getObjectByName('m10_light') ?? bench).getWorldPosition(benchLightAt);
+  // 작업대 위 작은 빛 = 10월 끝과 같은 값 (발광 구 + 가산 스프라이트 + 점광 — 점광은 꺼진 뒤에도 세기 0으로 남김: 빛 수가 바뀌면 셰이더 재컴파일)
+  const LT10 = S10.light;
+  const benchCoreMat = new THREE.MeshStandardMaterial({ color: '#000000', emissive: new THREE.Color(LT10.color), emissiveIntensity: LT10.emissive });
+  const benchCore = new THREE.Mesh(new THREE.SphereGeometry(LT10.core, 16, 10), benchCoreMat);
+  const benchHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: LT10.color, transparent: true, opacity: LT10.glowOpacity, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  benchHalo.scale.setScalar(LT10.glow);
+  const benchPoint = new THREE.PointLight(LT10.color, LT10.point, LT10.pointDist, 2);
+  for (const o of [benchCore, benchHalo, benchPoint]) { o.position.copy(benchLightAt); o.raycast = () => {}; scene.add(o); }
+  function benchLightK(raw) {                     // ① 한 번 깜빡였다가 툭 꺼짐 (단호하게)
+    const [a, b] = ST.lightOff;
+    if (raw <= a) return 1;
+    if (raw >= b) return 0;
+    const u = (raw - a) / (b - a);
+    return u < 0.4 ? 1 - IB.flicker * Math.sin((u / 0.4) * Math.PI) : 1 - smooth(0.4, 1, u);
+  }
 
-  // 먼 앙상한 나무 위 10월 단풍 덮개 (MAY 대역 — 땅 나무 인스턴스 자리를 읽어 둥근 덮개 1개씩) → 잎 지듯 작아지며 사라짐
+  // ---------- 먼 앙상한 나무 위 10월 단풍 덮개 (MAY 대역 — 땅 나무 인스턴스 자리를 읽어 둥근 덮개 1개씩) ----------
+  //   ② 나무마다 늦게 작아지며 잎이 떨어져 바람에 쓸려 감 (떨어지는 잎 = Points 1개, 덮개가 작아지는 만큼 그 자리에서 떨어짐)
   const IL = IN.leaves;
   const bare = land.group.getObjectByName('stage_tree_crowns');
-  let leaves = null, leafBase = [];
+  let leaves = null, leafPts = null;
+  const leafBase = [];
+  const LW = ST.leaves[1] - ST.leaves[0];
+  const treeWin = (b) => { const a = ST.leaves[0] + b.at * IL.spread * LW; return [a, a + (1 - IL.spread) * LW]; };
+  const LU = {
+    uT: { value: 0 }, uScale: U.uScale, uLight: { value: IL.light }, uCover: { value: 0 }, uCoverCol: { value: new THREE.Color(IL.cover) },
+    uFlutter: { value: IL.flutter }, uSize: { value: new THREE.Vector2(...IL.leaf) },
+    uFogCol: { value: scene.fog.color }, uFogNear: { value: scene.fog.near }, uFogFar: { value: scene.fog.far },
+  };
   if (bare && bare.count) {
     const g = new THREE.IcosahedronGeometry(1, 1);
     g.scale(1, 0.85, 1);
@@ -287,22 +339,46 @@ export async function load(ctx) {
     leaves.raycast = () => {};
     const m4 = new THREE.Matrix4(), p3 = new THREE.Vector3(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), c = new THREE.Color();
     const r = mulberry32(1031);
+    const pos = [], aD = [], aV = [], aCol = [];
     for (let i = 0; i < bare.count; i++) {
       bare.getMatrixAt(i, m4);
       m4.decompose(p3, q, s3);
       const ht = s3.x * 2;                              // 앙상한 덮개 폭 = 나무 키 × 0.5 (_land.js buildTrees)
-      leafBase.push({ x: p3.x, y: p3.y + IL.up * ht, z: p3.z, s: IL.size * ht, q: q.clone(), at: r() });
+      const b = { x: p3.x, y: p3.y + IL.up * ht, z: p3.z, s: IL.size * ht, q: q.clone(), at: r() };
+      leafBase.push(b);
       leaves.setColorAt(i, c.set(IL.colors[i % IL.colors.length]).offsetHSL(0, 0, (r() - 0.5) * 0.08));
+      // 이 나무의 잎: 덮개가 작아지는 구간 안 고른 시각에 그때 덮개 겉에서 떨어짐 → 떨어지는 빠르기·바람으로 땅에 닿는 시각·자리를 미리 셈
+      const [ta, tb] = treeWin(b);
+      for (let n = 0; n < IL.perTree; n++) {
+        const td = lerp(ta, tb, r());
+        const f = 1 - smooth(ta, tb, td);
+        const th = r() * Math.PI * 2, ph = Math.acos(r() * 2 - 1), rr = b.s * Math.max(f, 0.25) * 0.9;
+        const x0 = b.x + Math.sin(ph) * Math.cos(th) * rr, z0 = b.z + Math.sin(ph) * Math.sin(th) * rr;
+        const y0 = b.y - (1 - f) * b.s * 0.6 + Math.cos(ph) * rr * 0.85;
+        const vy = IL.fall * (0.75 + 0.5 * r()), wk = 0.7 + 0.6 * r();
+        const vx = IL.wind[0] * wk, vz = IL.wind[1] * wk;
+        let T = 1;
+        for (let it = 0; it < 4; it++) T = Math.max(0.2, (y0 - land.heightAt(x0 + vx * T, z0 + vz * T)) / vy);
+        const gy = land.heightAt(x0 + vx * T, z0 + vz * T);
+        pos.push(x0, y0, z0);
+        aD.push(td * DUR, T, gy + 0.05, r());
+        aV.push(vx, -(y0 - gy - 0.05) / T, vz);
+        c.set(IL.colors[(i + n) % IL.colors.length]).offsetHSL(0, (r() - 0.5) * 0.1, (r() - 0.5) * 0.12);
+        aCol.push(c.r, c.g, c.b);
+      }
     }
     leaves.instanceColor.needsUpdate = true;
     scene.add(leaves);
+    leafPts = fallingLeaves(THREE, { pos, aD, aV, aCol }, LU);
+    scene.add(leafPts);
   }
   const leafM = new THREE.Matrix4(), leafP = new THREE.Vector3(), leafS = new THREE.Vector3();
-  function setLeaves(k) {
+  function setLeaves(raw) {
     if (!leaves) return;
     let any = false;
     leafBase.forEach((b, i) => {
-      const f = 1 - smooth(IL.fall[0] + b.at * IL.spread, IL.fall[1] + b.at * IL.spread, k);
+      const [ta, tb] = treeWin(b);
+      const f = 1 - smooth(ta, tb, raw);
       any = any || f > 0;
       leaves.setMatrixAt(i, leafM.compose(leafP.set(b.x, b.y - (1 - f) * b.s * 0.6, b.z), b.q, leafS.setScalar(Math.max(b.s * f, 1e-4))));
     });
@@ -310,7 +386,7 @@ export async function load(ctx) {
     leaves.visible = any;
   }
 
-  // 쟁기 등장: 변화 raw ≥ plow.at부터 왼쪽 밖(직선 run m) → 사분원(반지름 r)으로 돌아 출발 자리(첫 줄 관람자 쪽 끝, −Z 향함)에 섬, 등불 켜짐
+  // 쟁기 등장 (⑥): 왼쪽 밖(직선 run m) → 사분원(반지름 r)으로 돌아 출발 자리(첫 줄 관람자 쪽 끝, −Z 향함)에 섬, 등불 켜짐
   const IP = IN.plow;
   const [px0, pz0] = path.poseAt(0);
   const enterLen = IP.run + (Math.PI / 2) * IP.r;
@@ -323,32 +399,55 @@ export async function load(ctx) {
   let lampK = 0;
 
   const MO0 = moon.position.clone();
+  const sk = (w, raw) => smooth(w[0], w[1], raw);
   let introApplied = -1;
   function applyIntro() {
-    const I = st.intro, k = I.k;
-    if (I.raw === introApplied) return;
-    introApplied = I.raw;
-    lightsMix(st.lights, lightFrom, lightTo, k);
-    scene.fog.near = lerp(fogFrom.fogNear, S.fog.fogNear, k);
-    scene.fog.far = lerp(fogFrom.fogFar, S.fog.fogFar, k);
-    U.uFresh.value = 1 - smooth(IN.crops.wither[0], IN.crops.wither[1], k);
-    U.uFrostK.value = smooth(IN.frost[0], IN.frost[1], k);
-    CU.uK.value = k;
-    crates.visible = k < IC.gone[1] + IC.dur + 0.02;
-    setLeaves(k);
-    const mk = smooth(IN.moon[0], IN.moon[1], k);
-    moon.material.opacity = mk;
-    moonHalo.material.opacity = MO.haloOpacity * mk;
+    const I = st.intro, raw = I.raw;
+    if (raw === introApplied) return;
+    introApplied = raw;
+    // ① 작업대 빛 (10월 끝의 마지막 빛) → 툭 꺼짐
+    const lk = benchLightK(raw);
+    benchCoreMat.emissiveIntensity = LT10.emissive * lk;
+    benchHalo.material.opacity = LT10.glowOpacity * lk;
+    benchPoint.intensity = LT10.point * lk;
+    benchCore.visible = benchHalo.visible = lk > 0;
+    // ② 단풍이 떨어져 쓸려 감 (덮개 작아짐 + 떨어지는 잎)
+    setLeaves(raw);
+    LU.uT.value = raw * DUR;
+    // ③ 해가 지고 밤: 하늘·안개 색(공용 값을 덮어씀)·빛·안개 거리, 달이 언덕 뒤에서 떠오름
+    const nk = sk(ST.night, raw);
+    skyMix(nk);
+    lightsMix(st.lights, lightFrom, lightTo, nk);
+    scene.fog.near = lerp(fogFrom.fogNear, S.fog.fogNear, nk);
+    scene.fog.far = lerp(fogFrom.fogFar, S.fog.fogFar, nk);
+    LU.uFogNear.value = scene.fog.near; LU.uFogFar.value = scene.fog.far;
+    LU.uLight.value = lerp(IL.light, IL.night, nk);
+    const mk = sk(ST.moon, raw);
     for (const s of [moon, moonHalo]) s.position.copy(MO0).setY(MO0.y - (1 - mk) * IN.moonRise * MO.dist);
+    // ④ 서리: 땅색 10월 → 11월(서리 낀 옛 밭) · 작물 시듦 · 서리 반짝임 · 작업대 하얗게 · 땅에 앉은 잎 덮임
+    const fk = sk(ST.frost, raw);
+    land.setFrom(1 - fk);
+    U.uFresh.value = 1 - fk;
+    U.uFrostK.value = fk;
+    BU.uFrost.value = fk;
+    LU.uCover.value = fk;
+    if (leafPts) leafPts.visible = raw < ST.frost[1];
+    // ⑤ 작업대가 땅속으로 가라앉음 (걷어 냄)
+    const dk = sk(ST.sink, raw);
+    bench.position.y = benchY - dk * dk * IB.sink;
+    bench.rotation.z = dk * IB.tilt;
+    bench.visible = dk < 1;
+    for (const o of benchMeshes) o.castShadow = dk < 0.6;
+    // ⑥ 쟁기가 왼쪽 밖에서 들어와 돌아섬 → 등불
     if (I.done) for (const o of plowMeshes) o.frustumCulled = true;
     else {
-      const u = smooth(IP.at, 1, I.raw);
+      const u = sk(ST.plow, raw);
       const [x, z, yaw] = plowEnterPose(1 - (1 - u) ** 3);
-      plow.position.set(x, land.heightAt(x, z) + (u > 0 && u < 1 ? Math.abs(Math.sin(I.raw * 40)) * P.bob : 0), z);
+      plow.position.set(x, land.heightAt(x, z) + (u > 0 && u < 1 ? Math.abs(Math.sin(raw * DUR * 9)) * P.bob : 0), z);
       plow.rotation.y = yaw;
       applied = -1;                                // 변화가 끝나면 타임라인 자세(= 출발 자리)로 다시
     }
-    lampK = smooth(IP.at + 0.15, 1, I.raw);
+    lampK = sk(ST.lamp, raw);
   }
 
   // ---------- 타임라인 ----------
@@ -416,7 +515,7 @@ export async function load(ctx) {
       end();
     },
     onEnter() {
-      st.intro.start();                    // 착지 = 10월 끝 → 5 s에 이 달 (변화 중 클릭은 무시, 안내는 변화 문구 → 카드 안내)
+      st.intro.start();                    // 착지 = 10월 끝 → 9 s에 단계로 이 달 (변화 중 클릭 = skip, 안내는 변화 문구 → 카드 안내)
       ctx.ui.setHint(IN.hint);
       st.intro.onDone(() => { if (alive && !running && tau === 0) ctx.ui.setHint(ctx.info.hint); });
     },
@@ -431,7 +530,9 @@ export async function load(ctx) {
       const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
       const quick = performance.now() - down.t < 600;
       down = null;
-      if (moved > 6 || !quick || running || !st.intro.done) return;     // 드래그(궤도 카메라)·진행 중·10월 → 11월 변화 중 제외
+      if (moved > 6 || !quick) return;                 // 드래그(궤도 카메라) 제외
+      if (!st.intro.done) { st.intro.skip(); return; } // 10월 → 11월 변화 중 클릭 (★ 3A): 바로 이 달 모습만 — 쟁기 출발로 세지 않음
+      if (running) return;
       if (!ev.ray.intersectPlane(ground, hitP) || Math.hypot(hitP.x, hitP.z) > fieldR + 6) return;
       start();                                         // 처음 = 쟁기 출발, 다 끝난 뒤 = 처음부터 다시 (도장은 한 번)
     },
@@ -594,122 +695,103 @@ export function lightsMix({ hemi, key, rim }, a, b, k) {
   rim.position.copy(a.rimDir).lerp(b.rimDir, k).normalize().multiplyScalar(rd);
 }
 
-// ---------- 10월 상자 더미 대역 (착지) ----------
 /**
- * 그려지지 않은 에셋 상자(나무 테두리 + 빈 캔버스 면, 10월과 같은 생김) 더미 InstancedMesh 1개 — 옛 이랑 사이 골에 1~3개씩.
- * 재질 유니폼 uK(intro k)가 상자마다 사라질 차례(앞쪽 = 관람자 쪽 먼저)를 넘으면 서리빛이 번지며 위에서부터 바스러지듯 버려짐(discard)
+ * 하늘 돔 3색·안개 색·배경: 이전 달 → 이 달을 무대의 단계 곡선 k로 (피드백 3라운드 — 공용 intro가 intro.k 하나로 섞은 값을 같은 프레임에 덮어씀,
+ * 공용 파일 수정 없음). 이전 달 색 = 만들 때 돔에 있는 색(공용 intro가 k 0으로 칠해 둠), 이 달 = skyColors(sky, pastel) — 공용 createIntro와 같은 식.
+ * buildStage 바로 뒤에 부를 것. 12월이 import해서 씀
  */
-function crateDissolveMesh(THREE, IC, o) {
-  const r = mulberry32(IC.seed);
-  const [camX, , camZ] = o.camera;
-  const spots = [];
-  for (let tries = 0; spots.length < IC.count && tries < IC.count * 80; tries++) {
-    const x = (r() * 2 - 1) * o.span;
-    const z = o.valleyZ(Math.round(((r() * 2 - 1) * o.span - o.valleyZ(0)) / o.spacing));
-    if (o.fieldK(x, z) < 0.6) continue;
-    if (Math.hypot(x - camX, z - camZ) < IC.avoidCam) continue;
-    if (x < o.lane.x1 && z > o.lane.z0 && z < o.lane.z1) continue;      // 쟁기 들어오는 길
-    if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < IC.minDist * IC.minDist)) continue;
-    spots.push({ x, z, n: IC.boxes[0] + Math.floor(r() * (IC.boxes[1] - IC.boxes[0] + 1)), s: lerp(IC.size[0], IC.size[1], r()) });
-  }
-  const total = spots.reduce((n, s) => n + s.n, 0);
-  const geo = crateGeometry(THREE, IC);
-  const aCrate = new Float32Array(total * 2);
-  geo.setAttribute('aCrate', new THREE.InstancedBufferAttribute(aCrate, 2));
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-  const u = {
-    uK: { value: 0 }, uDur: { value: IC.dur }, uEdge: { value: IC.edge }, uNoise: { value: IC.noise },
-    uFrost: { value: new THREE.Color(IC.frost) }, uFrostAmt: { value: IC.frostAmt }, uEdgeGlow: { value: IC.edgeGlow },
+export function skyMixer(ctx, scene, sky, pastel) {
+  const U = scene.getObjectByName('stage_sky')?.material.uniforms;
+  if (!U) return () => {};
+  const C0 = { top: U.uTop.value.clone(), mid: U.uMid.value.clone(), horizon: U.uHor.value.clone() };
+  const C1 = skyColors(ctx, sky, pastel);
+  return (k) => {
+    U.uTop.value.copy(C0.top).lerp(C1.top, k);
+    U.uMid.value.copy(C0.mid).lerp(C1.mid, k);
+    U.uHor.value.copy(C0.horizon).lerp(C1.horizon, k);
+    U.uBelow.value.copy(U.uHor.value);
+    scene.fog?.color.copy(U.uHor.value);
+    if (scene.background?.isColor) scene.background.copy(U.uHor.value);
   };
-  mat.userData.u = u;
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = 'attribute vec2 aCrate;\nvarying vec2 vCrate;\nvarying vec3 vCW;\n' + sh.vertexShader.replace('#include <begin_vertex>', /* glsl */`
-      #include <begin_vertex>
-      vec4 m11cw = vec4(transformed, 1.0);
-      #ifdef USE_INSTANCING
-        m11cw = instanceMatrix * m11cw;
-      #endif
-      vCW = (modelMatrix * m11cw).xyz;
-      vCrate = aCrate;`);
-    sh.fragmentShader = /* glsl */`
-      uniform float uK, uDur, uEdge, uNoise, uFrostAmt, uEdgeGlow; uniform vec3 uFrost;
-      varying vec2 vCrate; varying vec3 vCW;
-      float m11h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float m11n3(vec3 x) {
-        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(m11h3(i), m11h3(i + vec3(1, 0, 0)), f.x), mix(m11h3(i + vec3(0, 1, 0)), m11h3(i + vec3(1, 1, 0)), f.x), f.y),
-                   mix(mix(m11h3(i + vec3(0, 0, 1)), m11h3(i + vec3(1, 0, 1)), f.x), mix(m11h3(i + vec3(0, 1, 1)), m11h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-      }
-    ` + sh.fragmentShader
-      .replace('#include <color_fragment>', /* glsl */`
-        #include <color_fragment>
-        float m11p = clamp((uK - vCrate.x) / uDur, 0.0, 1.0);
-        float m11v = 0.6 * m11n3(vCW * uNoise) + 0.4 * (1.0 - clamp((vCW.y - vCrate.y) / 1.1, 0.0, 1.0));   // 위일수록 먼저
-        float m11th = m11p * 1.12 - 0.06;
-        if (m11v < m11th) discard;
-        diffuseColor.rgb = mix(diffuseColor.rgb, uFrost, uFrostAmt * smoothstep(vCrate.x - 0.2, vCrate.x + uDur * 0.5, uK));
-        float m11edge = m11p > 0.0 ? 1.0 - smoothstep(0.0, uEdge, m11v - m11th) : 0.0;`)
-      .replace('#include <emissivemap_fragment>', /* glsl */`
-        #include <emissivemap_fragment>
-        totalEmissiveRadiance += uFrost * m11edge * uEdgeGlow;`);
-  };
-  mat.customProgramCacheKey = () => 'm11-crates';
-  const im = new THREE.InstancedMesh(geo, mat, total);
-  im.name = 'm11_oct_crates';
-  im.castShadow = false;                    // 바스러짐이 그림자 패스에 없음
-  im.receiveShadow = true;
-  im.frustumCulled = false;
-  im.raycast = () => {};
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), c = new THREE.Color();
-  const up = new THREE.Vector3(0, 1, 0);
-  const zs = spots.map((s) => s.z), zMin = Math.min(...zs), zMax = Math.max(...zs);
-  let i = 0;
-  for (const sp of spots) {
-    const g0 = o.land.heightAt(sp.x, sp.z) - 0.02;
-    const gone = lerp(IC.gone[0], IC.gone[1], clamp01((zMax - sp.z) / Math.max(zMax - zMin, 1e-3))) + (r() - 0.5) * IC.jitter;
-    let y = g0, s = sp.s;
-    for (let k = 0; k < sp.n; k++, i++) {
-      const h = s * IC.flat;
-      s3.set(s * (0.9 + r() * 0.2), h, s * (0.9 + r() * 0.2));
-      p3.set(sp.x + (r() * 2 - 1) * s * 0.18, y + h / 2, sp.z + (r() * 2 - 1) * s * 0.18);
-      im.setMatrixAt(i, m4.compose(p3, q.setFromAxisAngle(up, r() * Math.PI * 2), s3));
-      im.setColorAt(i, c.setScalar(1 + (r() * 2 - 1) * IC.tint));
-      aCrate[i * 2] = gone; aCrate[i * 2 + 1] = g0;
-      y += h;
-      s *= 0.72 + r() * 0.16;
-    }
-  }
-  im.instanceMatrix.needsUpdate = true;
-  if (im.instanceColor) im.instanceColor.needsUpdate = true;
-  return im;
 }
 
-/** 상자 한 변 1, 가운데 원점: 나무 각재 테두리 12개 + 안쪽 빈 캔버스 상자 1개 → 정점색 한 지오메트리 (10월 상자와 같은 생김) */
-function crateGeometry(THREE, IC) {
-  const t = IC.frame, h = 0.5 - t / 2, inner = 1 - 2 * t;
-  const wood = new THREE.Color(IC.wood), canvas = new THREE.Color(IC.canvas);
-  const parts = [];
-  const add = (sx, sy, sz, x, y, z, col) => {
-    const g = new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
-    g.deleteAttribute('uv');
-    const n = g.attributes.position.count, cArr = new Float32Array(n * 3);
-    for (let k = 0; k < n; k++) col.toArray(cArr, k * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
-    parts.push(g);
+/** 10월 작업대 서리 덮임 (복제 재질에 덧붙임): U.uFrost 0 → 1 = 윗면부터 월드 좌표 값 노이즈 조각으로 서리색이 번짐 */
+function frostPatch(mat, U) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = 'varying vec3 vFrW;\nvarying float vFrUp;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvFrUp = normalize(mat3(modelMatrix) * objectNormal).y;')
+      .replace('#include <project_vertex>', 'vFrW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
+    sh.fragmentShader = /* glsl */`
+      uniform float uFrost, uFrostAmt, uFrostNoise; uniform vec3 uFrostCol;
+      varying vec3 vFrW; varying float vFrUp;
+      float m11fh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float m11fn(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(m11fh(i), m11fh(i + vec3(1, 0, 0)), f.x), mix(m11fh(i + vec3(0, 1, 0)), m11fh(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(m11fh(i + vec3(0, 0, 1)), m11fh(i + vec3(1, 0, 1)), f.x), mix(m11fh(i + vec3(0, 1, 1)), m11fh(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+    ` + sh.fragmentShader.replace('#include <color_fragment>', /* glsl */`
+      #include <color_fragment>
+      float m11fr = uFrost * 1.25 * (0.55 + 0.45 * smoothstep(-0.3, 0.8, vFrUp));     // 윗면이 먼저
+      float m11fv = 0.65 * m11fn(vFrW * uFrostNoise) + 0.35 * m11fn(vFrW * uFrostNoise * 3.3 + 7.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb, uFrostCol, uFrostAmt * smoothstep(m11fv - 0.12, m11fv + 0.12, m11fr));`);
   };
-  for (const a of [-h, h]) {
-    for (const b of [-h, h]) {
-      add(1, t, t, 0, a, b, wood);
-      add(t, inner, t, a, 0, b, wood);
-      add(t, t, inner, a, b, 0, wood);
-    }
-  }
-  const s = 1 - t * 0.9;
-  add(s, s, s, 0, 0, 0, canvas);
-  const geo = mergeGeometries(parts);
-  parts.forEach((g) => g.dispose());
-  return geo;
+  mat.customProgramCacheKey = () => 'm11-bench-frost';
+  return mat;
+}
+
+/**
+ * 떨어지는 단풍 잎 (Points 1개, GPU): 잎마다 떨어지는 시각 aD.x(s) · 땅에 닿기까지 aD.y(s) · 땅 높이 aD.z · 난수 aD.w, 속도 aV(바람 + 낙하).
+ * uT(변화 시각 s)가 지나면 덮개에서 떨어져 나풀거리며 쓸려 가다 땅에 앉음(그 자리에서 멈춤) → uCover(서리)가 오르면 서리색으로 덮이며 납작해짐.
+ * 빛을 받지 않는 재질이라 밝기 uLight(노을 → 밤)를 곱함, 안개는 손으로 (선형, scene.fog와 같은 값)
+ */
+function fallingLeaves(THREE, d, LU) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3));
+  geo.setAttribute('aD', new THREE.Float32BufferAttribute(d.aD, 4));
+  geo.setAttribute('aV', new THREE.Float32BufferAttribute(d.aV, 3));
+  geo.setAttribute('aCol', new THREE.Float32BufferAttribute(d.aCol, 3));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: LU,
+    vertexShader: /* glsl */`
+      attribute vec4 aD; attribute vec3 aV; attribute vec3 aCol;
+      uniform float uT, uScale, uLight, uCover, uFlutter, uFogNear, uFogFar;
+      uniform vec2 uSize; uniform vec3 uCoverCol;
+      varying vec3 vCol; varying float vRot; varying float vFog;
+      void main() {
+        float s = uT - aD.x;
+        float sc = clamp(s, 0.0, aD.y);
+        float ph = aD.w * 6.2831;
+        float landed = step(aD.y, s);
+        vec3 p = position + aV * sc + vec3(sin(sc * 2.7 + ph), 0.0, cos(sc * 2.1 + ph * 1.3) * 0.6) * uFlutter * min(sc, 1.0);
+        p.y = max(p.y, aD.z);
+        vRot = ph + sc * (2.0 + fract(aD.w * 13.0) * 3.0);
+        vCol = mix(aCol, uCoverCol, uCover * landed) * uLight;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float depth = -mv.z;
+        vFog = clamp((depth - uFogNear) / max(uFogFar - uFogNear, 1e-3), 0.0, 1.0);
+        float sz = mix(uSize.x, uSize.y, fract(aD.w * 7.3)) * mix(1.0, 0.7 * (1.0 - uCover), landed);
+        gl_PointSize = s < 0.0 || sz <= 0.001 ? 0.0 : min(sz * uScale / max(depth, 0.3), 40.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uFogCol;
+      varying vec3 vCol; varying float vRot; varying float vFog;
+      void main() {
+        vec2 q = gl_PointCoord - 0.5;
+        float c = cos(vRot), s = sin(vRot);
+        q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+        if ((q.x * q.x) / 0.25 + (q.y * q.y) / 0.0576 > 1.0) discard;       // 잎 = 납작한 타원 (돌며 떨어짐)
+        gl_FragColor = vec4(mix(vCol, uFogCol, vFog), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.name = 'm11_falling_leaves';
+  pts.frustumCulled = false;
+  pts.raycast = () => {};
+  return pts;
 }
 
 // =====================================================================================
