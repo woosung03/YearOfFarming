@@ -7,7 +7,8 @@ description: >-
 # Project State
 
 ## 1. 지금 단계 (2026-12-10) — 새 터미널 인계
-- **공용 다듬기 (메인 터미널 `feature/v3-s10-transition`, 사용자 ★ 승인, 커밋 전)**: 구름 통과 덮개(모든 전환) · 금테 + 눈금 12개(입구·카드·요약·엔딩) · 엔딩(도장 8개 → 마당 → 12월 새벽 + 문구 + 처음으로(R) = 도장 비우고 입구). 검증: 전체·flow·perf·`--only ending` 콘솔 에러 0, 허브 draw 113, 누수 +0. 눈 확인: ① 구름이 "구름 뚫고 지나감"으로 읽히는지(정지 샷으로는 판단 어려움) ② 금테 굵기·눈금 ③ 엔딩 새벽 색·문구 위치(헛간 아래) ④ R 뒤 입구
+- **배치 6 2단계 통합 (2026-12-10, `integration/b6` → main, 사용자 "병합해")**: wt-a 4·5·6월(`_tree.js` 한 그루 골격 나이 2.45/3.4/4.0) · wt-b 9·10월 · wt-c 11·12월 → 8달 무대 전부 교체. 충돌 = `design-works` SKILL §5 한 줄만(합침). `shot.py --flow` 4월 단계 = 등불 둘 호버(wt-a 제안). 검증: 전체(field 8·door 8·ending)·flow(['4'])·perf 콘솔 에러 0, 무대 draw 26~74 / tri 157k~211k, 누수 +0. 12월 `rd` 39 ms = swiftshader 탓(wt-c d3d11 측정 0.17 ms). 눈 확인 = 각 wt 브리프 보고란(`C:\Game\YearOfFarming-wt\wt-a~c.md`) + 엔딩을 실제로 8도장으로. 남은 공용 제안: `stage-host` pointermove 전체 레이캐스트 · `shot --gpu` · 무대 `setSky` 도우미 · `ctx.view` 연속 호출 순간이동 주석
+- **공용 다듬기 (메인 터미널 `feature/v3-s10-transition`, 사용자 ★ 승인, main cc62a76 push)**: 구름 통과 덮개(모든 전환) · 금테 + 눈금 12개(입구·카드·요약·엔딩) · 엔딩(도장 8개 → 마당 → 12월 새벽 + 문구 + 처음으로(R) = 도장 비우고 입구). 검증: 전체·flow·perf·`--only ending` 콘솔 에러 0, 허브 draw 113, 누수 +0. 눈 확인: ① 구름이 "구름 뚫고 지나감"으로 읽히는지(정지 샷으로는 판단 어려움) ② 금테 굵기·눈금 ③ 엔딩 새벽 색·문구 위치(헛간 아래) ④ R 뒤 입구
 - 모델 effort (사용자 2026-12-10 ★): wt-a·wt-c xhigh · wt-b·메인 high. 3월 = 사용자 확인 "문제 없음"(2026-12-10) · 분위기(b9a5fce) 확인 "문제 없음"
 - **배치 6 2단계 분기 (2026-12-10, main 4105d7a)**: wt-a `feature/b6-m04-06` · wt-b `feature/b6-m09-10` · wt-c `feature/b6-m11-12` (`C:\Game\YearOfFarming-wt\wt-a~c`). 진행 = `PLAN.md`
 - **기획서 v3 §10 아트 디렉션 결정 (사용자 2026-12-10 ★ 승인)** → `design-overview` §2-0. main b9a5fce 병합·push: 허브 테두리 눈금 12개 + 무대 분위기(파스텔 하늘·빛 입자·먼 떠 있는 바위). 검증: field 8달·select·perf·flow 콘솔 에러 0, 허브 draw 113 / 120, 무대 draw 22~26, 누수 +0. 눈 확인: ① 파스텔 정도(11월 밤이 회색으로 밝아짐) ② 빛 입자가 보이는지(아주 옅음) ③ 먼 바위 크기·위치 ④ 눈금이 보이는지. 남은 것(시간 남으면, 배치 7): 툰 재질·CSS 금테·구름 통과 전환·톱니 실루엣. 기획서 문서 옛 칸에 "대체됨" 표시 완료
@@ -71,4 +72,4 @@ description: >-
 - Three.js 0.187.0 (jsDelivr)
 - 사용자 PC: Windows, VS Code + Claude Code, worktree 병렬, Python 3.12 + playwright
 
-<!-- synced_date: 2026-12-10 (배치 6 1단계 3월 병합·Pages 확인 대기) -->
+<!-- synced_date: 2026-12-10 (배치 6 2단계 통합·main 병합) -->
