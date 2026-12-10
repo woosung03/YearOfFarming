@@ -3,7 +3,8 @@
 // 빈 캔버스 면)가 탑처럼 쌓여 감(관람 중 2.4 s마다 하나). 주인공 = 작업대와 상자 탑, 알고리즘 = Boids(#28) 하나:
 // 화면을 길게 눌러 놓아주기 게이지(3 s)가 차면 → 위 상자부터 차례로 에이전트가 되어 분리·정렬·응집(격자 버킷 이웃)으로
 // 무리 지어 밭 위를 한 바퀴 돌다 하늘로 흩어지며 작아짐(무너지지 않음) → 고요(Easing — 낙엽 바람이 잦아듦, 분위기)
-// → 작업대 위 작은 빛 하나 → 도장. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
+// → 작업대 위 작은 빛 하나 → 도장. 피드백 1라운드(사용자 2026-12-10): 밭 이랑마다 작은 상자 더미 — 놓아줄 때 탑에서
+// 바깥으로 물결처럼 떠올라 같은 무리에 합류. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m10.js (ctx.config.stages[10])
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildStage } from './_stage.js';
@@ -20,7 +21,7 @@ const easeInOutCubic = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 /
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
-  const BN = S.bench, T = S.tower, CR = S.crate, RL = S.release, B = S.boids, V = S.view, CA = S.calm, LT = S.light, LV = S.leaves;
+  const BN = S.bench, T = S.tower, PL = S.piles, CR = S.crate, RL = S.release, B = S.boids, V = S.view, CA = S.calm, LT = S.light, LV = S.leaves;
   const [bx, bz] = BN.at;
   const [tx, tz] = T.at;
 
@@ -45,7 +46,10 @@ export async function load(ctx) {
   (bench.getObjectByName('m10_light') ?? bench).getWorldPosition(lightAt);
 
   // ---------- 그려지지 않은 에셋 상자: 나무 테두리 + 빈 캔버스 면 (InstancedMesh 1개) ----------
-  const N = T.max;
+  //   번호 0..P−1 = 이랑 상자 더미 (처음부터 놓임), P.. = 탑 (관람 중 하나씩 늘어남)
+  const pileSpots = pileLayout();
+  const P = pileSpots.reduce((n, pl) => n + pl.n, 0);
+  const N = P + T.max;
   const crateMat = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.85, metalness: 0,
     emissive: new THREE.Color(CR.glow), emissiveIntensity: 0,
@@ -104,6 +108,49 @@ export async function load(ctx) {
     crates.instanceMatrix.needsUpdate = true;
     crates.instanceColor.needsUpdate = true;
   }
+  // 이랑 상자 더미: 이랑 꼭대기에 1~3개 (아래가 크고 위로 갈수록 작게, 어긋나게)
+  for (const pl of pileSpots) {
+    let y = H(pl.x, pl.z) - 0.02;
+    let s = pl.s;
+    for (let k = 0; k < pl.n; k++) {
+      const i = count++;
+      scl[i * 3] = s * (0.9 + rand() * 0.2); scl[i * 3 + 1] = s * T.flat; scl[i * 3 + 2] = s * (0.9 + rand() * 0.2);
+      px[i] = pl.x + (rand() * 2 - 1) * s * 0.18;
+      pz[i] = pl.z + (rand() * 2 - 1) * s * 0.18;
+      restY[i] = py[i] = y + scl[i * 3 + 1] / 2;
+      y += scl[i * 3 + 1];
+      _q.setFromAxisAngle(UP, rand() * Math.PI * 2).toArray(quat, i * 4);
+      dropT[i] = T.dropDur;
+      sc[i] = 1;
+      crates.setColorAt(i, _c.setScalar(1 + (rand() * 2 - 1) * CR.tint));
+      writeBox(i);
+      s *= 0.72 + rand() * 0.16;
+    }
+  }
+  crates.count = count;
+  crates.instanceMatrix.needsUpdate = true;
+  if (crates.instanceColor) crates.instanceColor.needsUpdate = true;
+
+  /** 이랑 꼭대기 자리 (furrow angle 0 → x = spacing 배수) — 밭 안 · 작업대·탑·카메라 앞·시선 길 비킴 · 서로 minDist */
+  function pileLayout() {
+    const r = mulberry32(PL.seed);
+    const F = land.state.furrow, R = land.fieldR * 1.1;
+    const [camX, , camZ] = S.camera.position;
+    const [lx0, lx1, lz] = PL.lane;
+    const out = [];
+    for (let tries = 0; out.length < PL.count && tries < PL.count * 60; tries++) {
+      const rr = R * Math.sqrt(r()), a = r() * Math.PI * 2;
+      const x = Math.round((Math.cos(a) * rr) / F.spacing) * F.spacing, z = Math.sin(a) * rr;
+      if (land.fieldMask(x, z) < 0.6) continue;
+      if (Math.hypot(x - bx, z - bz) < BN.clearR + 0.6 || Math.hypot(x - tx, z - tz) < T.clearR + 0.8) continue;
+      if (Math.hypot(x - camX, z - camZ) < PL.avoidCam) continue;
+      if (x > lx0 && x < lx1 && z > lz) continue;
+      if (out.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < PL.minDist * PL.minDist)) continue;
+      out.push({ x, z, n: PL.boxes[0] + Math.floor(r() * (PL.boxes[1] - PL.boxes[0] + 1)), s: PL.size[0] + r() * (PL.size[1] - PL.size[0]) });
+    }
+    return out;
+  }
+
   for (let i = 0; i < T.start; i++) addBox(false);
 
   // ---------- 작업대 위 작은 빛 (놓아준 뒤): 발광 구 + 가산 스프라이트 + 점광 (처음부터 있음, 세기 0 → 셰이더 재컴파일 없음) ----------
@@ -265,7 +312,7 @@ export async function load(ctx) {
       _q2.setFromUnitVectors(FWD, _dir);
       _q.fromArray(quat, i * 4).slerp(_q2, Math.min(1, dt * B.turn)).toArray(quat, i * 4);
       // 흩어지는 동안 작아지며 사라짐 (먼저 떠난 상자가 먼저)
-      sc[i] = py[i] > B.ceiling ? 0 : 1 - smooth01((relT - B.lap.dur - (delay[i] / RL.stagger) * B.scatter.spread) / B.scatter.fade);
+      sc[i] = py[i] > B.ceiling ? 0 : 1 - smooth01((relT - B.lap.dur - Math.min(1.2, delay[i] / RL.stagger) * B.scatter.spread) / B.scatter.fade);
       writeBox(i);
     }
     crates.instanceMatrix.needsUpdate = true;
@@ -301,8 +348,10 @@ export async function load(ctx) {
     for (let i = 0; i < count; i++) {
       py[i] = restY[i];
       sc[i] = 1;
-      // 위에서부터 차례로 떠남. 처음 속도 = 위로 + 탑에서 바깥으로 조금
-      delay[i] = (1 - (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1)) * RL.stagger + rand() * 0.3;
+      // 탑: 위에서부터 차례로 떠남 · 이랑 더미: 탑에서 바깥으로 물결처럼. 처음 속도 = 위로 + 탑에서 바깥으로 조금
+      delay[i] = i < P
+        ? RL.pileAt + Math.hypot(px[i] - tx, pz[i] - tz) / RL.ripple + rand() * 0.4
+        : (1 - (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1)) * RL.stagger + rand() * 0.3;
       const a = Math.atan2(pz[i] - tz, px[i] - tx) + (rand() - 0.5) * 0.8;
       vx[i] = Math.cos(a) * RL.launchOut;
       vz[i] = Math.sin(a) * RL.launchOut;
@@ -353,7 +402,7 @@ export async function load(ctx) {
           const amp = T.tremble * gauge * gauge;
           for (let i = 0; i < count; i++) {
             if (dropT[i] < T.dropDur) continue;
-            const h = (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1);
+            const h = i < P ? 0.3 : (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1);   // 이랑 더미는 조금만
             writeBox(i, (rand() * 2 - 1) * amp * h, (rand() * 2 - 1) * amp * h);
           }
           trembled = gauge > 0;
