@@ -268,6 +268,7 @@ if (SHOT) {
     get doors() { return Array.from(director.doors); },
     /** 지금 보이는 무대의 달 (허브면 null) */
     get stageMonth() { return host.activeMonth; },
+    get introK() { return host.introK; },
     /** 엔딩: { pending, active, shown } · ending() = 도장 8개 찍고 SELECT(3월)로 → 엔딩 시작 */
     get ending() { return { ...ending }; },
     stampAll() { for (const m of CONFIG.layout.months) ui.stamp(m); },

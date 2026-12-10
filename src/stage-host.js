@@ -84,6 +84,8 @@ export function createStageHost({ renderer, camera, controls, ui, perf, director
     load, show, hide, prefetchAround,
     get active() { return active; },
     get activeMonth() { return active?.month ?? null; },
+    /** 이전 달 → 이 달 진행 (무대가 intro를 돌려줬을 때만, 아니면 null) — tools/shot이 변화 뒤를 찍으려고 */
+    get introK() { return active?.stage.intro ? active.stage.intro.raw : null; },
     update(dt, t) { active?.stage.update(dt, t); },
     enter() { active?.stage.onEnter?.(); },
     exit() { active?.stage.onExit?.(); },

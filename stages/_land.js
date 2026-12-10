@@ -8,6 +8,7 @@
 //       height(x, z, h) → 새 높이   (구덩이·반쪽 밭 등 — heightAt·메시·풀·나무 위치에 모두 반영)
 //       tint(x, z, color, h)        (THREE.Color를 제자리에서 바꿈 — 지면 정점색 마지막 단계)
 //       clear: [{ x, z, r }]        (이 원들 안에는 풀·작물·나무를 놓지 않음 — 주인공 자리)
+//       from: 달 번호, tintFrom(x, z, color, h)   (이전 달 땅색을 따로 칠해 둠 → land.setFrom(k) 1 → 0으로 이 달 색으로 — 보통 buildStage intro가 부름)
 //   draw call = 땅 1 + 풀 층 ≤ 2 + 나무 2
 //
 //   createFieldMask(ctx, opts?) → fieldMask(x, z) — createLand와 같은 식. 땅을 만들기 전(height·tint 고리 안)에 밭 경계가 필요할 때 (11월)
@@ -108,45 +109,54 @@ export function createLand(ctx, opts = {}) {
   const pos = new Float32Array(n * n * 3);
   const col = new Float32Array(n * n * 3);
   const C = (h) => new THREE.Color(h);
-  const soil = C(M.soil), grass = C(M.grass), far = C(M.far), patch = C(M.patches.color);
-  const snowC = M.snowColor ? C(M.snowColor) : null;
-  const snowShade = M.snowShade ? C(M.snowShade) : snowC;
-  const frostC = M.frostColor ? C(M.frostColor) : null;
   const tmp = new THREE.Color(), tmp2 = new THREE.Color();
   const [ff0, ff1] = L.farFade;
+  const noise = new Float32Array(n * n);
   for (let iz = 0; iz < n; iz++) {
     const z = axis[iz];
     for (let ix = 0; ix < n; ix++) {
       const x = axis[ix];
       const k = iz * n + ix;
+      pos[k * 3] = x; pos[k * 3 + 1] = heightAt(x, z); pos[k * 3 + 2] = z;
+      noise[k] = rand() * 2 - 1;
+    }
+  }
+  // 정점색: Mx = 그 달 땅 값 (현재 달 M, 또는 opts.from 달 — 이전 달에서 바뀌는 연출, 배치 6 피드백 2라운드)
+  function paint(out, Mx, tintFn) {
+    const soil = C(Mx.soil), grass = C(Mx.grass), far = C(Mx.far), patch = C(Mx.patches.color);
+    const snowC = Mx.snowColor ? C(Mx.snowColor) : null;
+    const snowShade = Mx.snowShade ? C(Mx.snowShade) : snowC;
+    const frostC = Mx.frostColor ? C(Mx.frostColor) : null;
+    for (let k = 0; k < n * n; k++) {
+      const x = pos[k * 3], h = pos[k * 3 + 1], z = pos[k * 3 + 2];
       const r = Math.hypot(x, z);
       const fm = fieldMask(x, z);
       const ridge = ridgeOf(x, z);
-      const h = heightAt(x, z);
-      pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
       // 색: 둘레 풀(+얼룩) → 밭 흙(+이랑 골 어둡게) → 멀리 far → 눈·서리
-      const ps = M.patches.scale;
+      const ps = Mx.patches.scale;
       const pn = fbm(x * ps + 31, z * ps - 17, 2);
-      tmp.copy(grass).lerp(patch, smooth(0.1, 0.5, pn + M.patches.amount - 0.5));
-      tmp2.copy(soil).multiplyScalar(1 - M.shade * (1 - ridge));
+      tmp.copy(grass).lerp(patch, smooth(0.1, 0.5, pn + Mx.patches.amount - 0.5));
+      tmp2.copy(soil).multiplyScalar(1 - Mx.shade * (1 - ridge));
       tmp.lerp(tmp2, fm);
       tmp.lerp(far, smooth(ff0, ff1, r));
       if (snowC) {
-        const sn = (M.snow ?? 0) + 0.22 * fbm(x * 0.07, z * 0.07, 2) + 0.15 * (ridge - 0.5) * fm;
+        const sn = (Mx.snow ?? 0) + 0.22 * fbm(x * 0.07, z * 0.07, 2) + 0.15 * (ridge - 0.5) * fm;
         let cover = smooth(0.42, 0.58, sn);
-        if (M.snowLine != null) cover = Math.max(cover, smooth(M.snowLine, M.snowLine + 1.6, h + 0.8 * fbm(x * 0.05, z * 0.05, 2)));
+        if (Mx.snowLine != null) cover = Math.max(cover, smooth(Mx.snowLine, Mx.snowLine + 1.6, h + 0.8 * fbm(x * 0.05, z * 0.05, 2)));
         tmp2.copy(snowShade).lerp(snowC, 0.55 + 0.45 * ridge);
         tmp.lerp(tmp2, cover);
       }
       if (frostC) {
-        const fr = M.frost * smooth(-0.2, 0.6, fbm(x * 0.35, z * 0.35, 2) + 0.4 * ridge * fm);
+        const fr = Mx.frost * smooth(-0.2, 0.6, fbm(x * 0.35, z * 0.35, 2) + 0.4 * ridge * fm);
         tmp.lerp(frostC, fr);
       }
-      tmp.offsetHSL(0, 0, (rand() * 2 - 1) * L.colorNoise);
-      if (M.tint) M.tint(x, z, tmp, h);
-      col[k * 3] = tmp.r; col[k * 3 + 1] = tmp.g; col[k * 3 + 2] = tmp.b;
+      tmp.offsetHSL(0, 0, noise[k] * L.colorNoise);
+      if (tintFn) tintFn(x, z, tmp, h);
+      out[k * 3] = tmp.r; out[k * 3 + 1] = tmp.g; out[k * 3 + 2] = tmp.b;
     }
+    return out;
   }
+  paint(col, M, M.tint);
   const idx = new Uint32Array((n - 1) * (n - 1) * 6);
   let p = 0;
   for (let iz = 0; iz < n - 1; iz++) {
@@ -159,12 +169,18 @@ export function createLand(ctx, opts = {}) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (M.from != null) {   // 이전 달 땅색 (opts.from = 달 번호, opts.tintFrom = 그 색에 무대 손질) — setFrom(k)로 섞음
+    const MF = { ...(L.months[M.from] || L.months[3]) };
+    geo.setAttribute('colorFrom', new THREE.BufferAttribute(paint(new Float32Array(n * n * 3), MF, M.tintFrom), 3));
+  }
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   if (M.cracks?.amount) patchCracks(mat, M.cracks);
+  const fromMix = { value: 1 };   // 1 = 이전 달 색 그대로 → 0 = 이 달 색
+  if (M.from != null) patchFrom(mat, fromMix);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'stage_land';
   mesh.receiveShadow = true;
@@ -285,6 +301,8 @@ export function createLand(ctx, opts = {}) {
   return {
     group, mesh, fieldR: R, state: M,
     heightAt, fieldMask, contains,
+    /** 이전 달 땅색 섞기 (opts.from 줬을 때만): k = 1 이전 달 → 0 이 달 */
+    setFrom(k) { fromMix.value = k; },
   };
 }
 
@@ -336,6 +354,18 @@ function branchGeometry() {   // 잎 없는 가지: 가는 원뿔 5개가 바깥
 }
 
 // 가뭄 균열: 월드 xz Voronoi 경계(F2 − F1)를 어둡게 — 정점 해상도와 무관하게 가는 선
+function patchFrom(mat, uMix) {   // 정점색 = mix(이 달, 이전 달, uFromMix) — 앞 onBeforeCompile(균열·무대 손질)과 이어 붙음
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r);
+    sh.uniforms.uFromMix = uMix;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 colorFrom;\nuniform float uFromMix;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(vColor.rgb, colorFrom, uFromMix);');
+  };
+  mat.customProgramCacheKey = () => prevKey() + '|from';
+}
+
 function patchCracks(mat, K) {
   const color = new THREE.Color(K.color);
   mat.onBeforeCompile = (sh) => {
