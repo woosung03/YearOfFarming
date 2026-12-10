@@ -9,13 +9,15 @@
 // 피드백 2라운드 (사용자 2026-12-10 ★ 3A·4A): 착지 = 11월 끝 모습(밤하늘·달·달빛·서리 낀 땅 + 11월 WFC 새 고랑 그대로 — m11.js
 // furrowPlan·furrowTiles, 같은 시드라 같은 무늬) → onEnter 뒤 5 s(buildStage intro)에 폭설이 시작되고(눈발 0 → 전부·하늘·짙은 안개)
 // 고랑 골부터 눈이 차고 능선이 묻히며 밭 눈 덮개가 올라옴 · 판자 틀·헛간이 눈발 속에서 디졸브로 나타나 실루엣 → 그다음 지금 그대로(쌓임·클릭).
-// 변화 중 클릭은 무시.
+// 피드백 3라운드 (사용자 2026-12-10 ★ 1A·2A·3A): 변화를 9 s 동안 단계로 하나씩 — ① 어두워지고 구름이 달을 덮음 ② 눈이 내리기 시작·안개
+// ③ 눈이 쌓임(고랑 골부터 메워짐) → 판자 틀이 흙에서 올라오며 눈 모자로 둘레가 드러남 ④ 착지부터 서 있던 어두운 헛간 실루엣에 눈이 쌓여
+// 흰 윤곽 = "모든 게 묻혀 끝날 것 같은 어둠 — 그 안에 아직 서 있는 것". 노이즈 디졸브·빨강 번쩍 없음. 변화 중 클릭 = 바로 이 달(skip).
 // 재사용 원천 = works/m12.js (Gray-Scott 식 — 옮겨 씀, 원본은 그대로). 3월 새싹 = stages/_tree.js loadSeed(import만)의 자식 m03_sprout.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m12.js (ctx.config.stages[12])
 import { buildStage } from './_stage.js';
 import { createFieldMask } from './_land.js';
 import { loadSeed } from './_tree.js';
-import { furrowPlan, furrowTiles, oldFieldTint, lightState, lightsNow, lightsMix } from './m11.js';
+import { furrowPlan, furrowTiles, oldFieldTint, lightState, lightsNow, lightsMix, skyMixer } from './m11.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -69,6 +71,9 @@ export async function load(ctx) {
     },
   });
   const { scene, land, tracker } = st;
+  const ST = IN.stages;
+  // 하늘·안개 색 = 공용 intro가 k 하나로 섞음 → ① 어두워짐 단계 곡선으로 덮어씀, 땅색(land.setFrom)은 ③ 눈 쌓임으로 (피드백 3라운드)
+  const skyMix = skyMixer(ctx, scene, { top: S.sky.storm[0], mid: S.sky.storm[1], horizon: S.sky.storm[2] }, { ...ctx.config.stage.mood.pastel, amount: S.sky.pastel });
   const soilY = PL.raise;
   scene.traverse((o) => { if (o.name.startsWith('stage_tufts_')) o.visible = false; });   // 눈이 풀 무더기를 덮음
   st.lights.hemi.groundColor.set(SU.hemiGround);
@@ -140,6 +145,7 @@ export async function load(ctx) {
     SNU.uFront.value.copy(frontC[0]).lerp(frontC[1], smooth(0.1, 0.6, k));
     snowMat.emissiveIntensity = SN.stormGlow * (1 - smooth(0, 0.7, k));
     for (const m of barnWindows) m.emissiveIntensity = lerp(BA.windowGlow[0], BA.windowGlow[1], smooth(0.15, 0.9, k));
+    barnU.uDark.value = lerp(BA.dark, 1, smooth(0.1, 0.8, k));   // 실루엣 → 잦아들며 붉은 헛간 (눈 덮인 지붕은 그대로)
     glitterU.uSun.value = k;
     if (st.post) st.post.vignette.uniforms.uAmount.value = lerp(S.vignette[0], S.vignette[1], k);
     if (motes) motes.material.uniforms.uOpacity.value = motesOpacity * smooth(0.3, 1, k);
@@ -151,28 +157,28 @@ export async function load(ctx) {
   const frame = boardFrame(THREE, PL, X0, X1, Z0, Z1, land);
   scene.add(frame);
   const capU = frame.material.userData.u;
-  // 착지(11월 끝)엔 없음 → 눈발 속에서 디졸브로 나타남 (★ 3A, 틀 먼저 · 헛간 나중). 나타나기 전엔 그림자도 안 드리움
-  const frameRU = revealUniforms(THREE, IN.reveal);
-  patchReveal(frame.material, frameRU);
+  // 착지(11월 끝)엔 흙 속에 묻혀 있음 → ③ 눈이 쌓이는 동안 올라오며 눈 모자 → 흰 사각 둘레 (피드백 3라운드 ★ 2A). 묻혀 있는 동안 그림자 안 드리움
   frame.castShadow = false;
 
   // ---------- 작은 새 헛간 = 허브 헛간 glb를 작게 (재질은 복제 — 허브 헛간과 공유하지 않음). 폭설 속 실루엣 ----------
+  //   피드백 3라운드 (★ 1A): 착지부터 어두운 실루엣으로 서 있음(밝기 × dark) → ④ 윗면부터 눈이 쌓여 흰 윤곽 → 잦아들 때 붉은 헛간
   const barn = await ctx.loadGLB('models/barn.glb');
   barn.name = 'm12_new_barn';
   for (const n of BA.hide) { const o = barn.getObjectByName(n); if (o) o.visible = false; }
   const barnWindows = [];
   const winColor = new THREE.Color(BA.window);
-  const barnRU = revealUniforms(THREE, IN.reveal), barnMeshes = [];
+  const barnU = {
+    uDark: { value: BA.dark }, uHaze: { value: BA.haze }, uHazeShade: { value: BA.hazeShade }, uSnow: { value: 0 }, uSnowCol: { value: new THREE.Color(BA.snow) }, uSnowNoise: { value: BA.snowNoise },
+  };
   barn.traverse((o) => {
     if (!o.isMesh) return;
-    o.castShadow = false;                    // 나타난 뒤 켬
+    o.castShadow = true;
     o.receiveShadow = true;
-    barnMeshes.push(o);
     o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
     for (const m of [o.material].flat()) {
       if (m.name === 'barn_red') m.color.set(BA.red);
       if (m.emissive) { m.emissive.set(0x000000); m.emissiveIntensity = 0; }
-      patchReveal(m, barnRU);
+      patchBarnSnow(m, barnU, m.name === 'barn_roof');   // 지붕 = 앞 모서리(처마 띠)까지 덮음 → 흰 윤곽
     }
   });
   for (let n = 0; n < 8; n++) {
@@ -507,7 +513,7 @@ export async function load(ctx) {
   TU.uTau.value = 1e4;
   TU.uSnowCol.value.set(SN.color);
   scene.add(tiles);
-  // 11월 달 (MAY) → 폭설 속으로 흐려짐
+  // 11월 달 → ① 어두운 구름 띠가 바람 쪽에서 와 덮음 (MAY — 흐려지는 페이드 대신)
   const MO = S11.moon;
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: MO.color, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
   moon.scale.setScalar(MO.size);
@@ -521,6 +527,16 @@ export async function load(ctx) {
     sp.renderOrder = -0.5;
     scene.add(sp);
   }
+  const ICL = IN.cloud;
+  const cloudTex = tracker.track(cloudTexture(THREE));
+  const cloud = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, transparent: true }));
+  cloud.name = 'm12_storm_cloud';
+  cloud.scale.set(ICL.size[0], ICL.size[1], 1);
+  cloud.renderOrder = -0.4;                 // 달 뒤에 그려 덮음
+  cloud.frustumCulled = false;              // 화면 밖에서 들어옴 → 첫 프레임에 셰이더 컴파일 (들어오는 순간 멈칫 방지)
+  scene.add(cloud);
+  const moonDir = new THREE.Vector3(...MO.dir).normalize();
+  const cloudSide = new THREE.Vector3().crossVectors(moonDir, new THREE.Vector3(0, 1, 0)).normalize();   // 화면 오른쪽 (바람 +X 쪽)
   // 먼 침엽수 (이 달 땅 나무): 11월 끝엔 어두운 실루엣 → 눈이 덮어 하얗게 (인스턴스 색)
   const crowns = land.group.getObjectByName('stage_tree_crowns');
   const crownCols = [];
@@ -540,37 +556,53 @@ export async function load(ctx) {
   let phase = 'storm', clock = 0, pileT = 0, calmT = 0, doneT = 0, stepAcc = 0, rdOn = false, entered = false, alive = true, hintKey = '';
   let thick = PI.thick[0];
   let fallAmt = 0, introApplied = -1;
+  const sk = (w, raw) => smooth(w[0], w[1], raw);
+  const frameY0 = frame.position.y;
   function applyIntro() {
-    const I = st.intro, k = I.k;
-    if (I.raw === introApplied) return;
-    introApplied = I.raw;
-    lightsMix(st.lights, lightFrom, lightStorm, k);
-    scene.fog.near = lerp(S11.fog.fogNear, S.fog.storm[0], k);
-    scene.fog.far = lerp(S11.fog.fogFar, S.fog.storm[1], k);
-    if (st.post) st.post.vignette.uniforms.uAmount.value = lerp(vigFrom, S.vignette[0], k);
-    if (motes) motes.material.uniforms.uOpacity.value = motesOpacity * (1 - k);
-    if (rocks) rocks.material.color.copy(rocksColor).lerp(DU.uHor.value, k);
-    snowMat.emissiveIntensity = SN.stormGlow * k;
-    TU.uSnow.value = smooth(IN.snow[0], IN.snow[1], k);
-    TU.uSnowGlow.value.set(SN.stormColor).multiplyScalar(SN.stormGlow * k);
-    tiles.visible = !I.done;
-    thick = lerp(IN.coverFrom, PI.thick[0], smooth(IN.cover[0], IN.cover[1], k));
+    const I = st.intro, raw = I.raw;
+    if (raw === introApplied) return;
+    introApplied = raw;
+    // ① 어두워짐: 하늘·안개 색(공용 값을 덮어씀)·빛·비네트 11월 밤 → 폭설, 먼 바위가 지평선색에 묻힘 · 구름 띠가 와서 달을 덮음
+    const dk = sk(ST.dark, raw);
+    skyMix(dk);
+    lightsMix(st.lights, lightFrom, lightStorm, dk);
+    if (st.post) st.post.vignette.uniforms.uAmount.value = lerp(vigFrom, S.vignette[0], dk);
+    if (rocks) rocks.material.color.copy(rocksColor).lerp(DU.uHor.value, dk);
+    const ck = sk(ST.cloud, raw);
+    cloud.position.copy(moonDir).multiplyScalar(ICL.dist).addScaledVector(cloudSide, -(1 - ck) * ICL.travel);
+    cloud.material.color.copy(DU.uHor.value).lerp(DU.uMid.value, ICL.mix).multiplyScalar(ICL.shade);
+    cloud.visible = !I.done;
+    moon.visible = moonHalo.visible = ck < 1;          // 다 덮인 뒤 숨김 (구름 뒤라 안 보임)
+    // ② 눈이 내리기 시작해 굵고 빨라짐 · 안개가 짙어짐 (분위기 빛 입자는 눈·안개에 묻힘)
+    const sn = sk(ST.snow, raw);
+    fallAmt = sn;
+    scene.fog.near = lerp(S11.fog.fogNear, S.fog.storm[0], sn);
+    scene.fog.far = lerp(S11.fog.fogFar, S.fog.storm[1], sn);
+    if (motes) motes.material.uniforms.uOpacity.value = motesOpacity * (1 - sn);
+    // 헛간 실루엣을 밤 어둠에 묻어 둔 만큼 → 짙어지는 안개가 이어받음 (헛간 자리의 실제 안개 비율만큼 덜어 냄 — 중간에 검게 튀지 않게)
+    const fb = clamp01((ctx.camera.position.distanceTo(barn.position) - scene.fog.near) / Math.max(scene.fog.far - scene.fog.near, 1e-3));
+    barnU.uHaze.value = BA.haze * (1 - sn) * (1 - fb);
+    // ③ 눈이 쌓임: 고랑 골부터 메워지고 능선이 묻힘 · 땅색(공용 값을 덮어씀)·먼 침엽수가 하얘짐 · 밭 눈 덮개가 흙 아래에서 올라옴
+    //    (덮개는 고랑 능선이 낮아지는 때(uSnow 0.35~)에 맞춰 — 맨흙 밭이 검은 판으로 드러나지 않게)
+    const pk = sk(ST.pile, raw);
+    thick = lerp(IN.coverFrom, PI.thick[0], smooth(IN.coverAt[0], IN.coverAt[1], pk));
     SNU.uThick.value = thick;
-    const fr = smooth(IN.frame[0], IN.frame[1], k), br = smooth(IN.barn[0], IN.barn[1], k);
-    frameRU.uReveal.value = fr;
-    frame.castShadow = fr >= 1;
-    barnRU.uReveal.value = br;
-    for (const o of barnMeshes) o.castShadow = br >= 1;
-    fallAmt = smooth(IN.fall[0], IN.fall[1], k);
-    const mk = 1 - smooth(IN.moon[0], IN.moon[1], k);
-    moon.material.opacity = mk;
-    moonHalo.material.opacity = MO.haloOpacity * mk;
-    moon.visible = moonHalo.visible = mk > 0;
+    snowMat.emissiveIntensity = SN.stormGlow * pk;
+    land.setFrom(1 - pk);
+    TU.uSnow.value = pk;
+    TU.uSnowGlow.value.set(SN.stormColor).multiplyScalar(SN.stormGlow * pk);
+    tiles.visible = !I.done;
     if (crownCols.length) {
-      const tk = smooth(IN.trees.at[0], IN.trees.at[1], k);
-      crownCols.forEach((c, i) => crowns.setColorAt(i, tmpC.copy(treeDark).lerp(c, tk)));
+      crownCols.forEach((c, i) => crowns.setColorAt(i, tmpC.copy(treeDark).lerp(c, pk)));
       crowns.instanceColor.needsUpdate = true;
     }
+    //    판자 틀이 흙에서 올라오며 눈 모자 → 흰 사각 둘레 (★ 2A)
+    const fk = sk(ST.frame, raw);
+    frame.position.y = frameY0 - (1 - fk) * IN.frameDepth;
+    capU.uCap.value = lerp(IN.capFrom, PI.cap[0], fk);
+    frame.castShadow = fk > 0.5;             // 묻혀 있어도 그림 (땅이 가림) — 올라오는 순간 셰이더 컴파일 멈칫 방지
+    // ④ 헛간 윗면에 눈이 쌓여 흰 윤곽 → 폭설 속 실루엣 (★ 1A)
+    barnU.uSnow.value = sk(ST.barn, raw);
   }
   applyIntro();                              // 착지 모습 (k 0 = 11월 끝) — DROP으로 내려오는 동안에도
   function setHint(k, text) {
@@ -659,7 +691,7 @@ export async function load(ctx) {
     intro: st.intro,
     onEnter() {
       entered = true;
-      st.intro.start();                       // 착지 = 11월 끝 → 5 s에 폭설 (변화 중 클릭은 무시, 안내 = 변화 문구 → 끝나면 눈 속 클릭 안내)
+      st.intro.start();                       // 착지 = 11월 끝 → 9 s에 단계로 폭설 (변화 중 클릭 = skip, 안내 = 변화 문구 → 끝나면 눈 속 클릭 안내)
       setHint('intro', IN.hint);
     },
     onExit() {
@@ -673,7 +705,9 @@ export async function load(ctx) {
       const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
       const quick = performance.now() - down.t < 600;
       down = null;
-      if (moved > 6 || !quick || phase !== 'storm' || !st.intro.done) return;     // 드래그(궤도 카메라)·이미 시작함·11월 → 폭설 변화 중 제외
+      if (moved > 6 || !quick) return;                 // 드래그(궤도 카메라) 제외
+      if (!st.intro.done) { st.intro.skip(); return; } // 11월 → 폭설 변화 중 클릭 (★ 3A): 바로 이 달 모습만 — 녹음 시작으로 세지 않음
+      if (phase !== 'storm') return;                   // 이미 시작함
       ground.constant = -(soilY + SN.lift + thick);
       if (!ev.ray.intersectPlane(ground, hitP) || Math.hypot(hitP.x - PL.cx, hitP.z - PL.cz) > 40) return;
       // 눈 어디를 눌러도 그 점을 작은 밭 안으로 당김 (사용자 2026-12-10 ★ 2A)
@@ -737,37 +771,41 @@ function sproutMorphGeometry(THREE, src) {
   return { geo: g, top };
 }
 
-/** 디졸브로 나타남 (착지 변화 — 판자 틀·헛간): uReveal 0 = 없음 → 1 = 다 보임. 월드 좌표 값 노이즈 조각부터 차오르고, 막 나타난 가장자리는 눈빛 */
-function revealUniforms(THREE, RV) {
-  return { uReveal: { value: 0 }, uRevealScale: { value: RV.scale }, uRevealEdge: { value: RV.edge }, uRevealCol: { value: new THREE.Color(RV.color) } };
-}
-function patchReveal(mat, U) {
+/**
+ * 작은 헛간 재질 덧붙임 (피드백 3라운드 ★ 1A): 밝기 × uDark(착지·폭설 = 어두운 실루엣 → 잦아들 때 1) · 안개색 uHaze만큼(착지 = 밤 어둠에 반쯤 묻힘) + 윗면(월드 법선 y)부터 uSnow만큼
+ * 눈이 쌓여 흰 윤곽 (월드 좌표 값 노이즈로 가장자리 들쭉날쭉 — roof = 지붕 재질은 앞을 향한 처마 띠까지 덮어 박공 윤곽이 하얗게). 앞 onBeforeCompile이 있으면 이어 붙임
+ */
+function patchBarnSnow(mat, U, roof = false) {
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey.bind(mat);
+  const own = { uRoof: { value: roof ? 1 : 0 } };
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
-    Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'varying vec3 vRvW;\n' + sh.vertexShader
-      .replace('#include <project_vertex>', 'vRvW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
+    Object.assign(sh.uniforms, U, own);
+    sh.vertexShader = 'varying vec3 vBsW;\nvarying float vBsUp;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvBsUp = normalize(mat3(modelMatrix) * objectNormal).y;')
+      .replace('#include <project_vertex>', 'vBsW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
     sh.fragmentShader = /* glsl */`
-      uniform float uReveal, uRevealScale, uRevealEdge; uniform vec3 uRevealCol;
-      varying vec3 vRvW;
-      float m12rh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float m12rn(vec3 x) {
+      uniform float uDark, uHaze, uHazeShade, uSnow, uSnowNoise, uRoof; uniform vec3 uSnowCol;
+      varying vec3 vBsW; varying float vBsUp;
+      float m12bh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float m12bn(vec3 x) {
         vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(m12rh(i), m12rh(i + vec3(1, 0, 0)), f.x), mix(m12rh(i + vec3(0, 1, 0)), m12rh(i + vec3(1, 1, 0)), f.x), f.y),
-                   mix(mix(m12rh(i + vec3(0, 0, 1)), m12rh(i + vec3(1, 0, 1)), f.x), mix(m12rh(i + vec3(0, 1, 1)), m12rh(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        return mix(mix(mix(m12bh(i), m12bh(i + vec3(1, 0, 0)), f.x), mix(m12bh(i + vec3(0, 1, 0)), m12bh(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(m12bh(i + vec3(0, 0, 1)), m12bh(i + vec3(1, 0, 1)), f.x), mix(m12bh(i + vec3(0, 1, 1)), m12bh(i + vec3(1, 1, 1)), f.x), f.y), f.z);
       }
-    ` + sh.fragmentShader
-      .replace('#include <clipping_planes_fragment>', /* glsl */`
-        #include <clipping_planes_fragment>
-        float m12rv = 0.7 * m12rn(vRvW * uRevealScale) + 0.3 * m12rn(vRvW * uRevealScale * 3.7 + 11.0);
-        float m12rt = uReveal * 1.12 - 0.06;
-        if (m12rv > m12rt) discard;`)
-      .replace('#include <color_fragment>', /* glsl */`
-        #include <color_fragment>
-        diffuseColor.rgb = mix(diffuseColor.rgb, uRevealCol, (1.0 - smoothstep(0.0, uRevealEdge, m12rt - m12rv)) * step(uReveal, 0.999));`);
+    ` + sh.fragmentShader.replace('#include <color_fragment>', /* glsl */`
+      #include <color_fragment>
+      diffuseColor.rgb *= uDark;
+      float m12bv = 0.65 * m12bn(vBsW * uSnowNoise) + 0.35 * m12bn(vBsW * uSnowNoise * 3.1 + 5.0);
+      float m12bt = mix(1.15, mix(0.38, -0.3, uRoof), uSnow);                 // 눈이 덮는 기울기 문턱: 평평한 윗면 → 지붕 비탈 (지붕은 처마 앞 띠까지)
+      diffuseColor.rgb = mix(diffuseColor.rgb, uSnowCol, step(0.001, uSnow) * smoothstep(m12bt - 0.1, m12bt + 0.1, vBsUp + 0.35 * (m12bv - 0.5)));`)
+      .replace('#include <fog_fragment>', /* glsl */`
+      #include <fog_fragment>
+      #ifdef USE_FOG
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * uHazeShade, uHaze);   // 착지(11월 밤): 검은 판이 아니라 밤 어둠색 실루엣
+      #endif`);
   };
-  mat.customProgramCacheKey = () => prevKey() + '|m12-reveal';
+  mat.customProgramCacheKey = () => prevKey() + '|m12-barn-snow';
 }
 
 /** 밭 둘레 판자 + 모서리 말뚝 + 그 위 눈 모자 — 메시 1개 (정점색). 눈 모자는 밑(aBot)에서 위로 uCap배 두꺼워짐 (쌓임) */
@@ -1061,6 +1099,29 @@ function raysTexture(THREE) {
     g.lineTo(len, 0);
     g.lineTo(0, 5);
     g.closePath();
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** 구름 띠 (MAY — 12월 착지 ① 달을 덮음): 가로로 긴 뭉게 덩어리 여러 개, 가운데 짙고 가장자리 부드럽게 (흰색 — 색은 재질 color) */
+function cloudTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 224;
+  const g = c.getContext('2d');
+  const r = mulberry32(1231);
+  for (let k = 0; k < 26; k++) {
+    const x = 70 + r() * 372, y = 112 + (r() - 0.5) * 70 * Math.sin(((x - 70) / 372) * Math.PI);
+    const rad = 46 + r() * 56;
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, 'rgba(255,255,255,0.85)');
+    grd.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(x, y, rad, 0, Math.PI * 2);
     g.fill();
   }
   const tex = new THREE.CanvasTexture(c);
