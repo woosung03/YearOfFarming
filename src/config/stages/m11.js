@@ -73,27 +73,40 @@ export default {
   // 피드백 2라운드 (사용자 2026-12-10 ★): 착지 = 10월 끝(상자 더미 놓인 밭·오후 햇빛) → onEnter 뒤 dur초(buildStage intro)에 이 달.
   //   하늘·안개 색·땅색 = 공용 intro가 섞음, 나머지(빛·안개 거리·작물·상자·서리 반짝임·달·쟁기·먼 나무 단풍)는 무대가 intro.k로.
   //   변화 중 클릭은 무시 (★ 4A), 안내 = hint → 끝나면 카드 안내
+  //   피드백 3라운드 (사용자 2026-12-10 ★): 착지 = 10월 끝(상자는 날아가고 빈 밭, 작업대 위 작은 빛) · 변화는 단계로 하나씩 9 s ·
+  //   새로 생기는 것 = 올라옴·들어옴, 없어지는 것 = 꺼짐·떨어짐·덮임·가라앉음 (유령 페이드 없음) · 변화 중 클릭 = 바로 이 달(skip, ★ 3A)
   intro: {
-    from: 10, dur: 5,
+    from: 10, dur: 9,
     hint: '서리가 내립니다…',               // [초안 — 톤은 design-ui]
     light: { sunAzimuth: -2.25 },          // 10월 무대 해 방위 (stages/m10 createLights opts와 같게 — 노을빛이 왼쪽 앞에서)
     // 10월 밭 땅색 (tintFrom): 11월 옛 이랑 결 위에 10월 흙(이랑 골 어둡게 shade) + 이랑 꼭대기 그루터기 빛 stubble
     field: { soil: '#6B5640', straw: '#C8A868', shade: 0.25, stubble: 0.45, mix: 0.9 },
-    // 옛 작물: 착지 = 덜 시든 황금빛(부품 재질 이름별 색과 amt만큼 섞음)·조금 크고(tall) 꼿꼿(upright, 이삭 쪽 숙임을 m만큼 폄) → k wither 구간에 시듦
-    crops: { colors: { m11_stalk: '#C2A35C', m11_leaf: '#9A8E4A', m11_ear: '#D2A848' }, amt: 0.7, tall: 0.12, upright: 0.16, wither: [0.15, 0.8] },
-    // 10월 상자 더미 대역 (10월 상자와 같은 생김 — 나무 테두리 frame + 빈 캔버스 면): 옛 이랑 사이 골에 boxes개씩 count더미.
-    //   k gone 구간에 관람자 쪽부터 차례로, 한 상자 dur(k) 동안 서리빛(frost, frostAmt)이 번지며 위에서부터 바스러지듯 사라짐 (★ 1A)
-    crates: {
-      count: 60, seed: 1017, boxes: [1, 3], size: [0.38, 0.56], flat: 0.82, minDist: 1.7, avoidCam: 6,
-      frame: 0.11, wood: '#7A5232', canvas: '#ECE4D2', tint: 0.08,
-      gone: [0.08, 0.55], dur: 0.28, jitter: 0.06,
-      frost: '#DCE8FF', frostAmt: 0.55, edge: 0.07, edgeGlow: 0.6, noise: 3.2,
+    // 옛 작물: 착지 = 덜 시든 황금빛(부품 재질 이름별 색과 amt만큼 섞음)·조금 크고(tall) 꼿꼿(upright, 이삭 쪽 숙임을 m만큼 폄) → 서리 단계에 시듦
+    crops: { colors: { m11_stalk: '#C2A35C', m11_leaf: '#9A8E4A', m11_ear: '#D2A848' }, amt: 0.7, tall: 0.12, upright: 0.16 },
+    // 단계 = 변화 raw 구간 (0..1 = dur초, 지연 CONFIG.stage.intro.delay 뒤) — 한 번에 하나씩, 경계에서만 조금 겹침 (피드백 3라운드 ★)
+    //   하늘·안개 색·땅색은 공용 intro가 k 하나로 섞음 → 무대가 같은 값을 단계 곡선으로 덮어씀 (하늘 = night, 땅색 = frost)
+    stages: {
+      lightOff: [0.05, 0.08],               // ① 작업대 빛이 툭 꺼짐 (결심 — 단호하게) → 잠깐 머무름
+      leaves: [0.11, 0.3],                  // ② 찬바람에 단풍이 떨어져 한쪽으로 쓸려 감 (잎은 이 뒤 ≈ 2 s 동안 마저 내려앉음)
+      night: [0.3, 0.5],                    // ③ 해가 지고 밤: 하늘·빛·안개 거리
+      moon: [0.34, 0.56],                   //    달이 언덕 뒤에서 떠오름
+      frost: [0.5, 0.68],                   // ④ 서리: 땅색(10월 → 11월 서리 낀 옛 밭)·작물 시듦·서리 반짝임·작업대 하얗게·떨어진 잎 덮임
+      sink: [0.68, 0.79],                   // ⑤ 작업대가 땅속으로 가라앉음 (걷어 냄)
+      plow: [0.76, 1.0],                    // ⑥ 쟁기가 왼쪽 밖에서 들어와 돌아섬
+      lamp: [0.88, 1.0],                    //    등불이 켜짐
     },
-    frost: [0.35, 1.0],                    // 서리 반짝임 켜짐 (k 구간)
-    moon: [0.5, 1.0], moonRise: 0.03,      // 달 나타남 (k 구간) · 떠오르는 높이 (거리 비율)
-    // 쟁기 등장 (★ 2A): 변화 raw ≥ at부터 화면 왼쪽 밖 직선 run m → 반지름 r 사분원으로 돌아 출발 자리(첫 줄 관람자 쪽 끝)에, 등불 켜짐
-    plow: { at: 0.5, r: 1.5, run: 6 },
-    // MAY 먼 앙상한 나무 위 10월 단풍 덮개 (땅 나무 인스턴스 자리 — 덮개 반지름 = 키 × size, 가지 밑동에서 키 × up 위) → k fall 구간에 잎 지듯
-    leaves: { colors: ['#D2642A', '#B8432A', '#E09A3A', '#A8552A'], size: 0.36, up: 0.25, fall: [0.05, 0.45], spread: 0.35 },
+    moonRise: 0.09,                        // 달이 떠오르는 높이 (거리 비율 — 언덕 뒤에서 시작)
+    // 10월 작업대 대역 (★ 4A): 10월과 같은 glb·자리·배율 (CONFIG.stages[10].bench) + 작은 빛(CONFIG.stages[10].light 그대로)
+    //   clear = 둘레 옛 작물 비움 (반폭 x, z m) · frost = 서리 덮임 색·양 · sink = 가라앉는 깊이 (m)·기울기 (rad)
+    bench: { clear: [1.9, 1.3], frost: '#DCE6F2', frostAmt: 0.85, frostNoise: 2.4, sink: 2.4, tilt: 0.07, flicker: 0.4 },
+    // 쟁기 등장 (★ 2A): ⑥ 구간에 화면 왼쪽 밖 직선 run m → 반지름 r 사분원으로 돌아 출발 자리(첫 줄 관람자 쪽 끝)에
+    plow: { r: 1.5, run: 6 },
+    // MAY 먼 앙상한 나무 위 10월 단풍 덮개 (땅 나무 인스턴스 자리 — 덮개 반지름 = 키 × size, 가지 밑동에서 키 × up 위) →
+    //   ② 구간에 나무마다 늦게(spread) 작아지며 잎 perTree장이 떨어져 바람(wind m/s)에 쓸려 감 — 잎 = Points 1개(GPU, 크기 leaf m),
+    //   떨어지는 빠르기 fall m/s · 나풀거림 flutter m · 땅에 앉은 잎은 ④에 서리에 덮여 납작해짐 · 밤 밝기 night
+    leaves: {
+      colors: ['#D2642A', '#B8432A', '#E09A3A', '#A8552A'], size: 0.36, up: 0.25, spread: 0.45,
+      perTree: 28, leaf: [0.45, 0.8], fall: 2.6, wind: [-5.5, 1.4], flutter: 1.1, light: 0.85, night: 0.32, cover: '#8E9AAE',
+    },
   },
 };
