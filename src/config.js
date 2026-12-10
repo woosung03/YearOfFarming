@@ -829,6 +829,20 @@ export const CONFIG = Object.freeze({
     halo: Object.freeze({ w: 2.6, h: 1.5, y: 0.5, alpha: 0.55 }),           // 문간 앞 후광 (문간 크기 배율·세로 중심 비율·세기)
   }),
   // 무대 공용 기본값 (stages/_stage.js) — 달마다 load()에서 바꿔 씀
+  // 전환 덮개 구름 (기획서 v3 §10 — 사용자 2026-12-10 ★, 모든 전환): #veil-clouds 두 겹이 덮개 진행량을 따라 화면 밖으로 커짐 (CSS만, draw 0)
+  veilClouds: deepFreeze({
+    grow: [1.4, 2.4],       // 겹별 확대: 덮개 누적 진행(들어감 + 걷힘, 0..2)당 배율 (먼 겹, 가까운 겹)
+    opacity: 0.9,           // 구름 최대 불투명도
+    rise: 1.8,              // 덮개 a × rise까지 빨리 짙어짐 (덮개보다 먼저 보이게)
+    white: 0.8,             // 밝은 덩이 = 흰빛 불투명도 (어두운 덩이 = 덮개 색)
+  }),
+  // 엔딩 (design-ui — 사용자 2026-12-10 ★: 8번째 도장 뒤 마당으로 돌아온 순간 · 처음으로(R) = 도장 비우고 입구)
+  ending: deepFreeze({
+    month: 12,              // 카메라가 돌아갈 달 (해 뜨는 쪽)
+    rise: 6.0,              // 하늘이 금빛 새벽으로 바뀌는 시간 (s)
+    textDelay: 3.2,         // 회전 시작 뒤 문구가 나오기까지 (s)
+    sky: { top: '#F2C99A', bottom: '#FFD98A', sunElev: 22, sunIntensity: 1.7, weather: 0 },   // sky.override (weight 0 → 1)
+  }),
   stage: Object.freeze({
     radius: 17,             // 가꾸는 밭 반지름 (m) — 그림자 맵·조명 거리 기준 (= land.fieldR)
     skyRadius: 900,

@@ -61,6 +61,12 @@ export const ENTRY = Object.freeze({
   guide: '← → 로 밭을 고르고 Enter로 내려가세요 · 밭에서는 Esc로 마당, ← → 로 옆 달',
 });
 
+// 엔딩 문구 (기획서 v3 §8-3 — 초안 그대로 확정)
+export const ENDING = Object.freeze({
+  line: '씨앗 하나로 시작한 한 해가, 다시 씨앗 하나로 돌아왔습니다.',
+  restart: '처음으로 (R)',
+});
+
 export function monthInfo(month) {
   return MONTHS.find((m) => m.month === month);
 }

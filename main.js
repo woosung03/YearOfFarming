@@ -44,6 +44,36 @@ const doors = createDoors(scene);
 const ui = createUI();
 const perf = createPerf(renderer, { show: PERF });
 
+// ---------- 엔딩 (design-ui — 사용자 2026-12-10 ★) ----------
+// 8번째 도장 → 다음에 마당(SELECT)에 멈춰 선 순간 시작: 12월 쪽으로 돌고, 하늘이 금빛 새벽으로, 문구 + 처음으로(R)
+const EN = CONFIG.ending;
+const ending = { pending: false, active: false, t: 0, shown: false };
+function startEnding() {
+  ending.pending = false;
+  ending.active = true;
+  ending.t = 0;
+  ending.shown = false;
+  ui.hideHint();
+  ui.hideSummary();
+  director.rotateTo(indexOfMonth(EN.month));
+}
+function updateEnding(dt) {
+  if (ending.pending && !ending.active && director.state === STATE.SELECT && !director.busy()) startEnding();
+  if (!ending.active) return;
+  ending.t += dt;
+  const k = THREE.MathUtils.smoothstep(ending.t, 0, EN.rise);
+  sky.override({ ...EN.sky, weight: k });
+  if (!ending.shown && ending.t >= EN.textDelay) { ending.shown = true; ui.showEnding(); }
+}
+function restart() {
+  ending.pending = ending.active = ending.shown = false;
+  sky.override(null);
+  ui.hideEnding();
+  ui.resetStamps();
+  director.jump(STATE.ENTRY);
+  ui.showEntry();
+}
+
 // ---------- 카메라 감독 + 무대 호스트 ----------
 let director = null;
 const host = createStageHost({ renderer, camera, controls, ui, perf, director: () => director });
@@ -51,7 +81,9 @@ director = createCameraDirector({
   camera, controls,
   hooks: {
     onState(state, index) {
-      if (state === STATE.SELECT) {
+      if (state === STATE.SELECT && ending.active) {
+        ui.hideHint();
+      } else if (state === STATE.SELECT) {
         ui.showHint(CONFIG.layout.months[index]);
         world.setHighlight(index);
       } else {
@@ -78,6 +110,8 @@ director = createCameraDirector({
 });
 
 ui.onBack(() => director.rise());
+ui.onStamp((_m, n) => { if (n >= CONFIG.layout.months.length) ending.pending = true; });
+ui.onRestart(restart);
 
 // ---------- 입력 ----------
 function enter() {
@@ -89,6 +123,10 @@ function enter() {
 document.getElementById('entry').addEventListener('click', enter);
 
 window.addEventListener('keydown', (ev) => {
+  if (ending.active) {
+    if (ev.key === 'r' || ev.key === 'R') restart();
+    return;
+  }
   if (ui.summaryOpen()) {
     if (ev.key === 'Escape') ui.hideSummary();
     return;
@@ -129,6 +167,7 @@ function pickSelect() {
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
 canvas.addEventListener('pointerdown', (ev) => {
   setNdc(ev);
+  if (ending.active) return;
   if (director.state === STATE.INTRO) { director.skipIntro(); return; }
   if (director.state === STATE.SELECT && ev.button === 0) {
     down = { x: ev.clientX, y: ev.clientY, dragging: false };
@@ -161,7 +200,7 @@ window.addEventListener('pointerup', (ev) => {
 // 마우스 휠 = SELECT 회전 (deltaY 누적, 전환 중엔 버림 — 큐잉 없음). FIELD 휠은 OrbitControls 줌.
 let wheelAcc = 0;
 canvas.addEventListener('wheel', (ev) => {
-  if (director.state !== STATE.SELECT) { wheelAcc = 0; return; }
+  if (director.state !== STATE.SELECT || ending.active) { wheelAcc = 0; return; }
   ev.preventDefault();
   if (director.busy()) { wheelAcc = 0; return; }
   wheelAcc += ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
@@ -193,6 +232,7 @@ function frame() {
   const t = timer.getElapsed();
   perf.begin();
   director.update(dt);
+  updateEnding(dt);
   ui.setVeil(director.veil, veilColor(director.blend));
   ui.setLoading(director.waiting);
   if (controls.enabled) controls.update();
@@ -228,6 +268,10 @@ if (SHOT) {
     get doors() { return Array.from(director.doors); },
     /** 지금 보이는 무대의 달 (허브면 null) */
     get stageMonth() { return host.activeMonth; },
+    /** 엔딩: { pending, active, shown } · ending() = 도장 8개 찍고 SELECT(3월)로 → 엔딩 시작 */
+    get ending() { return { ...ending }; },
+    stampAll() { for (const m of CONFIG.layout.months) ui.stamp(m); },
+    get stampCount() { return ui.stampCount(); },
     /** state: 'ENTRY' | 'SELECT' | 'FIELD', month: 3..12 — FIELD는 무대 load가 끝나야 state === 'FIELD' */
     goto(state, month = 3) { director.jump(state, indexOfMonth(month)); },
     /** 지금 무대의 ctx (그 달 무대가 보일 때만) */

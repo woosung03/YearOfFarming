@@ -71,6 +71,11 @@ export function createSigns(scene) {
     it.stamp.visible = true;
   }
   document.addEventListener('yof:stamp', (ev) => mark(ev.detail?.month));
+  // 처음으로(R): 팻말 도장 지움
+  document.addEventListener('yof:reset', () => {
+    pending.clear();
+    for (const it of items.values()) { it.t = -1; it.stamp.visible = false; }
+  });
 
   function update(dt) {
     for (const it of items.values()) {

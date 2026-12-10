@@ -109,6 +109,29 @@ def run_states(page, base, only, months, errors):
             page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
 
 
+def run_ending(page, base, errors):
+    """구름 덮개(문 진입 중 덮개 ≈ 0.35) + 엔딩(도장 8개 → SELECT → 12월 쪽 새벽 + 문구) + 처음으로(R)"""
+    page.goto(f"{base}/index.html?shot")
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
+    page.evaluate("window.__yof.goto('SELECT', 9)")
+    settle(page, 300)
+    page.keyboard.press("Enter")
+    page.wait_for_function("window.__yof.veil > 0.35", timeout=120000)
+    page.screenshot(path=str(OUT / "veil_clouds.png"))
+    print("  shot veil_clouds")
+    page.wait_for_function("window.__yof.state === 'FIELD'", timeout=120000)
+    page.evaluate("window.__yof.goto('SELECT', 3); window.__yof.stampAll()")
+    page.wait_for_function("window.__yof.ending.shown", timeout=180000)
+    settle(page, 2500)
+    page.screenshot(path=str(OUT / "ending.png"))
+    print("  shot ending")
+    page.keyboard.press("r")
+    page.wait_for_function("window.__yof.state === 'ENTRY' && window.__yof.stampCount === 0 && !window.__yof.ending.active", timeout=30000)
+    settle(page, 1500)
+    page.screenshot(path=str(OUT / "ending_restart.png"))
+    print("  shot ending_restart (state ENTRY, stamps 0)")
+
+
 def wait_state(page, state, timeout=120000):
     # 헤드리스는 초당 2~5프레임(dt 0.1 상한) → 6초 INTRO가 실제 30초 넘게 걸릴 수 있음
     page.wait_for_function(f"window.__yof && window.__yof.state === '{state}'", timeout=timeout)
@@ -268,7 +291,7 @@ def run_calibration(page, base, errors):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", choices=["intro", "select", "field", "door", "calibration"])
+    ap.add_argument("--only", choices=["intro", "select", "field", "door", "calibration", "ending"])
     ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
     ap.add_argument("--flow", action="store_true")
     ap.add_argument("--perf", action="store_true")
@@ -294,6 +317,8 @@ def main():
                         run_states(page, base, a.only, a.months, errors)
                     if a.only in (None, "calibration"):
                         run_calibration(page, base, errors)
+                    if a.only in (None, "ending"):
+                        run_ending(page, base, errors)
             except Exception as e:  # noqa: BLE001 - report timeout together with the console errors that caused it
                 errors.append(f"aborted: {type(e).__name__}: {str(e).splitlines()[0]}")
             browser.close()
