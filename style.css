@@ -4,6 +4,8 @@
   --ink-dim: rgba(244, 239, 230, 0.7);
   --panel: rgba(26, 22, 18, 0.72);
   --stamp: #b8402f;
+  --gold: #d9b45a;            /* 기획서 v3 §10 금 포인트 (= island.ticks.color) */
+  --gold-line: rgba(217, 180, 90, 0.55);
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -23,6 +25,24 @@ body {
 
 /* ---------- 허브 ↔ 무대 전환 덮개 · 로드 대기 · ?perf (C안, 배치 5) ---------- */
 #veil { position: fixed; inset: 0; opacity: 0; pointer-events: none; background: #000; }
+/* 덮개 구름 두 겹 (v3 §10, 2026-12-10): 밝은 덩이 = --vw(흰빛), 그늘 덩이 = --vs(덮개 색 + 보랏빛 그늘). 크기는 ui.js가 덮개 진행으로 */
+#veil-clouds { position: fixed; inset: 0; overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none; --vc: #fff; --vw: rgba(255, 255, 255, 0.8); }
+#veil-clouds i { position: absolute; inset: -20%; will-change: transform; --vs: color-mix(in srgb, var(--vc) 72%, #5a5068); }   /* --vs = 구름 그늘 */
+#veil-clouds .far {
+  background:
+    radial-gradient(34% 22% at 22% 30%, var(--vw), transparent 72%),
+    radial-gradient(30% 20% at 74% 26%, var(--vs), transparent 72%),
+    radial-gradient(38% 24% at 62% 72%, var(--vw), transparent 72%),
+    radial-gradient(28% 18% at 30% 74%, var(--vs), transparent 72%),
+    radial-gradient(22% 15% at 50% 50%, var(--vw), transparent 72%);
+}
+#veil-clouds .near {
+  background:
+    radial-gradient(26% 18% at 12% 52%, var(--vw), transparent 70%),
+    radial-gradient(24% 16% at 86% 58%, var(--vw), transparent 70%),
+    radial-gradient(30% 18% at 48% 12%, var(--vs), transparent 70%),
+    radial-gradient(28% 18% at 52% 90%, var(--vw), transparent 70%);
+}
 #loading {
   position: fixed; left: 50%; top: 50%; margin: 0; transform: translate(-50%, -50%);
   font-size: 2.4rem; letter-spacing: 0.3em; color: rgba(255, 255, 255, 0.8); text-shadow: 0 0 12px rgba(0, 0, 0, 0.25);
@@ -35,6 +55,16 @@ body {
   pointer-events: none; white-space: pre; z-index: 50;
 }
 
+/* ---------- 금테 + 시계 눈금 12개 (v3 §10 — 사용자 2026-12-10, 일반 시계 모티프) ---------- */
+.ui-frame { position: relative; border: 1px solid var(--gold-line); }
+.ui-frame::before {
+  content: ""; position: absolute; left: 1.2rem; right: 1.2rem; top: 0; height: 9px; pointer-events: none;
+  /* 눈금 12개(0..11): 가는 눈금 = 칸 11개 간격, 3칸마다 긴 눈금 */
+  background:
+    linear-gradient(to right, var(--gold) 0 2px, transparent 2px) 0 0 / calc((100% - 2px) / 11 * 3) 9px repeat-x,
+    linear-gradient(to right, var(--gold-line) 0 1px, transparent 1px) 0 0 / calc((100% - 1px) / 11) 5px repeat-x;
+}
+
 /* ---------- 입구 ---------- */
 .overlay {
   position: fixed; inset: 0;
@@ -43,7 +73,7 @@ body {
   cursor: pointer;
   transition: opacity 1.4s var(--ease);
 }
-.ui-entry-inner { display: flex; flex-direction: column; align-items: center; gap: 0.7rem; text-align: center; }
+.ui-entry-inner { display: flex; flex-direction: column; align-items: center; gap: 0.7rem; text-align: center; padding: 2.6rem 3.4rem 2.2rem; border-radius: 4px; }
 .ui-entry-inner > * { opacity: 0; animation: ui-rise 1.2s var(--ease) forwards; }
 .ui-entry-title {
   margin: 0; font-size: clamp(2.8rem, 8vw, 5.6rem); font-weight: 700; letter-spacing: 0.32em;
@@ -77,7 +107,6 @@ body {
   position: fixed; top: 8vh; right: 2rem; width: min(360px, 80vw);
   padding: 1.6rem 1.6rem 1.2rem;
   background: var(--panel); border-radius: 6px; backdrop-filter: blur(6px);
-  border-left: 3px solid rgba(244, 239, 230, 0.18);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
   opacity: 0; transform: translateX(calc(100% + 3rem));
   transition: transform 0.55s var(--ease), opacity 0.4s var(--ease);
@@ -182,3 +211,17 @@ button:hover { background: rgba(255, 255, 255, 0.1); }
 #summary li .ui-seal { width: 2.1rem; height: 2.1rem; font-size: 0.58rem; border-width: 2px; justify-self: end; }
 #summary li .ui-seal.off { border-color: rgba(244, 239, 230, 0.18); box-shadow: none; color: transparent; transform: none; }
 
+
+/* ---------- 엔딩 (도장 8개 — design-ui, 2026-12-10) ---------- */
+#ending {
+  position: fixed; left: 50%; bottom: 5vh; transform: translate(-50%, 1rem); width: max-content; max-width: 92vw;
+  opacity: 0; pointer-events: none; transition: opacity 1.6s var(--ease), transform 1.6s var(--ease);
+}
+#ending.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.ui-ending-inner {
+  display: flex; flex-direction: column; align-items: center; gap: 1.3rem;
+  padding: 1.5rem 2.6rem 1.3rem; background: var(--panel); border-radius: 6px; backdrop-filter: blur(6px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); text-align: center;
+}
+.ui-ending-line { margin: 0; word-break: keep-all; font-size: clamp(1.1rem, 2.2vw, 1.5rem); line-height: 1.7; letter-spacing: 0.06em; }
+#ending-restart { border-color: var(--gold-line); letter-spacing: 0.12em; }

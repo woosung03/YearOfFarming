@@ -1,8 +1,8 @@
-// HTML+CSS 오버레이 (design-ui): 입구 · SELECT 하단 안내 · 무대 카드 · 수확 도장 · 헛간 요약 · 전환 덮개·로드 대기.
-// 엔딩은 배치 7. 도장이 찍히면 document에 'yof:stamp' (detail {month}) — 밭 입구 팻말(signs.js)이 받는다.
+// HTML+CSS 오버레이 (design-ui): 입구 · SELECT 하단 안내 · 무대 카드 · 수확 도장 · 헛간 요약 · 전환 덮개(+ 구름)·로드 대기 · 엔딩.
+// 도장이 찍히면 document에 'yof:stamp' (detail {month}), 처음으로(R)에서 비우면 'yof:reset' — 밭 입구 팻말(signs.js)이 받는다.
 // 도장은 메모리만 (새로고침하면 초기화 — localStorage 미정).
 import { CONFIG } from './config.js';
-import { MONTHS, ENTRY, monthInfo } from './months.js';
+import { MONTHS, ENTRY, ENDING, monthInfo } from './months.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,6 +22,9 @@ export function createUI() {
     cardAlgoName: $('card-algo-name'),
     cardAlgoNote: $('card-algo-note'),
     veil: $('veil'),
+    veilClouds: $('veil-clouds'),
+    ending: $('ending'),
+    endingRestart: $('ending-restart'),
     loading: $('loading'),
     cardBack: $('card-back'),
     cardSeal: $('card-seal'),
@@ -34,6 +37,8 @@ export function createUI() {
 
   $('entry-sub').textContent = ENTRY.sub;
   $('entry-guide').textContent = ENTRY.guide;
+  $('ending-line').textContent = ENDING.line;
+  el.endingRestart.textContent = ENDING.restart;
 
   const stamped = new Set();
   const stampCells = new Map();
@@ -45,7 +50,7 @@ export function createUI() {
     stampCells.set(m, cell);
   }
 
-  const listeners = { back: [], stamp: [] };
+  const listeners = { back: [], stamp: [], restart: [] };
   let cardMonth = null;
   // 찍히는 애니메이션 클래스: 다시 붙여도 재생되도록 리플로 후 추가, 끝나면 제거
   const play = (node) => {
@@ -56,6 +61,7 @@ export function createUI() {
   };
   el.cardBack.addEventListener('click', () => listeners.back.forEach((f) => f()));
   el.summaryClose.addEventListener('click', () => hideSummary());
+  el.endingRestart.addEventListener('click', () => listeners.restart.forEach((f) => f()));
 
   function showEntry() { el.entry.classList.remove('hidden', 'fading'); }
   function fadeEntry() { el.entry.classList.add('fading'); }
@@ -87,10 +93,28 @@ export function createUI() {
   function setCardHint(text) { el.cardHint.textContent = text; }
 
   /** 전환 덮개: a = 0..1, color = CSS 색 (그 달 지평선) · 로드 대기 "…" */
-  let veilA = -1, veilC = '';
+  // 구름 = 덮개 누적 진행(들어감 + 걷힘)만큼 화면 밖으로 커짐 → 짙어질 때도 걷힐 때도 앞으로 뚫고 지나가는 느낌
+  const VC = CONFIG.veilClouds;
+  const [cFar, cNear] = el.veilClouds.children;
+  let veilA = -1, veilC = '', cloudPhase = 0, cloudPrev = 0;
   function setVeil(a, color) {
-    if (Math.abs(a - veilA) > 1e-3) { el.veil.style.opacity = a.toFixed(3); veilA = a; }
-    if (color !== veilC) { el.veil.style.backgroundColor = color; veilC = color; }
+    if (Math.abs(a - veilA) > 1e-3) {
+      el.veil.style.opacity = a.toFixed(3);
+      if (a < 1e-3) cloudPhase = 0;
+      else cloudPhase += Math.abs(a - Math.max(veilA, 0));
+      const o = Math.min(1, a * VC.rise) * VC.opacity;
+      el.veilClouds.style.opacity = o.toFixed(3);
+      el.veilClouds.style.visibility = o > 1e-3 ? 'visible' : 'hidden';
+      cFar.style.transform = `scale(${(1 + VC.grow[0] * cloudPhase).toFixed(3)})`;
+      cNear.style.transform = `scale(${(1 + VC.grow[1] * cloudPhase).toFixed(3)})`;
+      veilA = a;
+    }
+    if (color !== veilC) {
+      el.veil.style.backgroundColor = color;
+      el.veilClouds.style.setProperty('--vc', color);
+      el.veilClouds.style.setProperty('--vw', `rgba(255, 255, 255, ${VC.white})`);
+      veilC = color;
+    }
   }
   function setLoading(on) { el.loading.classList.toggle('show', on); }
 
@@ -104,6 +128,17 @@ export function createUI() {
     listeners.stamp.forEach((f) => f(month, stamped.size));
     return true;
   }
+
+  /** 처음으로(R): 도장 전부 비움 */
+  function resetStamps() {
+    stamped.clear();
+    for (const cell of stampCells.values()) cell.classList.remove('stamped', 'ui-just');
+    el.cardSeal.classList.remove('on', 'ui-just');
+    document.dispatchEvent(new CustomEvent('yof:reset'));
+  }
+
+  function showEnding() { el.ending.classList.add('show'); }
+  function hideEnding() { el.ending.classList.remove('show'); }
 
   function showSummary() {
     el.summaryList.innerHTML = '';
@@ -127,9 +162,11 @@ export function createUI() {
     showHint, hideHint,
     showCard, hideCard, setCardHint,
     setVeil, setLoading,
-    stamp, hasStamp: (m) => stamped.has(m), stampCount: () => stamped.size,
+    stamp, hasStamp: (m) => stamped.has(m), stampCount: () => stamped.size, resetStamps,
+    showEnding, hideEnding,
     showSummary, hideSummary, summaryOpen,
     onBack(f) { listeners.back.push(f); },
     onStamp(f) { listeners.stamp.push(f); },
+    onRestart(f) { listeners.restart.push(f); },
   };
 }
