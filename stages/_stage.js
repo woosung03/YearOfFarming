@@ -12,9 +12,16 @@
 //   createPost(ctx, scene, opts?)                → { render(renderer, camera), resize(w, h), dispose() }
 //   skyColors(ctx, opts?)                        → { top, mid, horizon } THREE.Color — 그 달 하늘 3색 + 파스텔 분위기(mood.pastel)
 //   createMood(ctx, opts?)                       → Group  (떠다니는 빛 입자 + 먼 하늘 떠 있는 바위 실루엣 — 기획서 v3 §10 결정 2)
-//   buildStage(ctx, opts?)                       → { scene, land, lights, post, tracker } — 위를 한 번에 (자리표시·달 무대 출발점)
+//   buildStage(ctx, opts?)                       → { scene, land, lights, post, tracker, intro } — 위를 한 번에 (자리표시·달 무대 출발점)
+//   opts.intro = { from?, dur?, delay?, tintFrom? } | 없음 — 이전 달 → 이 달 (배치 6 피드백 2라운드, 사용자 2026-12-10)
+//       착지 때는 이전 달 모습(땅색·하늘·안개 = from 달, 기본 = 8달 순서의 앞 달)이고 intro.start() 뒤 dur 초에 이 달로.
+//       st.intro = { k, raw, done, start(), update(dt), skip(), onDone(fn) } — k = 0 이전 달 → 1 이 달 (smoothstep).
+//       무대는 onEnter에서 start(), update에서 update(dt)를 부르고, 자기 오브젝트 변화는 intro.k로 직접. 무대 load()가 돌려주는 객체에
+//       intro: st.intro를 넣으면 tools/shot field 촬영이 변화가 끝난 뒤를 찍는다 (__yof.introK).
 import * as THREE from 'three';
 import { createLand } from './_land.js';
+import { skyPalette } from '../src/stage-ctx.js';
+import { indexOfMonth, monthOfIndex } from '../src/layout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -92,7 +99,7 @@ const domeFragment = /* glsl */`
 
 /** 그 달 하늘 3색 (opts로 바꾼 색 우선) → 파스텔 쪽으로 mood.pastel.amount만큼. pastel = false면 그대로 */
 export function skyColors(ctx, opts = {}, pastel = ctx.config.stage.mood.pastel) {
-  const p = ctx.sky.palette;
+  const p = opts.palette ?? ctx.sky.palette;
   const out = {};
   for (const k of ['top', 'mid', 'horizon']) {
     out[k] = new THREE.Color(opts[k] ?? p[k]);
@@ -344,12 +351,17 @@ export function buildStage(ctx, opts = {}) {
   applyFog(ctx, scene, { ...(opts.sky || {}), ...(opts.fog || {}) }, pastel);
   scene.add(createSkyDome(ctx, opts.sky || {}, pastel));
   scene.add(createMood(ctx, { ...mood, pastel, sky: opts.sky }));
-  const land = opts.land === false ? null : createLand(ctx, opts.land || {});
+  const introFrom = opts.intro ? (opts.intro.from ?? monthOfIndex(indexOfMonth(ctx.month) - 1)) : null;
+  const land = opts.land === false ? null : createLand(ctx, {
+    ...(opts.land || {}),
+    ...(introFrom != null ? { from: introFrom, tintFrom: opts.intro.tintFrom } : {}),
+  });
   if (land) scene.add(land.group);
   const lights = createLights(ctx, scene, { radius: land?.fieldR, ground: land?.state.grass, ...(opts.light || {}) });
   const post = opts.post === false ? null : createPost(ctx, scene, opts.post || {});
+  const intro = opts.intro ? createIntro(ctx, scene, land, { ...opts.intro, sky: opts.sky, fog: opts.fog, pastel }) : null;
   return {
-    scene, land, lights, post, tracker,
+    scene, land, lights, post, tracker, intro,
     /** 무대 전체 해제: scene 안 전부 + 후처리 */
     dispose() {
       tracker.track(scene);
@@ -357,4 +369,48 @@ export function buildStage(ctx, opts = {}) {
       post?.dispose();
     },
   };
+}
+
+// ---------- 이전 달 → 이 달 (배치 6 피드백 2라운드, 사용자 2026-12-10 ★ 승인) ----------
+function createIntro(ctx, scene, land, o) {
+  const D = ctx.config.stage.intro;
+  const dur = o.dur ?? D.dur, delay = o.delay ?? D.delay;
+  const from = o.from ?? monthOfIndex(indexOfMonth(ctx.month) - 1);
+  const fromSky = ctx.config.stages?.[from]?.sky || {};
+  const C0 = skyColors(ctx, { ...fromSky, palette: skyPalette(from) }, o.pastel);
+  const C1 = skyColors(ctx, o.sky || {}, o.pastel);
+  const dome = scene.getObjectByName('stage_sky');
+  const U = dome?.material.uniforms;
+  const hor = new THREE.Color();
+  const done = [];
+  let t = -delay, started = false;
+  const I = {
+    k: 0, raw: 0, done: false, from,
+    apply() {
+      const k = I.k;
+      if (U) {
+        U.uTop.value.copy(C0.top).lerp(C1.top, k);
+        U.uMid.value.copy(C0.mid).lerp(C1.mid, k);
+        U.uHor.value.copy(C0.horizon).lerp(C1.horizon, k);
+        U.uBelow.value.copy(U.uHor.value);
+      }
+      hor.copy(C0.horizon).lerp(C1.horizon, k);
+      scene.fog?.color.copy(hor);
+      if (scene.background?.isColor) scene.background.copy(hor);
+      land?.setFrom?.(1 - k);
+    },
+    start() { started = true; },
+    update(dt) {
+      if (!started || I.done) return;
+      t += dt;
+      I.raw = Math.min(Math.max(t / dur, 0), 1);
+      I.k = I.raw * I.raw * (3 - 2 * I.raw);
+      I.apply();
+      if (I.raw >= 1) { I.done = true; for (const f of done.splice(0)) f(); }
+    },
+    skip() { started = true; t = dur; I.update(0); },
+    onDone(f) { if (I.done) f(); else done.push(f); },
+  };
+  I.apply();
+  return I;
 }

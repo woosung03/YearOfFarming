@@ -847,6 +847,7 @@ export const CONFIG = Object.freeze({
     radius: 17,             // 가꾸는 밭 반지름 (m) — 그림자 맵·조명 거리 기준 (= land.fieldR)
     skyRadius: 900,
     fogNear: 40, fogFar: 260,
+    intro: Object.freeze({ dur: 5, delay: 0.6 }),   // 이전 달 → 이 달 변화 (s) — 착지(onEnter) 뒤 delay 기다렸다 dur 동안 (배치 6 피드백 2라운드)
     shadow: Object.freeze({ mapSize: 2048, margin: 1.25, bias: -0.0004, normalBias: 0.03 }),
     light: Object.freeze({ hemi: 0.9, key: 2.2, rim: 0.9 }),
     orbit: Object.freeze({ minDistance: 10, maxDistance: 42, minPolar: 0.55, maxPolar: 1.45, azimuth: 0.9 }),

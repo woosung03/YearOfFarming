@@ -96,6 +96,10 @@ def run_states(page, base, only, months, errors):
         page.evaluate(f"window.__yof.goto('{state}', {m})")
         if state == "FIELD":   # 무대 load가 끝나야 FIELD
             page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
+            if page.evaluate("window.__yof.introK") is not None:   # 이전 달 → 이 달: 착지 직후(이전 달)도 한 장, 변화가 끝난 뒤를 본 샷으로
+                page.screenshot(path=str(OUT / f"{name}_from.png"))
+                print(f"  shot {name}_from")
+                page.wait_for_function("window.__yof.introK === null || window.__yof.introK >= 1", timeout=90000)
         settle(page)
         page.screenshot(path=str(OUT / f"{name}.png"))
         print(f"  shot {name}")
