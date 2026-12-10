@@ -7,8 +7,9 @@
 // 인터랙션: 좌클릭 = 붉은 꽃이 핀 덩굴(급한 일)만 끊김(잘린 쪽이 시들어 사라짐), 다른 덩굴은 흔들리기만 → 계속 감아 오름.
 //   급한 덩굴 5줄기 끊으면 도장. 손글씨: "…급한 일들만 우선 처리하고 넘기는 기억"
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 4월 끝 모습(기운 어린 나무들 · 덩굴 없음 · 묵은 밭 색)에서 시작 → onEnter 뒤 intro.dur 초에
-//   나무가 자라고(4월 → 5월 나이·배율·기울기) 덩굴이 땅을 기어 와 감겨 오름 · 땅이 갈라지기 시작 → 그다음 지금 인터랙션 그대로.
-//   변화 중 클릭 = 바로 이 달 모습(skip)만 (끊기로 세지 않음).
+//   5월 모습 → 그다음 지금 인터랙션 그대로. 변화 중 클릭 = 바로 이 달 모습(skip)만 (끊기로 세지 않음).
+//   (피드백 3라운드 ★ "인내의 시간 = 느리고 끈질기게 감아 오르는 시간") 단계: 나무가 4월 → 5월로 자람 → 가뭄(균열이 벌어지고 땅·하늘 호박색) →
+//   덩굴이 땅을 짧게 기어 와 밑동에서부터 나무를 따라 천천히, 멈칫멈칫 감아 오름 → 붉은 꽃이 하나씩 핌. 땅 위 마른 잎 뭉치 없음.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m05.js (ctx.config.stages[5]) · 나무 골격 = stages[4].oneTree
 import { buildStage } from './_stage.js';
 import {
@@ -16,7 +17,7 @@ import {
   fieldSpots, fieldMatrices, mergeClumps, buildPath, pathPoint, vineGeometry, vineMaterial,
   fieldGrowBranches, fieldGrowUniforms, fieldGrowMaterial, fieldGrowDepth, clumpTrackChain, segParam, fieldLag,
 } from './_tree.js';
-import { ramp, tuftIntro, landCracks } from './_intro1.js';
+import { ramp, tuftIntro, landCracks, envIntro } from './_intro1.js';
 import { mulberry32, createNoise } from '../src/algo/noise.js';
 
 export const month = 5;
@@ -67,7 +68,8 @@ export async function load(ctx) {
   const rnd = (a, b) => a + rand() * (b - a);
 
   const C = S.camera;
-  const st = buildStage(ctx, { intro: { dur: IN.dur } });
+  // (피드백 3라운드) 먼 나무 수관·빛도 4월 → 5월 (공용 opt-in) — 섞는 시점은 무대가 envIntro로 '가뭄' 단계에 맞춤
+  const st = buildStage(ctx, { intro: { dur: IN.dur, crowns: true, lights: true } });
   const { scene, land } = st;
 
   // ---------- 땅 높이 격자 (덩굴 점 = 격자 쌍선형) ----------
@@ -194,7 +196,7 @@ export async function load(ctx) {
       for (let k = 0; k < FV.variants; k++) {
         const nk = Math.ceil((NF - k) / FV.variants);
         if (nk <= 0) continue;
-        const vg = vineGeometry(THREE, fsegs, skel, FV, V, TC, gy, mulberry32(FT.seed + 10 + k), { lag: IN.fieldVines.lag });
+        const vg = vineGeometry(THREE, fsegs, skel, FV, V, TC, gy, mulberry32(FT.seed + 10 + k), { lag: IN.fieldVines.lag, groundShare: IN.fieldVines.ground, bury: V.bury });
         const la = new Float32Array(nk);
         for (let j = 0; j < nk; j++) la[j] = lagV.arr[j * FV.variants + k];
         vg.setAttribute('aLag', new THREE.InstancedBufferAttribute(la, 1));
@@ -463,8 +465,10 @@ export async function load(ctx) {
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3(), _c = new THREE.Color();
   let nSeg = 0, nLeaf = 0, nFlower = 0;
-  function emit(ns, { wither = 0, shake = 0, tint = 0, sink = 0, upTo = Infinity }, t) {
+  function emit(ns, { wither = 0, shake = 0, tint = 0, sink = 0, upTo = Infinity, bury = false }, t) {
     const n = Math.min(ns.length, Math.ceil(upTo));      // (피드백 2라운드) 변화 중엔 뿌리부터 upTo 점까지만 (끝이 가늘게)
+    const end = Math.min(ns.length, upTo);                // (피드백 3라운드) 소수 = 마지막 마디를 그만큼만 → 끝이 매끈하게 자라남
+    const fr = upTo < ns.length ? upTo - Math.floor(upTo) : 0;
     _c.copy(vineCol).offsetHSL(0, 0, tint).lerp(deadCol, wither);
     const col = _c.clone();
     let px = 0, py = 0, pz = 0;
@@ -479,11 +483,14 @@ export async function load(ctx) {
           x += -dz / dl * w; z += dx / dl * w;
         }
         y = groundY(x, z) + vr * V.lift;
+        if (bury && i < V.bury[0]) y -= vr * V.bury[1] * (1 - i / V.bury[0]);   // (3라운드) 뿌리 끝은 흙 속에서 나옴
       } else y = nd.y;
       y -= sink;
+      if (fr > 0 && i === n - 1 && i > 0) { x = px + (x - px) * fr; y = py + (y - py) * fr; z = pz + (z - pz) * fr; }
       nd.wx = x; nd.wy = y; nd.wz = z;
       if (i > 0 && nSeg < segCap) {
-        const taper = Math.min(1, 0.4 + (n - 1 - i) / V.taper);
+        const taper = upTo < ns.length ? Math.min(1, V.growTip[0] + (end - 1 - i) / V.growTip[1])   // (3라운드) 자라는 끝: 더 뾰족하게
+          : Math.min(1, 0.4 + (end - 1 - i) / V.taper);
         const r = vr * taper * (1 - wither * 0.6);
         // 마디 양 끝을 반지름 절반만큼 늘려 꺾인 곳 틈을 덮음
         let dx = x - px, dy = y - py, dz = z - pz;
@@ -497,7 +504,7 @@ export async function load(ctx) {
         nSeg++;
         // 잎: 마디 옆으로 (땅 = 옆·위로 / 감긴 = 줄기 바깥으로)
         if (nd.leaf && i < n - 1 && nLeaf < V.maxLeaves) {
-          const ls = V.leafScale * (1 + nd.h * 0.4) * (1 - wither) * Math.min(1, (n - 1 - i) / 4);
+          const ls = V.leafScale * (1 + nd.h * 0.4) * (1 - wither) * Math.min(1, (end - 1 - i) / 4);   // 끝 뒤에서 펼쳐짐
           if (ls > 0.02) {
             if (nd.c) _d.set(nd.dx, nd.dy, nd.dz);
             else _d.set(-dz * nd.leaf, 0.55, dx * nd.leaf);
@@ -512,7 +519,7 @@ export async function load(ctx) {
         }
       }
       if (nd.fl && nFlower < F.max) {
-        const k = easeOut(clamp01(nd.fT / F.bloomDur));
+        const k = easeOut(clamp01(nd.fT / F.bloomDur)) * (introR < 1 ? flowerIntro(nd) : 1);   // (3라운드) 변화 끝에 하나씩 핌
         const sc = F.size / 1.04 * k * (1 - wither * 0.85);
         if (sc > 0.01) {
           if (nd.c) _d.set(nd.dx, nd.dy * 0.5 + 0.5, nd.dz).normalize();
@@ -532,8 +539,9 @@ export async function load(ctx) {
   }
   function draw(t) {
     nSeg = 0; nLeaf = 0; nFlower = 0;
+    if (introR < 1) { climbMax = 0; for (const v of vines) climbMax = Math.max(climbMax, v.nodes.length - groundN(v)); }
     for (const v of vines) {
-      emit(v.nodes, { shake: v.shakeT >= 0 ? 1 - v.shakeT / V.shake.dur : 0, tint: v.tint, upTo: vineShow(v) }, t);
+      emit(v.nodes, { shake: v.shakeT >= 0 ? 1 - v.shakeT / V.shake.dur : 0, tint: v.tint, upTo: vineShow(v), bury: true }, t);
     }
     for (const pc of pieces) {
       const k = clamp01(pc.t / pc.dur);
@@ -570,13 +578,18 @@ export async function load(ctx) {
     }
   }
 
-  // ---------- 이전 달 → 이 달 (피드백 2라운드, 사용자 2026-12-10 ★): 4월 끝 → 5월 ----------
+  // ---------- 이전 달 → 이 달 (피드백 2라운드 착지 · 3라운드 단계, 사용자 2026-12-10 ★): 4월 끝 → 5월 ----------
   // 착지 = 4월 끝 모습: 같은 나무의 4월 나이·배율·기울기(stages[4].tree) · 잎 마른 색 · 밭 작은 나무 4월 크기 · 덩굴 없음 · 균열 없음 · 4월 땅색.
-  // k 0 → 1: 나무가 자람(CPU treeAt, 잎 뭉치는 자라는 가지 끝을 따라) → 덩굴(미리 자란 DG 결과)이 뿌리부터 드러나 땅을 기어 와 감겨 오름
-  //   (시뮬은 그동안도 돎) · 밭 덩굴도 그루마다 · 땅이 갈라지기 시작 · 둘레 풀 색 4월 → 5월
+  // 단계 (intro.raw = 시간 비례, IN.dur 초 — 한 번에 하나씩, 3라운드 "느리고 끈질기게 감아 오르는 시간 — 빠르지 않게, 버티며 올라감"):
+  //   ① 나무 IN.tree: 4월 → 5월 나이·배율·기울기 (CPU treeAt, 잎 뭉치는 자라는 가지 끝을 따라) · 밭 나무도 (셰이더)
+  //   ② 가뭄 IN.env·cracks: 땅·하늘·빛·먼 나무 4월 → 5월 (envIntro) · 균열이 폭 0에서 벌어짐 · 둘레 풀이 마름
+  //   ③ 덩굴 IN.vines: 미리 자란 DG 결과를 땅 부분은 짧게(crawl — 둘레에서 밑동으로 기어 옴), 감긴 부분은 밑동에서부터 천천히(climb — 모든 줄기가
+  //      같은 빠르기로, 멈칫멈칫 pulse) 드러냄 · 끝은 소수 마디로 매끈하게 자라고 잎은 끝 뒤에서 펼쳐짐 (시뮬은 그동안도 돎) · 밭 덩굴도 (셰이더)
+  //   ④ 꽃 IN.flowers: 붉은 꽃이 하나씩 핌. 새 급한 꽃(6 s마다)·다시 돋는 덩굴은 변화가 끝난 뒤부터
   const intro = st.intro;
+  const env = envIntro(intro);
   const h0 = land.heightAt(0, 0);
-  const cracks = landCracks(THREE, land, null, { amount: 0 });
+  const cracks = landCracks(THREE, land, null, { amount: 0, open: true });
   const tuftRing = tuftIntro(THREE, scene, 0, { from: IN.ring.from });
   const visAt = (i, age) => clamp01((age - skel.segs[i].born) / skel.segs[i].dur);
   const cAnchor = spots.map((sp, c) => {
@@ -588,17 +601,30 @@ export async function load(ctx) {
   const finalColors = clumps.instanceColor.array.slice();
   const cur = [], byI = new Int32Array(skel.segs.length);
   const _ip = new THREE.Vector3(), _is = new THREE.Vector3(), _im = new THREE.Matrix4();
-  const irand = mulberry32(5055);                      // 덩굴마다 늦음 (주인공 rand 순서를 바꾸지 않게 따로)
-  let introApplied = -1, vineK = 0;
-  /** 덩굴 하나의 드러난 점 수 (변화 끝 = 전부) */
+  const irand = mulberry32(5055);                      // 덩굴마다 늦음·멈칫 위상 (주인공 rand 순서를 바꾸지 않게 따로)
+  const VI = IN.vines;
+  let introApplied = -1, introR = 0, lastTree = -1, climbMax = 0;
+  /** 멈칫멈칫 버티며 오름: 0 → 1, 빠르기 1 ± pulse (pulses번), 위상 ph */
+  const pulse = (x, ph) => x - VI.pulse * (Math.sin(2 * Math.PI * VI.pulses * x + ph) - Math.sin(ph)) / (2 * Math.PI * VI.pulses);
+  const groundN = (v) => (v.state === 'grow' ? v.nodes.length : v.g);
+  /** 덩굴 하나의 드러난 점 수 (소수 = 끝 마디 비율, 변화 끝 = 전부) */
   function vineShow(v) {
-    if (vineK >= 1) return Infinity;
-    if (v.lag === undefined) v.lag = irand() * IN.vines.lag;
-    const r = clamp01((vineK - v.lag) / (1 - v.lag));
-    return r <= 0 ? 0 : 1 + r * v.nodes.length;
+    if (introR >= 1) return Infinity;
+    if (v.lagC === undefined) { v.lagC = irand() * VI.lag; v.lagL = irand() * VI.lag; v.ph = irand() * Math.PI * 2; }
+    const gN = groundN(v);
+    const kc = ramp(introR - v.lagC, VI.crawl);
+    if (kc < 1) return kc <= 0 ? 0 : 1 + kc * (gN - 1);
+    const cN = v.nodes.length - gN;
+    if (cN <= 0) return Infinity;
+    const c = pulse(ramp(introR - v.lagL, VI.climb), v.ph) * climbMax;   // 모든 줄기가 같은 빠르기 (짧은 줄기는 먼저 멈춤)
+    return c >= cN ? Infinity : gN + c;
   }
-  function applyIntro(k) {
-    if (k >= 1) {
+  /** 꽃 하나 피는 정도 (④ — 꽃마다 늦음 = 점 흔들림 값) */
+  const flowerIntro = (nd) => easeOut(ramp(introR, [IN.flowers[0] + (nd.h + 0.5) * IN.flowerStagger * (IN.flowers[1] - IN.flowers[0]),
+    IN.flowers[0] + ((nd.h + 0.5) * IN.flowerStagger + 1 - IN.flowerStagger) * (IN.flowers[1] - IN.flowers[0])]));
+  function applyIntro(r) {
+    introR = r;
+    if (r >= 1) {
       bark.set(segs);
       for (let c = 0; c < NH; c++) clumps.setMatrixAt(c, _im.compose(clumpPQS[c].p, clumpPQS[c].q, clumpPQS[c].s));
       clumps.instanceColor.array.set(finalColors);
@@ -607,45 +633,48 @@ export async function load(ctx) {
       clumps.computeBoundingSphere();
       FU.uFGrow.value = 1; FU.uFTintK.value = 0;
       if (fVineMat) fVineMat.userData.U.uVineK.value = 1;
-      vineK = 1;
       cracks.set(1);
       tuftRing?.set(1);
       return;
     }
-    // 주인공: 4월 나이·배율·기울기 → 5월
-    const e = ease(ramp(k, IN.tree.k));
-    const P4 = PREV.tree;
-    const age = lerp(P4.age, TR.age, e), sc = lerp(P4.scale, TR.scale, e), rs = sc / TR.scale;
-    const baseNow = h0 - lerp(P4.sink, TR.sink, e);
-    treeAt(skel, { ...OT, age, scale: sc, lean: lerp(P4.lean, TR.lean, e), leanAz: lerp(P4.leanAz, TR.leanAz, e), out: cur });
-    byI.fill(-1);
-    cur.forEach((sg, j) => { sg.a[1] += baseNow; sg.b[1] += baseNow; byI[sg.i] = j; });
-    bark.set(cur);
-    for (let c = 0; c < NH; c++) {                         // 잎 뭉치: 드러난 가장 깊은 조상 마디의 끝을 따라 (4월 가지 끝에 모여 있다 갈라짐)
-      const A = cAnchor[c];
-      let i = A.i;
-      while (i >= 0 && byI[i] < 0) i = skel.segs[i].parent;
-      if (i < 0) { clumps.setMatrixAt(c, _im.makeScale(0, 0, 0)); continue; }
-      const sg = cur[byI[i]];
-      let f = 1;
-      if (i === A.i) { const vn = visAt(i, age); f = Math.min(A.u, vn) / Math.max(vn, 1e-6); }
-      _ip.set(sg.a[0] + (sg.b[0] - sg.a[0]) * f + A.off[0] * rs, sg.a[1] + (sg.b[1] - sg.a[1]) * f + A.off[1] * rs, sg.a[2] + (sg.b[2] - sg.a[2]) * f + A.off[2] * rs);
-      clumps.setMatrixAt(c, _im.compose(_ip, clumpPQS[c].q, _is.copy(clumpPQS[c].s).multiplyScalar(rs)));
+    // ① 나무: 4월 나이·배율·기울기 → 5월 (이 단계 밖에선 다시 만들지 않음)
+    const e = ease(ramp(r, IN.tree.k));
+    if (e !== lastTree) {
+      lastTree = e;
+      const P4 = PREV.tree;
+      const age = lerp(P4.age, TR.age, e), sc = lerp(P4.scale, TR.scale, e), rs = sc / TR.scale;
+      const baseNow = h0 - lerp(P4.sink, TR.sink, e);
+      treeAt(skel, { ...OT, age, scale: sc, lean: lerp(P4.lean, TR.lean, e), leanAz: lerp(P4.leanAz, TR.leanAz, e), out: cur });
+      byI.fill(-1);
+      cur.forEach((sg, j) => { sg.a[1] += baseNow; sg.b[1] += baseNow; byI[sg.i] = j; });
+      bark.set(cur);
+      for (let c = 0; c < NH; c++) {                         // 잎 뭉치: 드러난 가장 깊은 조상 마디의 끝을 따라 (4월 가지 끝에 모여 있다 갈라짐)
+        const A = cAnchor[c];
+        let i = A.i;
+        while (i >= 0 && byI[i] < 0) i = skel.segs[i].parent;
+        if (i < 0) { clumps.setMatrixAt(c, _im.makeScale(0, 0, 0)); continue; }
+        const sg = cur[byI[i]];
+        let f = 1;
+        if (i === A.i) { const vn = visAt(i, age); f = Math.min(A.u, vn) / Math.max(vn, 1e-6); }
+        _ip.set(sg.a[0] + (sg.b[0] - sg.a[0]) * f + A.off[0] * rs, sg.a[1] + (sg.b[1] - sg.a[1]) * f + A.off[1] * rs, sg.a[2] + (sg.b[2] - sg.a[2]) * f + A.off[2] * rs);
+        clumps.setMatrixAt(c, _im.compose(_ip, clumpPQS[c].q, _is.copy(clumpPQS[c].s).multiplyScalar(rs)));
+      }
+      clumps.instanceMatrix.needsUpdate = true;
+      clumps.computeBoundingSphere();
     }
-    const kl = ease(ramp(k, IN.leaves.k)), ca = clumps.instanceColor.array;
-    for (let c = 0; c < NC * 3; c += 3) {                   // 떨어진 뭉치도 4월 색에서
+    const kl = ease(ramp(r, IN.leaves.k)), ca = clumps.instanceColor.array;
+    for (let c = 0; c < NC * 3; c += 3) {
       ca[c] = lerp(fromLeaf.r, finalColors[c], kl); ca[c + 1] = lerp(fromLeaf.g, finalColors[c + 1], kl); ca[c + 2] = lerp(fromLeaf.b, finalColors[c + 2], kl);
     }
-    clumps.instanceMatrix.needsUpdate = true;
     clumps.instanceColor.needsUpdate = true;
-    clumps.computeBoundingSphere();
-    // 밭 · 덩굴 · 땅
-    FU.uFGrow.value = ramp(k, IN.field.k);
+    FU.uFGrow.value = ramp(r, IN.field.k);
     FU.uFTintK.value = 1 - kl;
-    if (fVineMat) fVineMat.userData.U.uVineK.value = ramp(k, IN.fieldVines.k);
-    vineK = ramp(k, IN.vines.k);
-    cracks.set(ease(ramp(k, IN.cracks)));
-    tuftRing?.set(ease(ramp(k, IN.ring.k)));
+    // ② 가뭄
+    env.set(ease(ramp(r, IN.env)));
+    cracks.set(ease(ramp(r, IN.cracks)));
+    tuftRing?.set(ease(ramp(r, IN.ring.k)));
+    // ③ 밭 덩굴 (주인공 덩굴은 draw의 vineShow)
+    if (fVineMat) fVineMat.userData.U.uVineK.value = ramp(r, IN.fieldVines.k);
   }
   applyIntro(0);
 
@@ -706,7 +735,7 @@ export async function load(ctx) {
     update(dt, t) {
       const end = ctx.perf.time('m05');
       intro.update(dt);
-      if (intro.k !== introApplied) { applyIntro(intro.k); introApplied = intro.k; }
+      if (intro.raw !== introApplied) { applyIntro(intro.raw); introApplied = intro.raw; }
       acc += dt;
       let sub = 0;
       while (acc >= V.sim.dt && sub < V.sim.maxSub) { simulate(V.sim.dt); acc -= V.sim.dt; sub++; }
