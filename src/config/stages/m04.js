@@ -56,7 +56,19 @@ export default {
   },
   // 드러남 (잎·가지·땅·벌레 공통 uniform): 등불 밝기 l → 반경 radius × l^0.6, 세기 l. 밖은 채도 빼고 조금 어둡게 (검은 실루엣 금지)
   reveal: { radius: 5.2, desat: 0.5, dim: 0.9, warm: '#FFC277', gain: 0.18, holeK: 0.3 },
-  timeScale: 0.3,                                           // 벌레 걸음 = 0.3배 시간 (공허함 — 배치 1 원칙)
+  // 밭 작은 나무 (피드백 1라운드, 사용자 2026-12-10 "3월처럼 밭 이랑 새싹 자리에도 그 달 주인공"): 이랑 꼭대기에 작은 기운 나무 수십 그루 —
+  //   같은 한 그루 골격(oneTree)을 줄인 템플릿 하나(InstancedMesh 가지 1 + 잎 뭉치 1). 재질 = 주인공 가지·잎 재질 공유 → 등불 빛이 닿으면 함께 드러남.
+  //   자리 = _tree.js fieldSpots (시드 고정 · 주인공 둘레 rMin 안 비움 · 대표 구도 카메라 → 주인공 사이 부채꼴 비움). 템플릿 단위 = 배율 1 (키 ≈ 7.7 m)
+  fieldTrees: {
+    count: 64, seed: 4141, rMin: 4.4, rMax: 13.8, minDist: 2.0, maskMin: 0.75,
+    view: { half: 0.32, pad: 9, near: 3.5 },                  // 부채꼴 반각 (rad) · 주인공 뒤로 더 (m) · 카메라 둘레 (m)
+    age: 2.45, lean: 0.26, scale: [0.2, 0.3], tilt: [0.04, 0.22], sink: 0.05,   // 키 ≈ 1.5~2.3 m · 기울기 (rad) · 밑동 묻힘 (m)
+    radial: 5, minR: 0.08, extend: 0.3,                     // 가지 원통 (템플릿 단위)
+    clumps: { leaves: 6, size: [0.85, 1.2], along: 0.5, extra: 3 },   // 잎 뭉치 (템플릿 단위, 주인공보다 조금 크게 — 작아도 덩어리로 읽히게 · 잎 6장 = 그림자까지 tri 예산)
+    fallen: [0, 2], fallenR: [0.25, 0.8], fallenSize: 0.5,  // 그루마다 발치에 떨어진 뭉치 (m · 주인공 뭉치 크기 배) — 주인공 뭉치 InstancedMesh에 덧붙임
+    barkJitter: 0.08, leafJitter: 0.1,
+  },
+  timeScale: 0.3,                                          // 벌레 걸음 = 0.3배 시간 (공허함 — 배치 1 원칙)
   // 하늘·빛: 흐린 회색 (해는 약하게, 하늘 반사광 쪽으로)
   light: { hemi: 1.4, key: 1.5, rim: 0.7 },
   clear: { r: 3.2 },                                        // 나무 둘레 잡초 비움 (m)

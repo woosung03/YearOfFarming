@@ -33,7 +33,20 @@ export default {
     rate: 4.5,                                              // 누르는 동안 초당 세대
     maxNodes: 7000,
   },
-  goal: 970,                                                // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
+  // 밭 작은 나무 (피드백 1라운드, 사용자 2026-12-10 "3월처럼 밭 이랑 새싹 자리에도 그 달 주인공"): 이랑 꼭대기에 5월보다 자란 작은 나무들이
+  //   주인공과 함께 커밋 진행에 따라 자람 — 셰이더 uniform 하나(진행 = 커밋 / goal을 follow 빠르기로 따라감): 같은 골격 나이 age[0] → age[1]
+  //   (가지가 차례로 돋고 잎 뭉치가 자라는 가지 끝을 따라 피어남) + 크기 1 → grow배, 그루마다 lag만큼 늦게 시작(goal에서 다 같이 끝).
+  //   밤엔 잎 처짐 함께 · 그림자도 같이 자람(customDepthMaterial). 매 프레임 CPU = uniform 몇 개. 템플릿 단위 = 배율 1 (나이 4.0 → 키 ≈ 10.5 m)
+  fieldTrees: {
+    count: 48, seed: 6161, rMin: 6.5, rMax: 14, minDist: 2.4, maskMin: 0.75,
+    view: { half: 0.4, pad: 9, near: 5 },                   // 대표 구도 카메라 → 주인공 사이 부채꼴 (rad) · 주인공 뒤로 더 (m) · 카메라 둘레 (m)
+    age: [3.0, 4.0], scale: [0.3, 0.36], grow: 1.7, lag: [0, 0.3], follow: 2.5,   // 키 ≈ 2.7~3.2 m → 커밋 goal에서 ≈ 5.4~6.4 m
+    lean: 0.05, tilt: [0, 0.06], sink: 0.05,
+    radial: 5, twigRadial: 3, minR: 0.07, extend: 0.3,      // 깊이 3 잔가지는 둘레 3 (그림자까지 tri 예산)
+    clumps: { leaves: 5, size: [0.95, 1.35], along: 0 },    // 처음 나무(깊이 2 가지 끝 + along 비율 마디) + 자라는 깊이 3 가지 끝마다
+    barkJitter: 0.08, leafJitter: 0.08,
+  },
+  goal: 970,                                               // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
   attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25 },
   // 열기·짧은 밤 (1.5시간 = nightDur s)
   heatTime: 6, coolTime: 5, nightDur: 4,

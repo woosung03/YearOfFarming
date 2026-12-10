@@ -39,6 +39,24 @@ export default {
     size: 1.1, per: 4, max: 60, bloomDur: 0.8, face: 0.55, climbShare: 0.5,   // 땅 꽃은 관람자 쪽으로 기울임(rad) · 감긴 쪽에 피는 비율
     startUrgent: 3, every: 6, maxUrgent: 3, minNodes: 16,    // 처음 급한 줄기 · FIELD에서 every초마다 하나 (동시에 maxUrgent까지)
   },
+  // 밭 작은 나무 (피드백 1라운드, 사용자 2026-12-10 "3월처럼 밭 이랑 새싹 자리에도 그 달 주인공"): 이랑 꼭대기에 4월보다 자란 작은 나무들,
+  //   그루마다 굵은 덩굴이 땅에서 기어 와 줄기 → 가지로 감겨 있음 (사용자 "나무가 있으면 덩굴로 감싸게 — 나무 한 그루 = 내가 작업하는 하나의 로직,
+  //   나무 덩굴 = 버그나 트러블"). 시뮬 없음 = 미리 만든 나선 튜브(주인공 감기와 같은 나선 식). 붉은 꽃 없음(끊을 수 있는 급한 덩굴 = 주인공 덩굴만).
+  //   주인공 덩굴이 자라는 둘레(ringR 8.5 m) 밖에만. 템플릿 단위 = 배율 1 (나이 3.0 → 키 ≈ 8.9 m)
+  fieldTrees: {
+    count: 56, seed: 5151, rMin: 9.6, rMax: 14, minDist: 2.3, maskMin: 0.75,
+    view: { half: 0.42, pad: 9, near: 6 },                  // 대표 구도 카메라 → 주인공 사이 부채꼴 (rad) · 주인공 뒤로 더 (m) · 카메라 둘레 (m) — 앞 모서리 큰 나무 비움
+    age: 3.0, lean: 0.1, scale: [0.27, 0.34], tilt: [0, 0.04], sink: 0.05,   // 키 ≈ 2.4~3 m
+    radial: 5, minR: 0.07, extend: 0.3,
+    clumps: { leaves: 6, size: [0.8, 1.15], along: 0.25 },
+    vines: {
+      per: 3, variants: 2, radius: 0.2, radial: 5, step: 0.3,    // 그루마다 덩굴 수 · 모양 종류(InstancedMesh 하나씩) · 튜브 반지름·둘레·점 간격 (템플릿 단위) — 그림자 안 드리움(tri 예산)
+      ground: [3.2, 5.5], wiggle: [0.3, 0.75],              // 땅에서 기어 오는 거리 · 구불거림
+      top: [0.6, 0.95], pathTo: [0.25, 0.75], taper: 7,      // 감는 길 끝 비율 · 줄기 꼭대기 / 큰 가지 / 둘째 가지 (주인공 pathTo와 같은 뜻) · 끝 가늘어지는 점 수
+      leafEvery: 2, leafChance: 0.45, leafSize: 1.0,         // 덩굴 잎 (주인공 덩굴 잎 모양)
+    },
+    barkJitter: 0.08, leafJitter: 0.1,
+  },
   // 클릭: 광선 ↔ 덩굴 점 거리 (m), 급한 덩굴은 거리 × urgentBias (조금 더 잘 잡힘)
   cut: { goal: 5, pickR: 0.8, urgentBias: 0.7, tipDur: 1.8, rootDur: 4, respawn: 7 },
   // 덩굴 땅 높이 격자 (land.heightAt 미리 구움 — 시뮬마다 노이즈 안 부름)
