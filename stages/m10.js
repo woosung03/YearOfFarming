@@ -4,11 +4,15 @@
 // 화면을 길게 눌러 놓아주기 게이지(3 s)가 차면 → 위 상자부터 차례로 에이전트가 되어 분리·정렬·응집(격자 버킷 이웃)으로
 // 무리 지어 밭 위를 한 바퀴 돌다 하늘로 흩어지며 작아짐(무너지지 않음) → 고요(Easing — 낙엽 바람이 잦아듦, 분위기)
 // → 작업대 위 작은 빛 하나 → 도장. 피드백 1라운드(사용자 2026-12-10): 밭 이랑마다 작은 상자 더미 — 놓아줄 때 탑에서
-// 바깥으로 물결처럼 떠올라 같은 무리에 합류. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
+// 바깥으로 물결처럼 떠올라 같은 무리에 합류. 피드백 2라운드(사용자 2026-12-10): 착지 = 9월 끝(메마른 균열 땅 — 땅색·하늘·안개는
+// 공용 buildStage intro, 9월 바램은 tintFrom) → 약 5 s에 균열이 먼 끝부터 메워지고 그루터기가 솟고 작업대가 나타나고 이랑 더미가
+// 내려앉고 탑이 아래부터 쌓이고 낙엽이 시작 → 그다음 놓아주기(그대로). 변화 중 누르기는 무시. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m10.js (ctx.config.stages[10])
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildStage } from './_stage.js';
+import { createFieldMask } from './_land.js';
 import { mulberry32 } from '../src/algo/noise.js';
+import { buildCrack, patchFromTint, sub01 } from './m09/fx.js';
 
 export const month = 10;
 export const assets = ['models/m10_workbench.glb'];
@@ -22,22 +26,85 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const BN = S.bench, T = S.tower, PL = S.piles, CR = S.crate, RL = S.release, B = S.boids, V = S.view, CA = S.calm, LT = S.light, LV = S.leaves;
+  const IN = S.intro, S9 = ctx.config.stages[9];
   const [bx, bz] = BN.at;
   const [tx, tz] = T.at;
 
   // ---------- 땅 = 공용 10월 땅 (다락 단·그루터기·단풍). 작업대·탑 자리만 그루터기 비움 ----------
+  //   착지 = 9월 끝: 공용 intro가 9월 땅색에서 섞음 + tintFrom = 9월 무대 손질(밭 밝은 흙 · 끝 단계 바램)을 그 색에 다시 칠함
   const st = buildStage(ctx, {
     land: { clear: [{ x: bx, z: bz, r: BN.clearR }, { x: tx, z: tz, r: T.clearR }] },
     light: { ...S.sun },
+    intro: { ...IN.stage, tintFrom: septemberEnd() },
   });
-  const { scene, land } = st;
+  const { scene, land, intro } = st;
   const H = land.heightAt;
   const rand = mulberry32(1010);
+
+  /** 9월 끝 땅색 (stages/m09.js 땅 바램 셰이더를 CPU로): 밭 흙 = 9월 무대 soil 비율 · 휘도 + 먼지색 쪽으로 fade.amount (멀수록 0.35배) */
+  function septemberEnd() {
+    const FD = S9.fade, M9 = ctx.config.land.months[9];
+    const fm = createFieldMask(ctx);
+    const s9 = new THREE.Color(S9.land?.soil ?? M9.soil), c9 = new THREE.Color(M9.soil);
+    const soilK = [s9.r / c9.r, s9.g / c9.g, s9.b / c9.b];
+    const dust = new THREE.Color(FD.dust), tgt = new THREE.Color();
+    return (x, z, c) => {
+      const f = fm(x, z);
+      c.r *= 1 + (soilK[0] - 1) * f; c.g *= 1 + (soilK[1] - 1) * f; c.b *= 1 + (soilK[2] - 1) * f;
+      const r = Math.hypot(x, z);
+      const far = Math.min(1, Math.max(0, (r - FD.far[0]) / (FD.far[1] - FD.far[0])));
+      const amt = FD.amount * (1 - 0.65 * far * far * (3 - 2 * far));
+      const l = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+      tgt.setRGB(l, l, l).lerp(dust, 0.6);
+      c.lerp(tgt, amt);
+    };
+  }
+
+  // ---------- 9월 끝 대역 (착지 변화 동안만) ----------
+  //   한붓 균열 = 9월과 같은 TSP 경로 전체(stages/m09/fx.js, 9월 수치) — 먼 끝에서부터 밭 가운데로 거꾸로 메워지며 좁아짐
+  const crackW = { value: 1 };
+  const { mesh: crack, openU: crackOpen, total: crackTotal } = buildCrack(THREE, { H, fieldR: land.fieldR, CK: S9.crack, widthU: crackW, name: 'm10_crack9' });
+  scene.add(crack);
+  //   그루터기(땅 rows 층 stage_tufts_0)가 솟음 · 먼 나무 왕관 9월 황금 → 단풍
+  const riseU = { value: 0 }, fromU = { value: 1 };
+  const stubble = scene.getObjectByName('stage_tufts_0');
+  if (stubble) {
+    const mat = stubble.material;
+    const prevKey = mat.customProgramCacheKey.bind(mat);
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uM10Rise = riseU;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uM10Rise;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y *= max(uM10Rise, 0.0001);');
+    };
+    mat.customProgramCacheKey = () => `${prevKey()}|m10-rise`;
+    mat.needsUpdate = true;
+  }
+  {
+    const LM = ctx.config.land.months, FROM = LM[intro.from], NOW = LM[ctx.month];
+    if (FROM?.trees && NOW.trees) {
+      patchFromTint(THREE, scene.getObjectByName('stage_tree_crowns')?.material, { fromColors: FROM.trees.crowns, toColors: NOW.trees.crowns, uFrom: fromU, key: 'm10-from-crowns' });
+    }
+  }
 
   // ---------- 멈춘 작업대 ----------
   const bench = await ctx.loadGLB('models/m10_workbench.glb');
   bench.name = 'm10_workbench';
-  bench.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const benchMats = [];                  // 착지 변화: 투명 → 또렷 (glb 캐시 재질은 건드리지 않게 복제 — 장면 추적기가 해제)
+  bench.traverse((o) => {
+    if (!o.isMesh) return;
+    o.receiveShadow = true;
+    o.material = [o.material].flat().map((m) => { const c = m.clone(); c.transparent = true; benchMats.push(c); return c; });
+    if (o.material.length === 1) o.material = o.material[0];
+  });
+  function setBench(k) {
+    for (const m of benchMats) {
+      m.opacity = k;
+      if (k >= 1 && m.transparent) { m.transparent = false; m.needsUpdate = true; }
+    }
+    bench.visible = k > 0;
+    bench.traverse((o) => { if (o.isMesh) o.castShadow = k > 0.5; });
+  }
   bench.scale.setScalar(BN.scale);
   bench.position.set(bx, H(bx, bz), bz);
   scene.add(bench);
@@ -184,13 +251,15 @@ export async function load(ctx) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.5, 0.35, 0, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0.5, -0.35, 0, 0], 3));
     const seed = new Float32Array(LV.count * 4), ground = new Float32Array(LV.count);
     const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });   // 역광에서도 잎 색이 보이게 (조명 없음)
-    const time = { value: 0 };
+    const time = { value: 0 }, grow = { value: 0 };
     const f = (v) => Number(v).toFixed(3);
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uLeafT = time;
+      sh.uniforms.uLeafK = grow;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform float uLeafT;
+          uniform float uLeafK;     // 착지 변화: 0 → 1 잎 크기
           attribute vec4 aLeaf;     // x, z, 위상, 속도
           attribute float aGround;  // 땅 높이
           mat3 rotXYZ(vec3 a) {
@@ -204,7 +273,7 @@ export async function load(ctx) {
           float fy = ${f(LV.top)} - mod(uLeafT * ${f(LV.fall)} * aLeaf.w + aLeaf.z * ${f(LV.top)}, ${f(LV.top)});
           float sw = sin(tt * 1.3);
           vec3 c0 = vec3(aLeaf.x + sw * ${f(LV.drift)}, aGround + fy + 0.03, aLeaf.y + cos(tt * 0.9) * ${f(LV.drift * 0.5)});
-          vec3 transformed = c0 + rotXYZ(vec3(sw * 1.2, tt, cos(tt * 1.7) * 0.8)) * (position * ${f(LV.size)});`);
+          vec3 transformed = c0 + rotXYZ(vec3(sw * 1.2, tt, cos(tt * 1.7) * 0.8)) * (position * ${f(LV.size)} * uLeafK);`);
     };
     mat.customProgramCacheKey = () => 'm10-leaves';
     const mesh = new THREE.InstancedMesh(geo, mat, LV.count);
@@ -226,7 +295,7 @@ export async function load(ctx) {
     }
     geo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(seed, 4));
     geo.setAttribute('aGround', new THREE.InstancedBufferAttribute(ground, 1));
-    return { mesh, time };
+    return { mesh, time, grow };
   }
 
   // ---------- Boids (#28): 격자 버킷 이웃 탐색 (works/m10.js) ----------
@@ -319,6 +388,38 @@ export async function load(ctx) {
     return alive;
   }
 
+  // ---------- 착지 변화 (k 0 = 9월 끝 → 1 = 이 달) — 상자: 이랑 더미는 탑 쪽에서 바깥으로, 탑은 아래부터 떨어지듯 내려앉음 ----------
+  const introAt = new Float32Array(count);
+  {
+    let far = 1;
+    for (let i = 0; i < P; i++) far = Math.max(far, Math.hypot(px[i] - tx, pz[i] - tz));
+    const span = (r) => r[1] - r[0] - IN.boxW;
+    for (let i = 0; i < count; i++) {
+      introAt[i] = i < P
+        ? IN.piles[0] + span(IN.piles) * Math.min(1, Math.hypot(px[i] - tx, pz[i] - tz) / far * 0.85 + rand() * 0.15)
+        : IN.tower[0] + span(IN.tower) * (i - P) / Math.max(1, count - P - 1);
+    }
+  }
+  function applyIntro(k) {
+    const c = sub01(k, IN.crack);
+    crackOpen.value = crackTotal * (1 - c);
+    crackW.value = 1 - c;
+    crack.visible = c < 1;
+    riseU.value = sub01(k, IN.stubble);
+    fromU.value = 1 - k;
+    setBench(sub01(k, IN.bench));
+    leaves.grow.value = sub01(k, IN.leaves);
+    for (let i = 0; i < count; i++) {
+      const p = sub01(k, [introAt[i], introAt[i] + IN.boxW]);
+      py[i] = restY[i] + T.dropH * (1 - p * p);
+      sc[i] = smooth01(p / 0.3);
+      writeBox(i);
+    }
+    crates.instanceMatrix.needsUpdate = true;
+  }
+  applyIntro(0);
+  let introShown = false;
+
   // ---------- 상태 ----------
   let phase = 'tower';          // tower → flock → quiet
   let addT = 0, gauge = 0, shownCells = -1, holding = false, trembled = false;
@@ -378,10 +479,16 @@ export async function load(ctx) {
       pose: { position: [...S.camera.position], target: [...S.camera.target] },
       orbit: { ...S.camera.orbit },
     },
+    intro,
+    onEnter() { intro.start(); },
     update(dt, t) {
       const end = ctx.perf.time('m10');
       leaves.time.value += dt * wind;
-      if (phase === 'tower') {
+      if (!introShown) {              // 착지 변화 — 그동안 탑은 안 늘고 게이지도 안 받음
+        intro.update(dt);
+        applyIntro(intro.k);
+        introShown = intro.done;
+      } else if (phase === 'tower') {
         let dirty = false;
         addT += dt;
         if (addT >= T.addEvery && count < N) { addT = 0; addBox(true); }
@@ -438,7 +545,7 @@ export async function load(ctx) {
       holding = false;
     },
     onPointer(ev) {
-      if (phase !== 'tower' || ev.button !== 0) return;
+      if (phase !== 'tower' || ev.button !== 0 || !intro.done) return;   // 착지 변화 중 누르기는 무시
       if (ev.type === 'down') {
         holding = true;
         ctx.orbit(false);       // 누르고 있는 동안 궤도 카메라가 끌려가지 않게
