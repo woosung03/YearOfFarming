@@ -41,7 +41,7 @@ export default {
   },
   // L-System (#09) 뿌리 — m03.md §배치 3 결정의 문법 그대로, 크기만 무대 스케일로 (4세대 깊이 ≈ 2 m · 폭 ≈ 3.3 m, 2,045마디)
   roots: {
-    axiom: '[--F][-F][F][+F][++F]', rule: 'F[-F]F[+F][F]', angle: 30, seg: 0.066,
+    axiom: '[--F][-F][F][+F][++F]', rule: 'F[-F]F[+F]', angle: 30, seg: 0.085,   // 피드백 2라운드(사용자 2026-12-10 "선이 짧아 빽빽"): 마디 0.066 → 0.085, 곧은 곁가지 [F] 뺌
     jitter: 10, tropism: 0.03,
     gens: 4, genDur: [3.0, 4.0, 5.5, 7.5],   // 세대마다 걸리는 시간 (s) — 뒤 세대일수록 새 마디가 많아 길게
     startDelay: 0.4,                         // 단면 앞에 도착하고 자라기 시작할 때까지 (s)
@@ -55,7 +55,7 @@ export default {
   // 단면 시점 (ctx.view): 벽 앞 수평 거리 dist m, 눈 높이 eyeY(지면 기준), 시선 lookY → 구덩이 가장자리 ≈ 화면 아래에서 62~65 %.
   //   세대 1·2 = near(가까이, 씨앗이 트는 것) → 진행 stepAt을 넘으면 한 번 stepDur 동안 물러남 (이동 중에도 Esc·← → 이탈 가능 — design-camera)
   // autoRise = 다 자라 도장 뒤 단면에 있으면 이만큼 (s) 뒤 저절로 밭 위로 → 밭 새싹 물결이 끝 장면 (사용자 2026-12-10 ★ 승인)
-  view: { dist: 6.2, eyeY: 0.3, lookY: -0.75, near: { dist: 3.6, lookY: -0.45 }, stepAt: 2, stepDur: 2.4, offX: 0.55, dur: 2.8, autoRise: 1.5 },
+  view: { dist: 7.4, eyeY: 0.9, lookY: -1.25, near: { dist: 4.4, lookY: -0.55 }, stepAt: 2, stepDur: 2.4, offX: 0.55, dur: 2.8, autoRise: 1.5 },
   // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 맨 이랑 → 심은 뒤 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 물결처럼,
   //   심은 새싹과 같은 모델·같은 자람 곡선(sprout)으로 서서히 돋음 ("내가 심은 씨앗처럼 위로 서서히")
   //   layer = 자리를 빌릴 땅 풀 무리 층(src/config.js land.months[3].tufts[0] = 이랑 새싹, 메시 stage_tufts_0 — 숨김)
