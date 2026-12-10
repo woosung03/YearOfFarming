@@ -91,12 +91,15 @@ export function createStageHost({ renderer, camera, controls, ui, perf, director
     pointer(type, ev, ndc) {
       const s = active?.stage;
       if (!s?.onPointer) return;
-      const hit = pick(ndc);
+      // hit·point는 무대가 읽을 때만 레이캐스트 (땅 수십만 tri — pointermove마다 돌지 않게, 배치 6 피드백 제안)
+      raycaster.setFromCamera(ndc, camera);
+      let hit, picked = false;
+      const getHit = () => { if (!picked) { picked = true; hit = pick(ndc); } return hit; };
       s.onPointer({
         type,
         button: type === 'move' ? -1 : ev.button,
-        hit,
-        point: hit ? hit.point.clone() : null,
+        get hit() { return getHit(); },
+        get point() { const h = getHit(); return h ? h.point.clone() : null; },
         ndc: ndc.clone(),
         ray: raycaster.ray.clone(),
         native: ev,
