@@ -4,12 +4,17 @@
 // → 그 경로가 땅의 균열. 클릭마다 황폐 한 단계 — 균열이 경로를 따라 길어지고 넓어짐 · 이랑 새싹이 마름 → 쓰러짐 → 사라짐 ·
 // 땅 색이 바램(물을 안 줘서) · 카메라가 한 단계 물러남 → 10단계 = 황폐한 땅 전체에 한붓 균열 → 도장.
 // 바람결 선(Flow Field) = 분위기(카드에 안 씀). 허수아비는 피드백 1라운드(사용자 2026-12-10)에서 삭제.
-// 재사용 원천 = works/m09.js (Flow Field 유선 셰이더·tspPath·띠 셰이더) · 새싹 = 3월 새싹 모델(m03_sprout, _tree.js loadSeed).
+// 피드백 2라운드(사용자 2026-12-10): 착지 = 6월 끝(푸른 나무·여름 밭 — 땅색·하늘·안개는 공용 buildStage intro) → 약 5 s에
+// 나무가 흐려져 사라지고 새싹 이랑이 돋음 · 둘레 풀·먼 나무가 9월 색으로 → 그다음 클릭 메마름(그대로). 변화 중 클릭은 무시.
+// 재사용 원천 = works/m09.js (Flow Field 유선 셰이더 · 한붓 균열 = stages/m09/fx.js — 10월 착지도 같이 씀) · 새싹 = 3월 새싹 모델(m03_sprout, _tree.js loadSeed).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m09.js (ctx.config.stages[9])
 import { buildStage } from './_stage.js';
-import { loadSeed } from './_tree.js';
+import {
+  loadSeed, treeSkeleton, treeAt, mergeBranches, mergeClumps, leafClumpGeometry, barkMaterial, patchClumpNormal,
+  fieldSpots, fieldMatrices,
+} from './_tree.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { PoissonSampler } from '../src/algo/poisson.js';
+import { buildCrack, patchFromTint, sub01 } from './m09/fx.js';
 
 export const month = 9;
 export const assets = ['models/m03_seed.glb'];
@@ -22,12 +27,14 @@ const glslColor = (THREE, hex) => { const c = new THREE.Color(hex); return `vec3
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
-  const DR = S.dry, FD = S.fade, SP = S.sprouts, CK = S.crack, RT = S.retreat, FL = S.flow;
+  const DR = S.dry, FD = S.fade, SP = S.sprouts, CK = S.crack, RT = S.retreat, FL = S.flow, IN = S.intro;
 
-  // ---------- 땅 = 공용 9월 땅 (waves) 하나 ----------
-  const st = buildStage(ctx, { land: { ...S.land }, light: { ...S.sun } });
-  const { scene, land } = st;
+  // ---------- 땅 = 공용 9월 땅 (waves) 하나. 착지 = 6월 끝 → 이 달 (intro: 땅색·하늘·안개는 공용이 섞음) ----------
+  const st = buildStage(ctx, { land: { ...S.land }, light: { ...S.sun }, intro: { ...IN.stage } });
+  const { scene, land, intro } = st;
   const H = land.heightAt;
+  const LM = ctx.config.land.months, FROM = LM[intro.from] || LM[6], NOW = LM[ctx.month];
+  const fromU = { value: 1 };                                      // 1 = 앞 달(6월) 색 → 0 = 이 달
 
   // ---------- 메마름 (0..1) — 땅·풀·새싹·균열이 같은 값 하나를 봄 ----------
   const dryU = { value: 0 };
@@ -36,6 +43,12 @@ export async function load(ctx) {
   patchFade(land.mesh.material, 'm09-fade-land', FD.amount, 0);
   const grass = scene.getObjectByName('stage_tufts_0');           // 둘레 마른 황금 풀 (ring 층) — 바래고 주저앉음
   if (grass) patchFade(grass.material, 'm09-fade-grass', FD.grassAmount, FD.grassFlat);
+  // 둘레 풀·먼 나무 왕관: 6월 초록 → 9월 황금 (그루마다 흔들림은 그대로, 색조만)
+  const ringOf = (M) => (M.tufts || []).find((t) => t.mode === 'ring')?.colors;
+  if (grass && ringOf(FROM)) patchFromTint(THREE, grass.material, { fromColors: ringOf(FROM), toColors: ringOf(NOW), uFrom: fromU, key: 'm09-from-grass' });
+  if (FROM.trees && NOW.trees) {
+    patchFromTint(THREE, scene.getObjectByName('stage_tree_crowns')?.material, { fromColors: FROM.trees.crowns, toColors: NOW.trees.crowns, uFrom: fromU, key: 'm09-from-crowns' });
+  }
 
   function patchFade(mat, key, amount, flat) {
     const prev = mat.onBeforeCompile;
@@ -62,11 +75,14 @@ export async function load(ctx) {
           float m09l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(m09l), ${glslColor(THREE, FD.dust)}, 0.6), m09f);`);
     };
-    mat.customProgramCacheKey = () => key;
+    const prevKey = mat.customProgramCacheKey.bind(mat);   // 공용 땅 재질의 앞 고리(이전 달 색 섞기 '|from')를 이어 감
+    mat.customProgramCacheKey = () => `${prevKey()}|${key}`;
     mat.needsUpdate = true;
   }
 
   // ---------- 밭 새싹 (3월 새싹 모델 stage2를 굳혀 InstancedMesh 1개) — 마름 → 쓰러짐 → 사라짐은 셰이더가 dryU 하나로 ----------
+  //   착지 변화: riseU 0 → 1 동안 밭 가운데부터 땅에서 돋아남 (aOff 차례 그대로)
+  const riseU = { value: 0 };
   const seed = await loadSeed(ctx);
   const sproutSrc = seed.getObjectByName('m03_sprout');
   const sprouts = sproutSrc ? buildSprouts(sproutSrc) : null;   // 씨앗 본체는 장면에 넣지 않음 (그리지 않으니 GPU 자원 없음)
@@ -106,8 +122,10 @@ export async function load(ctx) {
     im.computeBoundingSphere();
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uM09Dry = dryU;
+      sh.uniforms.uM09Rise = riseU;
       const head = `
         uniform float uM09Dry;
+        uniform float uM09Rise;
         attribute float aOff;
         varying float vW;
         varying float vF;
@@ -122,7 +140,9 @@ export async function load(ctx) {
           float m09g = smoothstep(${fx(SP.fall)}, 1.0, m09pp);
           objectNormal = m09fall(objectNormal, m09fa * ${fx(SP.fallAngle)});`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          float m09hy = clamp(transformed.y / ${fx(top)}, 0.0, 1.0);
+          float m09r = smoothstep(0.0, 1.0, clamp((uM09Rise - aOff / ${fx(1 - SP.span)} * ${fx(IN.sproutStagger)}) / ${fx(1 - IN.sproutStagger)}, 0.0, 1.0));
+          transformed *= max(m09r, 0.0001);                           // 돋아남 (착지 변화)
+          float m09hy = clamp(transformed.y / (${fx(top)} * max(m09r, 0.0001)), 0.0, 1.0);
           transformed.y *= 1.0 - 0.25 * m09w * m09hy;                 // 처짐
           transformed.xz *= 1.0 + 0.18 * m09w * m09hy;
           transformed = m09fall(transformed, m09fa * ${fx(SP.fallAngle)});   // 쓰러짐 (포기마다 방향 = 인스턴스 회전)
@@ -143,89 +163,104 @@ export async function load(ctx) {
     return im;
   }
 
-  // ---------- TSP Art (#31): 땅 전체 원판의 점 → 밭 가운데(0번)에서 시작하는 한붓 경로 = 땅의 균열 ----------
-  const pts = crackSpots();
-  const order = tspPath(pts, CK.twoOptPasses);                // order[0] = 밭 가운데
-  const NODES = order.length;
+  // ---------- 6월 끝 대역: 푸른 나무 (착지 변화 동안만 — 6월과 같은 한 그루 골격 stages[4].oneTree 템플릿, InstancedMesh 가지 1 + 잎 뭉치 1) ----------
+  //   밭 작은 나무가 큰 나무 높이까지 자란 모습(사용자 2026-12-10) + 가운데 큰 나무 한 그루. 진짜 투명도로 흐려지며 잎이 9월 마른 색으로 바램,
+  //   그림자는 깊이 재질 디더로 함께 옅어짐. 변화가 끝나면 visible = false (그 뒤 비용 0)
+  const summer = buildSummerTrees(IN.trees);
+  summer.meshes.forEach((m) => scene.add(m));
 
-  /** 밭 가운데를 첫 점으로 원판 안 Poisson Disk — 넘치면 먼 것부터 버림. 반환 납작 [x0, z0(가운데), …] */
-  function crackSpots() {
-    const ps = new PoissonSampler({
-      minDist: CK.minDist,
-      bounds: { minX: -CK.r, maxX: CK.r, minZ: -CK.r, maxZ: CK.r },
-      contains: (x, z) => Math.hypot(x, z) <= CK.r,
-      seed: CK.seed,
+  function buildSummerTrees(TT) {
+    const OT = ctx.config.stages[4].oneTree, TC = ctx.config.tree;
+    const fadeU = { value: 0 };
+    const skel = treeSkeleton(OT);
+    const segs = treeAt(skel, { ...OT, scale: 1, lean: TT.lean, leanAz: 0, age: TT.age });
+    const r = mulberry32(TT.seed);
+    const barkGeo = mergeBranches(THREE, segs, { radial: (sg) => (sg.depth >= 3 ? TT.twigRadial : TT.radial), minR: TT.minR, extend: TT.extend });
+    const fresh = new THREE.Color(TC.leaf.fresh), dry = new THREE.Color(TC.leaf.dry);
+    const items = [];
+    for (const sg of segs) {
+      if (sg.depth < 2 || !(sg.end || r() < TT.clumps.along)) continue;
+      const sz = TT.clumps.size[0] + r() * (TT.clumps.size[1] - TT.clumps.size[0]);
+      const k = sg.end ? 1 : 0.4 + r() * 0.5;
+      items.push({
+        pos: [sg.a[0] + (sg.b[0] - sg.a[0]) * k, sg.a[1] + (sg.b[1] - sg.a[1]) * k + sz * 0.25, sg.a[2] + (sg.b[2] - sg.a[2]) * k],
+        size: sz, rot: [(r() - 0.5) * 0.8, r() * Math.PI * 2, 0], scale: [sz, sz * 0.8, sz],
+        color: new THREE.Color().copy(fresh).lerp(dry, r() * TT.clumps.tint),
+      });
+    }
+    const clumpGeo = leafClumpGeometry(THREE, { leaves: TT.clumps.leaves, cols: 4, rows: 2, fold: 0.4, seed: 63 });
+    const leafGeo = mergeClumps(THREE, clumpGeo, items);
+    clumpGeo.dispose();
+    // 자리: 9월 땅 이랑 꼭대기 (대표 구도 카메라 → 밭 가운데 부채꼴은 비움) + 큰 나무 한 그루
+    const C = S.camera;
+    const spots = fieldSpots(land, {
+      count: TT.count, seed: TT.seed, rMin: TT.rMin, rMax: TT.rMax, minDist: TT.minDist, maskMin: TT.maskMin,
+      view: { ...TT.view, from: [C.position[0], C.position[2]], to: [C.target[0], C.target[2]] },
     });
-    ps.add(0, 0);
-    ps.fill({ k: 30 });
-    const rest = [];
-    for (let i = 1; i < ps.count; i++) rest.push([ps.points[i * 2], ps.points[i * 2 + 1]]);
-    rest.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
-    rest.length = Math.min(rest.length, CK.count);
-    return Float64Array.from([0, 0, ...rest.flat()]);
-  }
-
-  // 갈지자 균열 선: 경로 구간마다 가운데 점을 옆으로 흔들기(중점 변위, jag 깊이) → 촘촘한 꺾은선
-  const line = [pts[0], pts[1]];
-  {
-    const r = mulberry32(CK.seed + 7);
-    const sub = (ax, az, bx, bz, depth) => {
-      if (depth === 0) { line.push(bx, bz); return; }
-      const len = Math.hypot(bx - ax, bz - az);
-      const d = (r() * 2 - 1) * CK.jagAmp * len;
-      const mx = (ax + bx) / 2 - ((bz - az) / len) * d, mz = (az + bz) / 2 + ((bx - ax) / len) * d;
-      sub(ax, az, mx, mz, depth - 1);
-      sub(mx, mz, bx, bz, depth - 1);
+    const mats = fieldMatrices(THREE, spots, { scale: TT.scale, tilt: TT.tilt, sink: TT.sink, seed: TT.seed + 1 });
+    mats.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(TT.heroAt[0], H(TT.heroAt[0], TT.heroAt[1]) - TT.sink, TT.heroAt[1]), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4), new THREE.Vector3().setScalar(TT.hero),
+    ));
+    const bleach = (mat, isClump) => {
+      mat.transparent = true;
+      mat.onBeforeCompile = (sh) => {
+        if (isClump) patchClumpNormal(sh);
+        sh.uniforms.uM09Fade = fadeU;
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uM09Fade;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor(THREE, TT.bleach)} * (0.7 + 0.3 * dot(diffuseColor.rgb, vec3(0.333))), ${fx(TT.bleachAmt)} * uM09Fade);`);
+      };
+      mat.customProgramCacheKey = () => `m09-summer-${isClump ? 'clump' : 'bark'}`;
+      return mat;
     };
-    for (let k = 1; k < NODES; k++) {
-      const a = order[k - 1], b = order[k];
-      sub(pts[a * 2], pts[a * 2 + 1], pts[b * 2], pts[b * 2 + 1], CK.jag);
-    }
+    const depthMat = (kind) => {   // 그림자: 화면 디더로 옅어짐 (그림자 맵 PCF가 번져서 점무늬로 안 보임)
+      const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uM09Fade = fadeU;
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uM09Fade;')
+          .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+            if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) < uM09Fade) discard;`);
+      };
+      m.customProgramCacheKey = () => `m09-summer-depth-${kind}`;
+      return m;
+    };
+    const barkM = bleach(barkMaterial(THREE, TC, 'fresh'), false);
+    const leafM = bleach(new THREE.MeshStandardMaterial({
+      name: 'm09_summer_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
+    }), true);
+    const extra = [];
+    const meshes = [[barkGeo, barkM, 'm09_summer_trees'], [leafGeo, leafM, 'm09_summer_clumps']].map(([g, m, name]) => {
+      const im = new THREE.InstancedMesh(g, m, mats.length);
+      im.name = name;
+      im.castShadow = im.receiveShadow = true;
+      im.raycast = () => {};
+      im.customDepthMaterial = depthMat(name);
+      extra.push(im.customDepthMaterial);
+      const c = new THREE.Color();
+      mats.forEach((mm, i) => {
+        im.setMatrixAt(i, mm);
+        im.setColorAt(i, c.setScalar(1 + (r() - 0.5) * 2 * TT.jitter));
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      return im;
+    });
+    return {
+      meshes, extra,
+      set(f) {
+        fadeU.value = f;
+        barkM.opacity = leafM.opacity = 1 - f;
+        const on = f < 1;
+        meshes.forEach((m) => { m.visible = on; });
+      },
+    };
   }
 
-  // 균열 띠: 꺾은선을 땅 높이에 붙인 리본 1개. 정점 셰이더가 폭을 펼치고(넓어짐·끝 가늘게·멀면 최소 화면 폭), 누적 길이 aS ≤ 갈라진 길이만 보임
-  const cp = [], cperp = [], cside = [], cs = [], cidx = [];
-  const wSide = CK.halfW[1] * 1.1;
-  let total = 0;
-  for (let k = 2; k < line.length; k += 2) {
-    const ax = line[k - 2], az = line[k - 1], bx = line[k], bz = line[k + 1];
-    const len = Math.hypot(bx - ax, bz - az);
-    if (len < 1e-4) continue;
-    const nx = -(bz - az) / len, nz = (bx - ax) / len;
-    const step = Math.hypot(ax, az) < land.fieldR + 3 ? CK.step : CK.step * 3;   // 밭 이랑 위만 촘촘히 (바깥 땅은 매끈)
-    const steps = Math.max(1, Math.ceil(len / step));
-    const base = cs.length;
-    for (let s = 0; s <= steps; s++) {
-      const u = s / steps;
-      const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
-      const y = Math.max(H(x, z), H(x + nx * wSide, z + nz * wSide), H(x - nx * wSide, z - nz * wSide)) + CK.lift;
-      for (const side of [-1, 1]) { cp.push(x, y, z); cperp.push(nx, nz); cside.push(side); cs.push(total + len * u); }
-      if (s > 0) {
-        const a = base + (s - 1) * 2;
-        cidx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-      }
-    }
-    total += len;
-  }
-  const crackGeo = new THREE.BufferGeometry();
-  crackGeo.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3));
-  crackGeo.setAttribute('aPerp', new THREE.Float32BufferAttribute(cperp, 2));
-  crackGeo.setAttribute('aSide', new THREE.Float32BufferAttribute(cside, 1));
-  crackGeo.setAttribute('aS', new THREE.Float32BufferAttribute(cs, 1));
-  crackGeo.setIndex(cidx);
-  crackGeo.computeBoundingSphere();
-  const openU = { value: CK.start };                           // 갈라진 길이 (m)
-  const crackMat = new THREE.MeshLambertMaterial({
-    color: '#FFFFFF', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  crackMat.onBeforeCompile = (sh) => crackShader(sh, THREE, CK, openU, dryU);
-  crackMat.customProgramCacheKey = () => 'm09-crack';
-  const crack = new THREE.Mesh(crackGeo, crackMat);
-  crack.name = 'm09_crack';
-  crack.frustumCulled = false;
-  crack.receiveShadow = true;
-  crack.renderOrder = 1;
-  crack.raycast = () => {};
+  // ---------- TSP Art (#31): 땅 전체 원판의 점 → 밭 가운데(0번)에서 시작하는 한붓 경로 = 땅의 균열 (stages/m09/fx.js — 10월 착지도 같은 균열) ----------
+  const { mesh: crack, openU, total } = buildCrack(THREE, { H, fieldR: land.fieldR, CK, widthU: dryU });
   scene.add(crack);
   const openAt = (k) => CK.start + (total - CK.start) * Math.pow(k, CK.grow);   // 메마름 k(0..1) → 갈라진 길이
 
@@ -328,6 +363,20 @@ export async function load(ctx) {
     return { lines, time };
   }
 
+  // ---------- 착지 변화 (k 0 = 6월 끝 → 1 = 이 달). 땅색·하늘·안개는 공용 intro가, 나머지는 여기서 ----------
+  const flowOpacity = flow.lines.material.opacity;
+  function applyIntro(k) {
+    fromU.value = 1 - k;
+    summer.set(sub01(k, IN.treesFade));
+    riseU.value = sub01(k, IN.sprouts);
+    flow.lines.material.opacity = flowOpacity * sub01(k, IN.flow);
+    flow.lines.visible = flow.lines.material.opacity > 0;
+    openU.value = CK.start * sub01(k, IN.crack);
+    crack.visible = openU.value > 0;
+  }
+  applyIntro(0);
+  let introShown = false;          // 변화가 끝난 뒤 마지막 값을 한 번 적용했는지
+
   // ---------- 상태 ----------
   let clicks = 0;         // 누른 단계 (0..levels)
   let lv = 0;             // 지금 메마름 단계 (실수, clicks 쪽으로 단계마다 stepDur s)
@@ -373,9 +422,16 @@ export async function load(ctx) {
       pose: { position: [...S.camera.position], target: [...S.camera.target] },
       orbit: { ...S.camera.orbit },
     },
+    intro,
+    onEnter() { intro.start(); },
     update(dt, t) {
       const end = ctx.perf.time('m09');
       flow.time.value = t;
+      if (!introShown) {
+        intro.update(dt);
+        applyIntro(intro.k);
+        introShown = intro.done;
+      }
       if (lv < clicks) {
         lv = Math.min(clicks, lv + dt / DR.stepDur);
         const i = Math.floor(lv), k = (i + smooth01(lv - i)) / DR.levels;   // 단계마다 천천히 출발해 천천히 멈춤
@@ -396,7 +452,7 @@ export async function load(ctx) {
       down = null;
     },
     onPointer(ev) {
-      if (ev.button !== 0) return;
+      if (ev.button !== 0 || !intro.done) return;   // 착지 변화 중 클릭은 무시 (변화를 끝까지 보게)
       if (ev.type === 'down') { down = { x: ev.native.clientX, y: ev.native.clientY, t: performance.now() }; return; }
       if (ev.type !== 'up' || !down) return;
       const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
@@ -409,94 +465,10 @@ export async function load(ctx) {
     resize: (w, h) => st.post.resize(w, h),
     dispose() {
       alive = false;
+      summer.extra.forEach((m) => m.dispose());   // 그림자 깊이 재질 (장면 추적기가 못 봄)
       st.dispose();
     },
   };
-}
-
-// =====================================================================================
-// TSP Art (#31) — 열린 경로, 시작점 고정 (works/m09.js tspPath 그대로)
-// =====================================================================================
-/**
- * pts = 납작 [x0, z0, x1, z1, …], 0번 = 시작(밭 가운데). 가까운 점 잇기로 초기 경로 → 2-opt(구간 뒤집기)로
- * 교차를 풀며 다듬음. 열린 경로라 마지막 점은 돌아오지 않음 (끝 간선 없음). 반환 = 방문 순서 (order[0] = 0)
- */
-function tspPath(pts, passes) {
-  const n = pts.length / 2;
-  const d = (a, b) => Math.hypot(pts[a * 2] - pts[b * 2], pts[a * 2 + 1] - pts[b * 2 + 1]);
-  const order = [0];
-  const used = new Uint8Array(n);
-  used[0] = 1;
-  for (let k = 1; k < n; k++) {
-    const last = order[k - 1];
-    let best = -1, bd = Infinity;
-    for (let j = 0; j < n; j++) if (!used[j]) { const dd = d(last, j); if (dd < bd) { bd = dd; best = j; } }
-    used[best] = 1;
-    order.push(best);
-  }
-  // 2-opt: 간선 (i-1,i)·(j,j+1)을 (i-1,j)·(i,j+1)로 — order[i..j] 뒤집기. j가 끝이면 뒤 간선 없음
-  for (let pass = 0; pass < passes; pass++) {
-    let improved = false;
-    for (let i = 1; i < n - 1; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const a = order[i - 1], b = order[i], c = order[j], e = j + 1 < n ? order[j + 1] : -1;
-        const before = d(a, b) + (e >= 0 ? d(c, e) : 0);
-        const after = d(a, c) + (e >= 0 ? d(b, e) : 0);
-        if (after < before - 1e-6) {
-          for (let l = i, r = j; l < r; l++, r--) { const tmp = order[l]; order[l] = order[r]; order[r] = tmp; }
-          improved = true;
-        }
-      }
-    }
-    if (!improved) break;
-  }
-  return order;
-}
-
-/**
- * 균열 띠 셰이더 (works/m09.js furrowShader에서): 정점마다 경로 가운데 + 옆 방향(aPerp)·쪽(aSide).
- * 반폭 = 메마름에 따라 halfW[0] → [1] × 길이 따라 흔들림 × 끝(갈라지는 머리) 가늘게, 멀면 거리 × screenHalf 이상
- * (부감에서도 선 하나). aS(누적 길이) > 갈라진 길이면 버림. 가운데 = 갈라진 속(짙음), 가장자리 = 들뜬 마른 흙(가까이에서만)
- */
-function crackShader(sh, THREE, CK, openU, dryU) {
-  sh.uniforms.uOpen = openU;
-  sh.uniforms.uM09Dry = dryU;
-  sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', `#include <common>
-      attribute vec2 aPerp;
-      attribute float aSide;
-      attribute float aS;
-      uniform float uOpen;
-      uniform float uM09Dry;
-      varying float vSide;
-      varying float vCut;
-      varying float vNear;`)
-    .replace('#include <beginnormal_vertex>', `vec3 objectNormal = vec3(0.0, 1.0, 0.0);
-      #ifdef USE_TANGENT
-        vec3 objectTangent = vec3(1.0, 0.0, 0.0);
-      #endif`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
-      float m09d = -(modelViewMatrix * vec4(position, 1.0)).z;
-      float m09tip = smoothstep(0.0, ${fx(CK.tipLen)}, uOpen - aS);
-      float m09wob = 1.0 + ${fx(CK.wobble)} * (0.6 * sin(aS * 1.7) + 0.4 * sin(aS * 0.53 + 1.3));
-      float m09base = mix(${fx(CK.halfW[0])}, ${fx(CK.halfW[1])}, uM09Dry) * m09wob * m09tip;
-      float m09hw = max(m09base, m09d * ${fx(CK.screenHalf)} * (0.35 + 0.65 * m09tip));
-      transformed.xz += aPerp * aSide * m09hw;
-      vSide = aSide;
-      vCut = uOpen - aS;
-      vNear = m09base / m09hw;`);
-  sh.fragmentShader = sh.fragmentShader
-    .replace('#include <common>', `#include <common>
-      varying float vSide;
-      varying float vCut;
-      varying float vNear;`)
-    .replace('#include <color_fragment>', `#include <color_fragment>
-      if (vCut < 0.0) discard;
-      float m09e = smoothstep(0.55, 0.95, abs(vSide)) * vNear;   // 들뜬 흙은 가장자리 가는 띠만 (가까이에서)
-      diffuseColor.rgb *= mix(${glslColor(THREE, CK.deep)}, ${glslColor(THREE, CK.lip)}, m09e);`)
-    .replace('#include <fog_fragment>', `#ifdef USE_FOG
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * ${fx(CK.fogK)});
-      #endif`);
 }
 
 /** 3월 새싹(m03_sprout)을 stage2 모양(떡잎 둘 + 본잎 눈)으로 굳힌 지오메트리 — 밑 = 0 (stages/m12.js bakeSprout와 같은 방식, 키만 stage2) */
