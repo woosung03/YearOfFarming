@@ -27,7 +27,7 @@
 // onPointer ev = {
 //   type: 'down' | 'up' | 'move',
 //   button: 0(좌) | 2(우) | -1(move),
-//   hit: THREE.Intersection | null,   // 무대 scene 레이캐스트 결과 (가장 가까운 것, raycast를 끈 메시는 빠짐)
+//   hit: THREE.Intersection | null,   // 무대 scene 레이캐스트 결과 (가장 가까운 것, raycast를 끈 메시는 빠짐) — 읽을 때만 계산 (안 읽으면 비용 0)
 //   point: THREE.Vector3 | null,      // hit.point (무대 좌표)
 //   ndc: THREE.Vector2, ray: THREE.Ray, native: PointerEvent,
 // }
@@ -37,6 +37,7 @@
 //   opts = { target: [x,y,z] | Vector3 (무대 좌표), distance?, height?, dur? } | null(대표 구도 복귀)
 //   이동 중 궤도 카메라는 꺼지고 끝나면 이전 상태로. 거리 제한은 distance를 담도록 넓혀지고 null·이탈 때 복원.
 //   이동 중에도 Esc ← → 이탈은 받는다(이동을 끊고 약속을 resolve) → 무대는 onExit 뒤 then 콜백을 무시할 것.
+//   이동 중에 ctx.view를 또 부르면 앞 이동은 끝점으로 순간이동한다 → 차례로 이을 때는 앞 약속의 then에서 부를 것 (9·10월).
 // ctx.perf — 성능 예산(CPU 시뮬 ≤ 2 ms/프레임) 측정: const end = ctx.perf.time('rd'); …; end();
 //   또는 ctx.perf.cpu('rd', ms). ?perf 오버레이·tools/shot --perf 표에 라벨별 평균 ms가 나온다.
 import * as THREE from 'three';

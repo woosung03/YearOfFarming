@@ -9,6 +9,7 @@
 // 재사용 원천 = works/m11.js (solveWFC · shardGeometries · shardMaterial — 옮겨 씀, 원본은 그대로).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m11.js (ctx.config.stages[11])
 import { buildStage } from './_stage.js';
+import { createFieldMask } from './_land.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
 
 export const month = 11;
@@ -35,12 +36,7 @@ export async function load(ctx) {
   // ---------- 땅: 밭 전체 = 시든 옛 밭 (피드백 1라운드 사용자 2026-12-10 — 땅 이랑을 걷고 옛 이랑 + 짚·서리 색), 둘레는 그대로 ----------
   const N = createNoise(1101);
   const LC = ctx.config.land, FU = LC.months[ctx.month].furrow;
-  const NJ = createNoise(ctx.month * 7919 + 13);       // 땅(_land.js fieldMask)과 같은 가장자리 들쭉날쭉 — 옛 밭이 땅의 밭 경계와 맞게
-  const fieldK = (x, z) => {
-    const a = Math.atan2(z, x);
-    const jag = 1 + LC.edgeJag * NJ.noise2(Math.cos(a) * 1.4 + 5, Math.sin(a) * 1.4 - 3);
-    return 1 - smooth(fieldR - LC.edgeSoft, fieldR + LC.edgeSoft, Math.hypot(x, z) / jag);
-  };
+  const fieldK = createFieldMask(ctx);                  // 땅(_land.js)과 같은 밭 경계 — 옛 밭이 땅의 밭 경계와 맞게
   const landRidge = (x, z) => Math.pow(0.5 + 0.5 * Math.cos((2 * Math.PI * (x * Math.cos(FU.angle) + z * Math.sin(FU.angle))) / FU.spacing), FU.sharp);
   const oldRidge = (z) => O.ridgeAmp * (0.5 + 0.5 * Math.cos((2 * Math.PI * (z - rowZ(0))) / O.ridgeSpacing));
   const cSoil = new THREE.Color(O.soil), cStraw = new THREE.Color(O.straw), cFrost = new THREE.Color(O.frost), cTmp = new THREE.Color();

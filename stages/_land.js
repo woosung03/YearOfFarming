@@ -9,6 +9,8 @@
 //       tint(x, z, color, h)        (THREE.Color를 제자리에서 바꿈 — 지면 정점색 마지막 단계)
 //       clear: [{ x, z, r }]        (이 원들 안에는 풀·작물·나무를 놓지 않음 — 주인공 자리)
 //   draw call = 땅 1 + 풀 층 ≤ 2 + 나무 2
+//
+//   createFieldMask(ctx, opts?) → fieldMask(x, z) — createLand와 같은 식. 땅을 만들기 전(height·tint 고리 안)에 밭 경계가 필요할 때 (11월)
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
@@ -18,6 +20,18 @@ const smooth = (a, b, x) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
   return t * t * (3 - 2 * t);
 };
+
+export function createFieldMask(ctx, opts = {}) {
+  const L = ctx.config.land;
+  const R = opts.fieldR ?? (L.months[ctx.month] || L.months[3]).fieldR ?? L.fieldR;
+  const N = createNoise(ctx.month * 7919 + 13);
+  return (x, z) => {
+    const r = Math.hypot(x, z);
+    const a = Math.atan2(z, x);
+    const jag = 1 + L.edgeJag * N.noise2(Math.cos(a) * 1.4 + 5, Math.sin(a) * 1.4 - 3);
+    return 1 - smooth(R - L.edgeSoft, R + L.edgeSoft, r / jag);
+  };
+}
 
 export function createLand(ctx, opts = {}) {
   const L = ctx.config.land;
@@ -33,12 +47,7 @@ export function createLand(ctx, opts = {}) {
   const fc = Math.cos(F.angle), fs = Math.sin(F.angle);
   const RL = M.relief;
 
-  function fieldMask(x, z) {
-    const r = Math.hypot(x, z);
-    const a = Math.atan2(z, x);
-    const jag = 1 + L.edgeJag * N.noise2(Math.cos(a) * 1.4 + 5, Math.sin(a) * 1.4 - 3);
-    return 1 - smooth(R - L.edgeSoft, R + L.edgeSoft, r / jag);
-  }
+  const fieldMask = createFieldMask(ctx, opts);
   function ridgeOf(x, z) {   // 0 = 골, 1 = 이랑 꼭대기
     const u = x * fc + z * fs;
     const c = 0.5 + 0.5 * Math.cos((TAU * u) / F.spacing);

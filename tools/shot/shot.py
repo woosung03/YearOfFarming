@@ -9,6 +9,7 @@ index.html?shot 을 열어 INTRO·SELECT 각 달·FIELD 각 달을 찍는다.
   python tools/shot/shot.py                 # intro + select 8 + field 8 + door 8 + calibration
   python tools/shot/shot.py --only select --months 3 9
   python tools/shot/shot.py --flow          # 실제 입력으로 입구→INTRO→SELECT→DROP→무대→SWITCH→RISE 흐름
+  python tools/shot/shot.py --perf --gpu    # 같은 표를 실제 GPU로 (fps·rd 판단용)
   python tools/shot/shot.py --perf          # 허브 + 무대마다 5초 fps·renderer.info 표 + 진입·이탈 반복 누수 검사
                                             #  → tools/shot/out/perf.json (헤드리스 fps는 참고값, 사용자 PC ?perf로 확인)
   python tools/shot/shot.py --base https://woosung03.github.io/YearOfFarming   # 배포본 검사
@@ -52,8 +53,10 @@ def serve():
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
 
-def launch(p):
-    args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+def launch(p, gpu=False):
+    # 기본 = swiftshader(어느 PC나 같음). --gpu = 실제 GPU(d3d11) — 렌더 타깃 시뮬(12월 rd)이 CPU ms로 찍히지 않게 (배치 6 wt-c 제안)
+    args = ["--use-angle=d3d11", "--ignore-gpu-blocklist", "--enable-gpu"] if gpu else \
+        ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
     for channel in ("msedge", "chrome", None):
         try:
             return p.chromium.launch(channel=channel, headless=True, args=args) if channel \
@@ -298,6 +301,7 @@ def main():
     ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
     ap.add_argument("--flow", action="store_true")
     ap.add_argument("--perf", action="store_true")
+    ap.add_argument("--gpu", action="store_true", help="swiftshader 대신 실제 GPU(d3d11)로 — --perf 수치용")
     ap.add_argument("--base", help="로컬 서버 대신 이 주소를 검사 (예: 배포된 GitHub Pages)")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -306,7 +310,7 @@ def main():
     errors = []
     try:
         with sync_playwright() as p:
-            browser = launch(p)
+            browser = launch(p, a.gpu)
             print(f"browser: {browser.browser_type.name} {browser.version}")
             page = browser.new_page(viewport=VIEW)
             attach_log(page, errors)
