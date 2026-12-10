@@ -11,6 +11,7 @@
 import { buildStage } from './_stage.js';
 import {
   barkMaterial, createBranches, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpLeafPoint, patchClumpNormal,
+  fieldSpots, fieldMatrices, mergeBranches, mergeClumps,
 } from './_tree.js';
 import { mulberry32 } from '../src/algo/noise.js';
 import { glowTexture } from './m03/fx.js';
@@ -147,8 +148,9 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const TC = ctx.config.tree;
-  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, L = S.lanterns, RV = S.reveal;
+  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, L = S.lanterns, RV = S.reveal, FT = S.fieldTrees;
   const rand = mulberry32(404);
+  const frand = mulberry32(FT.seed);                        // 밭 작은 나무 (주인공 rand 순서를 바꾸지 않게 따로)
 
   // ---------- 땅 (4월: 울퉁불퉁 묵은 밭 + 잡초) — 나무·등불 둘레 잡초만 비움 ----------
   const clear = [{ x: 0, z: 0, r: S.clear.r }];
@@ -156,6 +158,22 @@ export async function load(ctx) {
   const st = buildStage(ctx, { land: { ...S.land, clear }, light: { light: S.light } });
   const { scene, land } = st;
   const glowTex = glowTexture(THREE);
+  const C = S.camera;
+
+  // 밭 작은 나무 자리 (피드백 1라운드): 이랑 꼭대기 · 주인공 둘레·카메라 앞 부채꼴 비움
+  const fSpots = fieldSpots(land, {
+    count: FT.count, seed: FT.seed, rMin: FT.rMin, rMax: FT.rMax, minDist: FT.minDist, maskMin: FT.maskMin,
+    view: { ...FT.view, from: [C.position[0], C.position[2]], to: [C.target[0], C.target[2]] },
+  });
+  const fMats = fieldMatrices(THREE, fSpots, { scale: FT.scale, tilt: FT.tilt, sink: FT.sink, seed: FT.seed + 1 });
+  const fFallen = [];                                       // 작은 나무 발치에 떨어진 뭉치 [x, z]
+  for (const sp of fSpots) {
+    const nf = FT.fallen[0] + Math.floor(frand() * (FT.fallen[1] - FT.fallen[0] + 1));
+    for (let k = 0; k < nf; k++) {
+      const a = frand() * Math.PI * 2, r = lerp(FT.fallenR[0], FT.fallenR[1], frand());
+      fFallen.push([sp.x + Math.cos(a) * r, sp.z + Math.sin(a) * r]);
+    }
+  }
 
   // ---------- 드러남 uniform ----------
   const U = {
@@ -183,7 +201,7 @@ export async function load(ctx) {
     const sp = spots[Math.floor(rand() * spots.length)];
     spots.push({ pos: [sp.pos[0] + (rand() - 0.5) * 0.7, sp.pos[1] + (rand() - 0.6) * 0.5, sp.pos[2] + (rand() - 0.5) * 0.7], dir: sp.dir });
   }
-  const NH = spots.length, NC = NH + CL.fallen;
+  const NH = spots.length, NA = NH + CL.fallen, NC = NA + fFallen.length;   // NA = 아틀라스 칸을 가진 뭉치 · 그 뒤 = 작은 나무 발치 (칸은 빌려 씀)
   const clumpGeo = leafClumpGeometry(THREE, { leaves: CL.leaves, cols: CL.cols, rows: CL.rows, fold: CL.fold, seed: 41 });
   const frames = clumpGeo.userData.leaves;
   const fresh = new THREE.Color(TC.leaf.fresh), dry = new THREE.Color(TC.leaf.dry), dead = new THREE.Color(TC.leaf.dead);
@@ -193,7 +211,7 @@ export async function load(ctx) {
   // 칸 크기는 정수 px (잎 칸 cellW × cellH, 뭉치 칸 TW × TH) — 셰이더 uv는 뭉치 칸 0..1을 cols × rows로 나눈 비율이라 정확히 맞음
   const cellW = Math.round(B.tile / CL.cols), cellH = Math.round(B.tile / CL.rows);
   const TW = cellW * CL.cols, TH = cellH * CL.rows;
-  const AC = B.atlasCols, AR = Math.ceil(NC / AC);
+  const AC = B.atlasCols, AR = Math.ceil(NA / AC);
   const MW = TW * AC, MH = TH * AR;
   const mask = new Uint8Array(MW * MH);
   const maskTex = new THREE.DataTexture(mask, MW, MH, THREE.RedFormat, THREE.UnsignedByteType);
@@ -222,7 +240,7 @@ export async function load(ctx) {
     p.x = nx; p.y = ny;
     return true;
   }
-  for (let c = 0; c < NC; c++) {
+  for (let c = 0; c < NA; c++) {
     const fallen = c >= NH;
     tints[c] = !fallen && rand() < CL.green ? 0.08 + rand() * 0.2 : lerp(CL.tint[0], CL.tint[1], rand());
     if (fallen) tints[c] = Math.max(tints[c], 0.75);
@@ -260,7 +278,7 @@ export async function load(ctx) {
   {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
     const col = new THREE.Color();
-    for (let c = 0; c < NC; c++) {
+    for (let c = 0; c < NA; c++) {
       const sz = lerp(CL.size[0], CL.size[1], rand());
       if (c < NH) {
         const sp = spots[c];
@@ -281,12 +299,74 @@ export async function load(ctx) {
       tileAttr[c * 2] = (c % AC) / AC;
       tileAttr[c * 2 + 1] = Math.floor(c / AC) / AR;
     }
+    for (let c = NA; c < NC; c++) {                         // 작은 나무 발치 (납작 · 죽은 잎 · 주인공 칸 빌림)
+      const sz = lerp(CL.size[0], CL.size[1], frand()) * FT.fallenSize;
+      const [x, z] = fFallen[c - NA];
+      p.set(x, land.heightAt(x, z) + sz * CL.fallenFlat * 0.45, z);
+      e.set((frand() - 0.5) * 0.3, frand() * Math.PI * 2, (frand() - 0.5) * 0.3);
+      s.set(sz * 1.15, sz * CL.fallenFlat, sz * 1.15);
+      m.compose(p, q.setFromEuler(e), s);
+      clumps.setMatrixAt(c, m);
+      tints[c] = lerp(0.7, 1, frand());
+      clumps.setColorAt(c, tintColor(tints[c], col).offsetHSL(0, 0, (frand() - 0.5) * TC.leaf.jitter));
+      const tc = (c * 7) % NA;
+      tileAttr[c * 2] = (tc % AC) / AC;
+      tileAttr[c * 2 + 1] = Math.floor(tc / AC) / AR;
+    }
     clumps.instanceMatrix.needsUpdate = true;
     clumps.instanceColor.needsUpdate = true;
     clumps.computeBoundingSphere();
   }
   clumpGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tileAttr, 2));
   scene.add(clumps);
+
+  // ---------- 밭 작은 기운 나무 (피드백 1라운드) — 같은 골격을 줄인 템플릿 하나, 주인공 재질 공유 (드러남 함께) ----------
+  if (fSpots.length) {
+    const fsegs = treeAt(skel, { ...OT, age: FT.age, scale: 1, lean: FT.lean, leanAz: 0 });
+    const fBark = new THREE.InstancedMesh(mergeBranches(THREE, fsegs, { radial: FT.radial, minR: FT.minR, extend: FT.extend }), barkMat, fSpots.length);
+    const FC = FT.clumps;
+    const fsp = tipSpots(fsegs, { rand: frand, minDepth: 1, along: FC.along });
+    for (let k = 0, n0 = fsp.length; k < FC.extra && n0; k++) {
+      const sp = fsp[Math.floor(frand() * n0)];
+      fsp.push({ pos: [sp.pos[0] + (frand() - 0.5) * 1.1, sp.pos[1] + (frand() - 0.6) * 0.8, sp.pos[2] + (frand() - 0.5) * 1.1], dir: sp.dir });
+    }
+    const fClumpGeo = leafClumpGeometry(THREE, { leaves: FC.leaves, cols: CL.cols, rows: CL.rows, fold: CL.fold, seed: 43 });
+    const items = fsp.map((sp) => {
+      const sz = lerp(FC.size[0], FC.size[1], frand());
+      const t = frand() < CL.green ? 0.08 + frand() * 0.2 : lerp(CL.tint[0], CL.tint[1], frand());
+      return {
+        pos: [sp.pos[0] + sp.dir[0] * sz * 0.35, sp.pos[1] + sp.dir[1] * sz * 0.35, sp.pos[2] + sp.dir[2] * sz * 0.35],
+        rot: [(frand() - 0.5) * 0.8, frand() * Math.PI * 2, (frand() - 0.5) * 0.8],
+        scale: [sz * (0.85 + frand() * 0.35), sz * (0.65 + frand() * 0.25), sz * (0.85 + frand() * 0.35)],
+        color: tintColor(t, new THREE.Color()),
+      };
+    });
+    const fLeafGeo = mergeClumps(THREE, fClumpGeo, items);
+    fClumpGeo.dispose();
+    const fTile = new Float32Array(fSpots.length * 2);
+    const fLeaf = new THREE.InstancedMesh(fLeafGeo, leafMat, fSpots.length);
+    const col = new THREE.Color();
+    fMats.forEach((mm, i) => {
+      fBark.setMatrixAt(i, mm);
+      fLeaf.setMatrixAt(i, mm);
+      fBark.setColorAt(i, col.setScalar(1 + (frand() - 0.5) * 2 * FT.barkJitter));
+      fLeaf.setColorAt(i, col.setScalar(1).offsetHSL((frand() - 0.5) * 0.02, 0, (frand() - 0.5) * 2 * FT.leafJitter));
+      const tc = (i * 5) % NH;                                // 벌레 마스크 = 주인공 달린 뭉치 칸 빌림 (구멍은 빛 안에서만)
+      fTile[i * 2] = (tc % AC) / AC;
+      fTile[i * 2 + 1] = Math.floor(tc / AC) / AR;
+    });
+    fLeafGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(fTile, 2));
+    for (const [im, name] of [[fBark, 'm04_field_trees'], [fLeaf, 'm04_field_clumps']]) {
+      im.name = name;
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.raycast = () => {};
+      im.instanceMatrix.needsUpdate = true;
+      im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere();
+      scene.add(im);
+    }
+  }
 
   // ---------- 갈라진 땅 (Random Walk 균열 원판 — 빛 안에서만 보임) ----------
   const crackTex = new THREE.DataTexture(crackMap(K, mulberry32(4040)), K.res, K.res, THREE.RedFormat, THREE.UnsignedByteType);
@@ -459,7 +539,6 @@ export async function load(ctx) {
     bugMesh.instanceMatrix.needsUpdate = true;
   }
 
-  const C = S.camera;
   return {
     scene,
     camera: {

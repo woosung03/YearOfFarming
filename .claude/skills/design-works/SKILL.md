@@ -53,7 +53,7 @@ description: >-
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 폐기 · 6월 톱니 기계안 폐기(2026-12-03)
 
 ## 5. 코드 위치
-- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) · **4·5·6월 = 교체됨**(배치 6 wt-a: `stages/m04~m06.js`, 수치 `src/config/stages/m04~m06.js` — 각 mXX.md §배치 6 구현. 1학기 한 그루 = `CONFIG.stages[4].oneTree` 골격 하나를 `_tree.js treeSkeleton`·`treeAt`이 나이만 다르게 — 4월 2.45 · 5월 3.4 · 6월 4.0 + Space Colonization) · **9·10월 = 교체됨**(배치 6 2단계 wt-b: `stages/m09.js`·`m10.js`, 수치 `src/config/stages/m09.js`·`m10.js` — `m09.md`·`m10.md` §배치 6 구현) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) · **4·5·6월 = 교체됨**(배치 6 wt-a: `stages/m04~m06.js`, 수치 `src/config/stages/m04~m06.js` — 각 mXX.md §배치 6 구현. 1학기 한 그루 = `CONFIG.stages[4].oneTree` 골격 하나를 `_tree.js treeSkeleton`·`treeAt`이 나이만 다르게 — 4월 2.45 · 5월 3.4 · 6월 4.0 + Space Colonization. 피드백 1라운드(2026-12-10): 밭 이랑 자리에 같은 골격을 줄인 작은 나무 InstancedMesh — `_tree.js fieldSpots`·`fieldMatrices`·`mergeBranches`·`mergeClumps`, 4월 64그루(등불 드러남 공유) · 5월 56그루(덩굴 감김, 미리 만든 나선) · 6월 48그루(커밋과 함께 자람, 셰이더 uniform) — 각 mXX.md §피드백 1라운드) · **9·10월 = 교체됨**(배치 6 2단계 wt-b: `stages/m09.js`·`m10.js`, 수치 `src/config/stages/m09.js`·`m10.js` — `m09.md`·`m10.md` §배치 6 구현) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
   - **11·12월 = 교체됨**(배치 6 2단계 wt-c: `stages/m11.js`·`stages/m12.js`, 수치 `src/config/stages/m11.js`·`m12.js` — 각 `m11.md`·`m12.md` §배치 6 구현). 12월 Gray-Scott = GPU 핑퐁 렌더 타깃(무대 안, `works/m12.js` CPU 격자는 그대로)
 - `_tree.js` = **`stages/_tree.js`**(배치 5 이동, 소유 wt-a)
 
@@ -72,6 +72,8 @@ description: >-
 - R8 `DataTexture` 아틀라스 칸은 정수 px로 — 칸 크기를 64 / 3처럼 나누면 소수 index 쓰기가 무시돼 마스크가 0(4월 잎이 다 뚫려 보였음). `stages/m04.js`는 잎 칸 = round(tile / cols) × round(tile / rows)
 - 땅에 붙이는 판(4월 균열)은 `heightAt`으로 새 격자를 만들면 땅 격자 사이 굴곡에 묻힘·감는 방향을 틀리면 위에서 안 보임 → 땅 메시 삼각형을 복사해 + 몇 cm (`stages/m04.js`)
 - `ctx.view` 이동이 끝나면 camera.js가 이동 **시작 때** 궤도 상태로 되돌림 → 이동 중 누르기 시작했으면 `then`에서 `ctx.orbit(!holding)` 다시 (`stages/m06.js`)
+- `--perf`의 tri는 그림자 패스까지 셈(renderer.info) → 밭에 수십 그루 InstancedMesh는 그림자 드리우면 tri × 2. 잎 수·잔가지 둘레를 줄이거나 붙은 것(5월 밭 덩굴)은 그림자 끔 (피드백 1라운드)
+- 정점을 셰이더(`onBeforeCompile` begin_vertex)로 옮기는 InstancedMesh는 그림자도 `customDepthMaterial`에 같은 패치(장면 추적기가 못 봄 → dispose 직접) + 경계 구가 틀림 → `frustumCulled = false` (`stages/m06.js` 밭 나무)
 - InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 — 뒤집기 대신 회전으로 변화
 - 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침 → `__yof.ready` 타임아웃. 다시 돌리면 됨
 - `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`. C안 `dispose()`에서 공유 재질·캐시 glb를 지우면 다음 로드가 깨짐 → 무대가 만든 것만 해제
@@ -83,4 +85,4 @@ description: >-
 | `blender-model` | [B] 주인공·미리보기 소품 생성 |
 | `design-ui` | 카드 텍스트·도장 |
 
-<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-10 (배치 6 1단계: 3월 무대) -->
+<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-10 (배치 6 피드백 1라운드: 4·5·6월 밭 작은 나무) -->
