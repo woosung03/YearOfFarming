@@ -54,6 +54,7 @@ export default {
     size: [0.05, 0.13], color: '#E6ECF5', opacity: 0.85, near: 1.1,
     blur: 0.011,                                // 짧은 꼬리 = 이 시간 동안 지나간 거리 (s) — 빠르게 비스듬히 내리는 게 정지 화면에서도 읽히게
     calmKeep: 0.12, calmSpeed: 0.22,            // 잦아든 뒤 남는 눈송이 비율 · 빠르기 배율
+    startSpeed: 0.45,                           // 착지 변화 중 눈발이 막 시작할 때 빠르기 배율 (→ 1) — 피드백 2라운드
   },
   // 눈이 쌓여 감 (착지부터 클릭까지): 눈 덮개 두께 (m) · 판자 눈 모자 배율 — dur초에 걸쳐
   pile: { thick: [0.12, 0.3], cap: [1, 2.6], dur: 40 },
@@ -98,4 +99,18 @@ export default {
   calm: { dur: 5.0 },
   // MAY 눈밭 반짝임 (둘레 눈 — 잦아든 뒤에만)
   glitter: { count: 900, plot: 260, r: 16, size: 0.05, opacity: 0.5, night: '#B8C8FF', day: '#FFE8C0' },
+  // 피드백 2라운드 (사용자 2026-12-10 ★): 착지 = 11월 끝(밤·달·서리 낀 땅 + 11월 WFC 새 고랑 — stages/m11.js furrowTiles, CONFIG.stages[11] 그대로)
+  //   → onEnter 뒤 dur초(buildStage intro)에 폭설. 하늘·안개 색·땅색 = 공용 intro, 나머지는 무대가 intro.k(0..1)로 — 아래 [a, b] = k 구간.
+  //   빛·안개 거리·비네트 = 11월 무대 값 → 폭설(applyCalm 진행 0) 값. 변화 중 클릭은 무시 (★ 4A), 안내 = hint → 끝나면 눈 속 클릭 안내
+  intro: {
+    from: 11, dur: 5,
+    hint: '눈이 내리기 시작합니다…',         // [초안 — 톤은 design-ui]
+    fall: [0.05, 0.7],                      // 눈발 0 → 전부 (눈송이 수, 빠르기 snowfall.startSpeed → 1)
+    snow: [0.1, 0.95],                      // 11월 고랑에 눈: 골부터 하얗게 → 능선이 낮아져 땅 아래로 (끝나면 고랑 메시 숨김)
+    cover: [0.45, 1.0], coverFrom: -0.32,   // 밭 눈 덮개가 흙 아래(두께 m)에서 pile.thick[0]까지 올라옴
+    frame: [0.2, 0.6], barn: [0.4, 0.9],    // 판자 틀 · 작은 헛간이 디졸브로 나타남 (★ 3A — 틀 먼저, 헛간 나중)
+    reveal: { scale: 3.2, edge: 0.1, color: '#EEF3FA' },   // 디졸브 노이즈 크기 (1/m) · 막 나타난 가장자리 눈빛 폭 · 색
+    moon: [0.1, 0.55],                      // MAY 11월 달이 폭설 속으로 흐려짐
+    trees: { dark: '#2C3530', at: [0.3, 1.0] },   // 먼 침엽수: 11월 끝엔 어두운 실루엣 → 눈 덮임 (땅 나무 인스턴스 색)
+  },
 };

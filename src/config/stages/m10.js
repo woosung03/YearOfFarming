@@ -72,6 +72,19 @@ export default {
   },
   // 고요 (Easing — 분위기): 다 흩어지면 낙엽 바람이 smoothstep으로 floor까지 → lightAt 뒤 빛이 켜짐 → 도장
   calm: { dur: 4.5, floor: 0.06, lightAt: 1.2, lightIn: 1.5 },
+  // 착지 변화 (피드백 2라운드, 사용자 2026-12-10 ★): 착지 = 9월 끝(메마른 균열 땅) → onEnter 뒤 이 달로. k = 공용 st.intro.k (0 → 1)
+  //   땅색·하늘·안개 = 공용 buildStage intro (stage = 그 opts: 비우면 CONFIG.stage.intro dur 5 · delay 0.6, 앞 달 = 9월) + 9월 무대 바램(tintFrom).
+  //   균열 = 9월 TSP 균열(stages/m09/fx.js, CONFIG.stages[9].crack 그대로) 경로 전체. 아래 [a, b] = 그 일이 일어나는 k 구간. 변화 중 누르기는 무시
+  intro: {
+    stage: {},
+    crack: [0, 0.45],         // 균열이 먼 끝에서부터 거꾸로 메워지며 좁아짐
+    stubble: [0.1, 0.5],      // 그루터기(땅 rows 층)가 솟음
+    bench: [0.25, 0.7],       // 작업대: 투명 → 또렷 (그림자는 절반부터)
+    piles: [0.25, 0.7],       // 이랑 상자 더미가 탑 쪽에서 바깥으로 내려앉음
+    tower: [0.45, 1.0],       // 탑 상자(처음 tower.start개)가 아래부터 떨어지듯 쌓임
+    boxW: 0.12,               // 상자 하나가 내려앉는 k 길이 (5 s 기준 ≈ 0.6 s)
+    leaves: [0.5, 1.0],       // 낙엽이 커지며 나타남
+  },
   // 작업대 위 작은 빛 (빈 노드 m10_light 자리): 발광 구 + 가산 스프라이트(가까이 ≤ 0.25) + 점광(처음부터 0 → 셰이더 재컴파일 없음)
   light: { color: '#FFD98A', core: 0.06, emissive: 2.2, glow: 1.1, glowOpacity: 0.24, point: 2.4, pointDist: 4.5 },
   // 낙엽 (분위기): 셰이더가 시간 하나로 떨어뜨림 (CPU 0), 시간 속도 = 바람

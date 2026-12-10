@@ -72,6 +72,28 @@ export default {
     dur: 2.2,               // 한 단계 (s) — 밀린 단계는 단계마다 +0.35 s
     perExtra: 0.35,
   },
+  // 착지 변화 (피드백 2라운드, 사용자 2026-12-10 ★): 착지 = 6월 끝(푸른 나무·여름 밭) → onEnter 뒤 이 달로. k = 공용 st.intro.k (0 → 1)
+  //   땅색·하늘·안개 = 공용 buildStage intro (stage = 그 opts: 비우면 CONFIG.stage.intro dur 5 · delay 0.6, 앞 달 = 6월).
+  //   아래 [a, b] = 그 일이 일어나는 k 구간. 변화 중 클릭은 무시
+  intro: {
+    stage: {},
+    treesFade: [0.05, 0.7],   // 나무가 흐려짐 (투명도 + 잎 바램 + 그림자 디더)
+    sprouts: [0.3, 1.0],      // 새싹이 밭 가운데부터 돋아남
+    sproutStagger: 0.6,       // 그중 차례 몫 (가운데 먼저 → 가장자리)
+    flow: [0.55, 1.0],        // 바람결 선이 나타남
+    crack: [0.85, 1.0],       // 처음 균열(crack.start)이 갈라짐
+    // 6월 끝 대역 나무 = stages[4].oneTree 골격 나이 age 템플릿(배율 1 ≈ 10.5 m) — 밭 작은 나무도 큰 나무 높이까지 자란 모습(사용자 2026-12-10)
+    trees: {
+      count: 30, seed: 6969, rMin: 5, rMax: 15, minDist: 3.4, maskMin: 0.6,
+      view: { half: 0.4, pad: 3, near: 7 },     // 대표 구도 카메라 → 밭 가운데 부채꼴 (rad) · 뒤로 더 (m) · 카메라 둘레 (m)
+      age: 4.0, scale: [0.85, 1.0], hero: 1.45, heroAt: [-2.6, -5.5],   // 작은 나무 ≈ 9~10.5 m · 큰 나무 ≈ 15 m (6월 주인공 대역 — 시선 길 왼쪽 뒤)
+      lean: 0.05, tilt: [0, 0.06], sink: 0.08,
+      radial: 4, twigRadial: 3, minR: 0.06, extend: 0.3,
+      clumps: { leaves: 5, size: [0.95, 1.35], along: 0.35, tint: 0.2 },
+      jitter: 0.08,
+      bleach: '#A8955A', bleachAmt: 0.6,         // 흐려지며 잎이 9월 마른 색으로
+    },
+  },
   // 바람결 선 (분위기 — Flow Field, 카드에 안 씀): v = 바람 + 땅 높이의 회전(등고선 따라). 유선 미리 적분, 셰이더가 꼬리를 흘림
   flow: {
     seed: 929,
