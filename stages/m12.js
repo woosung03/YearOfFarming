@@ -1,12 +1,12 @@
-// 12월 여명 — 겨울 새벽 무대 (배치 6 2단계 wt-c). SoT = design-works/m12.md §C안 무대 · §배치 6 구현
-// 그 달 땅(눈 언덕·눈 덮임·눈 쌓인 침엽수) 가운데 눈 덮인 작은 새 밭(판자 틀) + 뒤에 작은 새 헛간(허브 헛간 glb를 작게 —
-// 사용자 2026-12-10 ★) + −Z 지평선의 해. 주인공 = 작은 새 헛간과 작은 밭, 알고리즘 = Reaction-Diffusion(#11, Gray-Scott) 하나:
-// 밭 = GPU 핑퐁 렌더 타깃 두 장(U·V·누적 녹음 M·녹은 시각 T) — 밭 가장자리 몇 곳에서 시작한 반응이 무늬로 번지며 눈을 녹인다.
-// 마우스를 올릴수록 해가 뜸(하늘 남색 → 분홍 → 금빛) = 초당 반응 단계 수(실질 진행 속도)와 공급률 F ↑.
-// 눈 덮개는 M을 읽어 낮아지고 뚫리며(경계 = 젖은 물기, 반응 앞 V = 새벽빛), 녹은 칸의 새싹(3월 새싹 모델)이 T부터 돋는다.
-// 녹은 비율(작은 축소 타깃을 비동기로 읽음) ≥ done → 남은 눈이 걷히고 새싹 끝 빛 점이 모여 3월 씨앗(m03_seed) 모양으로
-// 밭 가운데 심김(보조 Shape Morphing = 효과) → 도장. CPU = 유니폼·해·하늘 몇 줄 + 렌더 패스 제출 (ctx.perf 'rd'·'m12').
-// 재사용 원천 = works/m12.js (Gray-Scott 식·씨앗 표면 점·빛 점 모임 셰이더 — 옮겨 씀, 원본은 그대로). 3월 씨앗 = stages/_tree.js loadSeed.
+// 12월 여명 — 폭설 속 작은 새 밭 무대 (배치 6 2단계 wt-c). SoT = design-works/m12.md §C안 무대 · §배치 6 구현 · §피드백 1라운드
+// 피드백 1라운드 (사용자 2026-12-10, ★ 2A·3A·4A): 착지 = 폭설 — 어두운 하늘·짙은 안개, 굵고 빠르게 비스듬히 내리는 눈(GPU 눈발),
+// 작은 밭의 눈이 점점 쌓임, 뒤의 작은 새 헛간(허브 헛간 glb를 작게)은 실루엣 → **눈 속 한 곳 클릭**(밭 밖이면 밭 안으로 당김) →
+// 주인공 = 작은 새 헛간과 작은 밭, 알고리즘 = Reaction-Diffusion(#11, Gray-Scott) 하나: 밭 = GPU 핑퐁 렌더 타깃 두 장
+// (U·V·누적 녹음 M·녹은 시각 T) — 클릭 자리에 놓인 V 얼룩에서 미로 무늬가 번지며 눈을 녹인다(반응이 머무는 줄만 녹고 스쳐 간 칸은 다시 얼음).
+// 클릭 자리에서 3월 새싹(m03_sprout, 3월과 같은 Shape Key 자람)이 튀어나오고, 녹은 칸마다 같은 모델의 작은 새싹이 같은 곡선으로 돋음(GPU).
+// 녹은 비율(작은 축소 타깃을 비동기로 읽음) ≥ done → 눈발·안개가 잦아들고 빛(하늘 폭설 → 분홍 새벽 → 빛, 헛간 창 불빛) → 도장.
+// 밭은 다 녹이지 않음 = 눈 속에 녹은 한 뙈기. CPU = 유니폼·하늘 몇 줄 + 렌더 패스 제출 (ctx.perf 'rd'·'m12').
+// 재사용 원천 = works/m12.js (Gray-Scott 식 — 옮겨 씀, 원본은 그대로). 3월 새싹 = stages/_tree.js loadSeed(import만)의 자식 m03_sprout.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m12.js (ctx.config.stages[12])
 import { buildStage } from './_stage.js';
 import { loadSeed } from './_tree.js';
@@ -20,11 +20,13 @@ const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const lerp = (a, b, k) => a + (b - a) * k;
 const lerp3 = (arr, k) => (k < 0.5 ? lerp(arr[0], arr[1], k * 2) : lerp(arr[1], arr[2], k * 2 - 1));
+const easeInOut = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const easeOutBack = (k, s) => { const b = k - 1; return 1 + (s + 1) * b * b * b + s * b * b; };
 
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
-  const PL = S.plot, RD = S.rd, SN = S.snow, SP = S.sprouts, GA = S.gather, SU = S.sun, BA = S.barn;
+  const PL = S.plot, RD = S.rd, SN = S.snow, SP = S.sprouts, HE = S.hero, SU = S.sun, BA = S.barn, SF = S.snowfall, PI = S.pile, CV = S.sproutCurve;
   const X0 = PL.cx - PL.hw, X1 = PL.cx + PL.hw, Z0 = PL.cz - PL.hd, Z1 = PL.cz + PL.hd;
   const W = 2 * PL.hw, D = 2 * PL.hd;
   const renderer = ctx.renderer;
@@ -37,8 +39,8 @@ export async function load(ctx) {
   for (let z = Z0 - 0.6; z <= Z1 + 0.6; z += 0.9) for (let x = X0 - 0.6; x <= X1 + 0.6; x += 0.9) clear.push({ x, z, r: 0.9 });
   clear.push({ x: BA.x, z: BA.z, r: 3.6 });
   const st = buildStage(ctx, {
-    sky: { top: S.sky.night[0], mid: S.sky.night[1], horizon: S.sky.night[2] },
-    fog: S.fog,
+    sky: { top: S.sky.storm[0], mid: S.sky.storm[1], horizon: S.sky.storm[2] },
+    fog: { fogNear: S.fog.storm[0], fogFar: S.fog.storm[1] },
     mood: { pastel: { amount: S.sky.pastel } },
     light: S.light,
     land: {
@@ -59,18 +61,23 @@ export async function load(ctx) {
   const { scene, land, tracker } = st;
   const soilY = PL.raise;
   scene.traverse((o) => { if (o.name.startsWith('stage_tufts_')) o.visible = false; });   // 눈이 풀 무더기를 덮음
-  st.lights.hemi.groundColor.set(S.sun.hemiGround);
+  st.lights.hemi.groundColor.set(SU.hemiGround);
+  // 분위기 빛 입자·먼 바위: 폭설 속엔 안 보이고 잦아들면 나타남 (공용 createMood 그대로, 이 무대의 것만 값 조정)
+  const motes = scene.getObjectByName('stage_mood_motes');
+  const motesOpacity = motes ? motes.material.uniforms.uOpacity.value : 0;
+  const rocks = scene.getObjectByName('stage_mood_rocks');
+  const rocksColor = rocks ? rocks.material.color.clone() : null;
 
-  // ---------- 하늘·빛 손잡이 (해 진행 p → 하늘 3색·안개·키 빛) ----------
+  // ---------- 하늘·빛 손잡이 (잦아듦 진행 c → 하늘 3색·안개·키 빛·비네트) ----------
   const dome = scene.getObjectByName('stage_sky');
   const DU = dome.material.uniforms;
   const PA = ctx.config.stage.mood.pastel;
   const toC = (arr) => arr.map((h) => new THREE.Color(h));
-  const skyStops = [S.sky.night, S.sky.dawn, S.sky.day].map(toC);   // [단계][top, mid, hor]
+  const skyStops = [S.sky.storm, S.sky.dawn, S.sky.light].map(toC);   // [단계][top, mid, hor]
   const pastelC = [PA.top, PA.mid, PA.horizon].map((h) => new THREE.Color(h));
   const keyC = toC(SU.keyColor);
   const hemiC = toC(SU.hemiColor);
-  const frontC = toC(S.snow.front);
+  const frontC = toC(SN.front);
   const { key, hemi, rim } = st.lights;
   const tmpC = new THREE.Color();
   const stop3 = (k, slot, out) => (k < 0.5
@@ -78,7 +85,7 @@ export async function load(ctx) {
     : out.copy(skyStops[1][slot]).lerp(skyStops[2][slot], k * 2 - 1)).lerp(pastelC[slot], S.sky.pastel);
   const keyDist = key.position.length();
 
-  // ---------- 해: 원반 + 빛무리 + 빛살 (−Z 지평선, 화면 안) ----------
+  // ---------- 해: 원반 + 빛무리 + 빛살 (−Z 지평선, 잦아든 뒤에만) ----------
   const glowTex = tracker.track(glowTexture(THREE));
   const raysTex = tracker.track(raysTexture(THREE));
   const sun = new THREE.Group();
@@ -93,38 +100,47 @@ export async function load(ctx) {
   sun.renderOrder = -0.5;
   scene.add(sun);
 
-  let p = 0, pTarget = 0, pApplied = -1;
-  function applySun() {
-    const k = p;
+  let calmK = 0, calmApplied = -1;
+  function applyCalm() {
+    const k = calmK;
     stop3(k, 0, DU.uTop.value);
     stop3(k, 1, DU.uMid.value);
     stop3(k, 2, DU.uHor.value);
     DU.uBelow.value.copy(DU.uHor.value);
     scene.fog.color.copy(DU.uHor.value);
     scene.background.copy(DU.uHor.value);
+    const kf = k * k;                                     // 안개는 끝 무렵에 크게 걷힘 (헛간이 실루엣 → 또렷)
+    scene.fog.near = lerp(S.fog.storm[0], S.fog.calm[0], kf);
+    scene.fog.far = lerp(S.fog.storm[1], S.fog.calm[1], kf);
     const el = THREE.MathUtils.degToRad(lerp(SU.elev[0], SU.elev[1], k));
     sun.position.set(Math.sin(SU.az) * Math.cos(el), Math.sin(el), -Math.cos(SU.az) * Math.cos(el)).multiplyScalar(SU.dist);
-    sunHalo.material.opacity = 0.25 + 0.55 * k;
-    sunRays.material.opacity = smooth(0.25, 0.85, k) * 0.7;
-    sunDisc.material.opacity = smooth(0.05, 0.35, k);
+    sun.visible = k > 0.001;
+    sunHalo.material.opacity = 0.8 * smooth(0.1, 0.8, k);
+    sunRays.material.opacity = smooth(0.45, 1, k) * 0.7;
+    sunDisc.material.opacity = smooth(0.25, 0.7, k);
     const le = THREE.MathUtils.degToRad(lerp(SU.lightElev[0], SU.lightElev[1], k));
     key.position.set(Math.sin(SU.az) * Math.cos(le), Math.sin(le), -Math.cos(SU.az) * Math.cos(le)).multiplyScalar(keyDist);
     key.color.copy(k < 0.5 ? tmpC.copy(keyC[0]).lerp(keyC[1], k * 2) : tmpC.copy(keyC[1]).lerp(keyC[2], k * 2 - 1));
     key.intensity = lerp3(SU.key, k);
     hemi.intensity = lerp3(SU.hemi, k);
     hemi.color.copy(hemiC[0]).lerp(hemiC[1], smooth(0, 1, k));
-    SNU.uFront.value.copy(frontC[0]).lerp(frontC[1], smooth(0.15, 0.6, k));
     rim.intensity = lerp3(SU.rim, k);
-    for (const m of barnWindows) m.emissiveIntensity = lerp(BA.windowGlow[0], BA.windowGlow[1], smooth(0.1, 0.9, k));
+    SNU.uFront.value.copy(frontC[0]).lerp(frontC[1], smooth(0.1, 0.6, k));
+    snowMat.emissiveIntensity = SN.stormGlow * (1 - smooth(0, 0.7, k));
+    for (const m of barnWindows) m.emissiveIntensity = lerp(BA.windowGlow[0], BA.windowGlow[1], smooth(0.15, 0.9, k));
     glitterU.uSun.value = k;
-    snowMat.emissiveIntensity = SN.nightGlow * (1 - smooth(0, 0.6, k));
-    pApplied = p;
+    if (st.post) st.post.vignette.uniforms.uAmount.value = lerp(S.vignette[0], S.vignette[1], k);
+    if (motes) motes.material.uniforms.uOpacity.value = motesOpacity * smooth(0.3, 1, k);
+    if (rocks) rocks.material.color.copy(rocksColor).lerp(DU.uHor.value, 1 - smooth(0.4, 1, k));
+    calmApplied = k;
   }
 
-  // ---------- 판자 틀 (밭 둘레, 메시 1개 — 판자·말뚝 + 눈 모자) ----------
-  scene.add(boardFrame(THREE, PL, X0, X1, Z0, Z1, land));
+  // ---------- 판자 틀 (밭 둘레, 메시 1개 — 판자·말뚝 + 쌓여 가는 눈 모자) ----------
+  const frame = boardFrame(THREE, PL, X0, X1, Z0, Z1, land);
+  scene.add(frame);
+  const capU = frame.material.userData.u;
 
-  // ---------- 작은 새 헛간 = 허브 헛간 glb를 작게 (재질은 복제 — 허브 헛간과 공유하지 않음) ----------
+  // ---------- 작은 새 헛간 = 허브 헛간 glb를 작게 (재질은 복제 — 허브 헛간과 공유하지 않음). 폭설 속 실루엣 ----------
   const barn = await ctx.loadGLB('models/barn.glb');
   barn.name = 'm12_new_barn';
   for (const n of BA.hide) { const o = barn.getObjectByName(n); if (o) o.visible = false; }
@@ -171,34 +187,42 @@ export async function load(ctx) {
   quad.frustumCulled = false;
   quadScene.add(quad);
   const RES = new THREE.Vector2(NX, NZ);
-
-  // 처음 녹는 자리: 밭 둘레 띠 — 폭·끊김을 값 잡음으로 불규칙하게 (둥근 구멍이 고리로 늘어서지 않게). 가장자리부터 안쪽으로 번짐
-  const rnd = mulberry32(1203);
   const quadVert = /* glsl */`void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+  // 처음 = 온통 눈 (U 1 · V 0 · 안 녹음) — 클릭 전엔 반응이 없음
   const initMat = tracker.track(new THREE.ShaderMaterial({
-    uniforms: { uRes: { value: new THREE.Vector2(NX, NZ) }, uSeed: { value: new THREE.Vector4(RD.seed.w[0], RD.seed.w[1], RD.seed.gap, RD.seed.scale) } },
+    vertexShader: quadVert,
+    fragmentShader: /* glsl */`void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, -1.0); }`,
+    depthTest: false, depthWrite: false,
+  }));
+  // 클릭 자리: 들쭉날쭉한 V 얼룩(반응의 씨) + 그 안쪽은 바로 녹음(큰 새싹이 나올 구멍)
+  const seedU = {
+    uState: { value: null }, uRes: { value: RES }, uAt: { value: new THREE.Vector2() },
+    uSeedR: { value: RD.seedR * NX / W }, uMeltR: { value: RD.meltR * NX / W }, uTime: { value: 0 },
+  };
+  const seedMat = tracker.track(new THREE.ShaderMaterial({
+    uniforms: seedU,
     vertexShader: quadVert,
     fragmentShader: /* glsl */`
-      uniform vec2 uRes; uniform vec4 uSeed;   // 띠 폭 최소·최대 (칸) · 끊김 문턱 · 잡음 크기 (칸)
-      float h1(float n) { return fract(sin(n * 127.1 + 3.7) * 43758.5453); }
-      float vn(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+      precision highp float;
+      uniform sampler2D uState; uniform vec2 uRes, uAt; uniform float uSeedR, uMeltR, uTime;
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       void main() {
-        vec2 p = gl_FragCoord.xy;
-        float dx = min(p.x, uRes.x - p.x), dy = min(p.y, uRes.y - p.y);
-        float d = min(dx, dy);
-        float t = dx < dy ? p.y + (p.x < uRes.x * 0.5 ? 1000.0 : 2000.0) : p.x + (p.y < uRes.y * 0.5 ? 3000.0 : 4000.0);   // 변을 따라가는 좌표
-        float w = mix(uSeed.x, uSeed.y, vn(t / uSeed.w));
-        bool on = d < w && vn(t / (uSeed.w * 2.3) + 50.0) > uSeed.z;
-        gl_FragColor = on ? vec4(0.5, 1.0, 0.0, -1.0) : vec4(1.0, 0.0, 0.0, -1.0);
+        vec4 c = texelFetch(uState, ivec2(gl_FragCoord.xy), 0);
+        vec2 d = gl_FragCoord.xy - uAt;
+        float r = length(d), a = atan(d.y, d.x);
+        float wob = 0.78 + 0.22 * sin(a * 5.0 + 1.3) * sin(a * 3.0 - 0.4) + 0.1 * sin(a * 11.0 + 2.1);
+        if (r < uSeedR * wob) { c.x = 0.5; c.y = 0.25 + 0.25 * h2(gl_FragCoord.xy); }
+        if (r < uMeltR * wob) { c.z = 1.0; if (c.w < 0.0) c.w = uTime; }
+        gl_FragColor = c;
       }`,
     depthTest: false, depthWrite: false,
   }));
   const rdU = {
     uState: { value: null }, uRes: { value: RES },
-    uFeed: { value: RD.feed[0] }, uKill: { value: RD.kill }, uDu: { value: RD.du }, uDv: { value: RD.dv },
+    uFeed: { value: RD.feed }, uKill: { value: RD.kill }, uDu: { value: RD.du }, uDv: { value: RD.dv },
     uVLo: { value: RD.vLo }, uVInv: { value: 1 / (RD.vHi - RD.vLo) }, uMelted: { value: RD.melted },
-    uGain: { value: RD.gain }, uRefreeze: { value: RD.refreeze },
-    uTime: { value: 0 }, uThaw: { value: 0 }, uForce: { value: 0 },
+    uGain: { value: RD.gain }, uRefreeze: { value: RD.refreeze }, uTime: { value: 0 },
   };
   const rdMat = tracker.track(new THREE.ShaderMaterial({
     uniforms: rdU,
@@ -206,7 +230,7 @@ export async function load(ctx) {
     fragmentShader: /* glsl */`
       precision highp float;
       uniform sampler2D uState; uniform vec2 uRes;
-      uniform float uFeed, uKill, uDu, uDv, uVLo, uVInv, uMelted, uGain, uRefreeze, uTime, uThaw, uForce;
+      uniform float uFeed, uKill, uDu, uDv, uVLo, uVInv, uMelted, uGain, uRefreeze, uTime;
       vec4 S(ivec2 p) { return texelFetch(uState, clamp(p, ivec2(0), ivec2(uRes) - 1), 0); }   // 테두리 = 가장자리 값 (no-flux)
       void main() {
         ivec2 p = ivec2(gl_FragCoord.xy);
@@ -223,10 +247,8 @@ export async function load(ctx) {
         float m = c.z;
         if (m < uMelted) {
           m = clamp(m + uGain * mv - uRefreeze * (1.0 - mv), 0.0, 1.0);
-          if (uThaw > 0.5) m += 0.03 + 0.12 * n4.z;                          // 다 녹은 뒤: 남은 눈 줄이 녹은 이웃부터 줄어듦
           if (m >= uMelted) m = 1.0;
         }
-        if (uForce > 0.5) m = 1.0;
         float t = c.w;
         if (t < 0.0 && m >= uMelted) t = uTime;                              // 녹은 시각 (새싹이 여기서부터 돋음)
         gl_FragColor = vec4(clamp(u2, 0.0, 1.0), clamp(v2, 0.0, 1.0), m, t);
@@ -257,13 +279,18 @@ export async function load(ctx) {
     renderer.setRenderTarget(target);
     renderer.render(quadScene, quadCam);
   }
-  function rdSteps(n, feed, thaw = 0, force = 0) {
+  function swapTo(mat) {                     // 상태 A를 읽어 B에 쓰고 바꿈
+    const prev = renderer.getRenderTarget();
+    mat.uniforms.uState.value = rtA.texture;
+    pass(mat, rtB);
+    const t = rtA; rtA = rtB; rtB = t;
+    renderer.setRenderTarget(prev);
+    stateU.uState.value = rtA.texture;
+  }
+  function rdSteps(n) {
     const end = ctx.perf.time('rd');
     const prev = renderer.getRenderTarget();
-    rdU.uFeed.value = feed;
-    rdU.uThaw.value = thaw;
     for (let s = 0; s < n; s++) {
-      rdU.uForce.value = force && s === n - 1 ? 1 : 0;
       rdU.uState.value = rtA.texture;
       pass(rdMat, rtB);
       const t = rtA; rtA = rtB; rtB = t;
@@ -277,7 +304,7 @@ export async function load(ctx) {
     pass(initMat, rtA);
     renderer.setRenderTarget(prev);
   }
-  // 상태 텍스처를 읽는 무대 셰이더 공용 유니폼 (눈 덮개 · 새싹 · 빛 점)
+  // 상태 텍스처를 읽는 무대 셰이더 공용 유니폼 (눈 덮개 · 새싹 · 반짝임)
   const stateU = {
     uState: { value: rtA.texture }, uRes: { value: RES },
     uBox: { value: new THREE.Vector4(X0, Z0, 1 / W, 1 / D) },
@@ -309,11 +336,11 @@ export async function load(ctx) {
     }
   }
 
-  // ---------- 눈 덮개: 밭 안 한 장 — M으로 낮아지고 뚫림 ----------
+  // ---------- 눈 덮개: 밭 안 한 장 — 점점 쌓이고(두께), M으로 낮아지고 뚫림 ----------
   const snowGeo = new THREE.PlaneGeometry(W, D, SN.seg[0], SN.seg[1]);
   snowGeo.rotateX(-Math.PI / 2);
   snowGeo.translate(PL.cx, soilY + SN.lift, PL.cz);
-  const snowMat = snowMaterial(THREE, SN, stateU, RD);
+  const snowMat = snowMaterial(THREE, SN, PI, stateU, RD);
   const snow = new THREE.Mesh(snowGeo, snowMat);
   snow.name = 'm12_snowcover';
   snow.receiveShadow = true;
@@ -321,37 +348,70 @@ export async function load(ctx) {
   scene.add(snow);
   const SNU = snow.material.userData.u;
 
-  // ---------- 3월 씨앗 (심길 것) + 새싹 모델 ----------
+  // ---------- 3월 새싹 모델 (m03_seed의 자식 m03_sprout — Shape Key 3개, 씨앗은 쓰지 않음) ----------
   const seed = await loadSeed(ctx);
-  seed.name = 'm12_seed';
   const sproutSrc = seed.getObjectByName('m03_sprout');
-  let seedMesh = null;
-  seed.traverse((o) => {
-    if (!o.isMesh || seedMesh || o === sproutSrc || (sproutSrc && isDescendant(o, sproutSrc))) return;
-    seedMesh = o;
-  });
-  if (sproutSrc) sproutSrc.visible = false;
-  seed.updateMatrixWorld(true);
-  const seedBB = new THREE.Box3().setFromObject(seedMesh);
-  const seedLocal = seedMesh.matrixWorld.clone();        // 씨앗 루트(원점·배율 1) 기준 메시 변환 — 표면 점용
-  const SEED_H = seedBB.max.y - seedBB.min.y, SEED_MID = (seedBB.max.y + seedBB.min.y) / 2;
-  const seedGlowMat = [seedMesh.material].flat().find((m) => m.name === 'm03_seed_glow') || [seedMesh.material].flat()[0];
+  sproutSrc.removeFromParent();
+  tracker.track(seed);                        // 쓰지 않는 씨앗의 복제 재질도 dispose 대상으로
+  const sproutMat = [sproutSrc.material].flat()[0];
+  if (sproutMat.emissive) { sproutMat.emissive.copy(sproutMat.color); sproutMat.emissiveIntensity = HE.emissive; }
+  const morph = sproutMorphGeometry(THREE, sproutSrc);   // 작은 새싹용: 세 모양을 정점 속성으로 (GPU에서 섞음)
 
-  // ---------- 새싹 = 3월 새싹 모델을 다 자란 모양(떡잎 둘 + 본잎 눈)으로 굳혀 InstancedMesh — 녹은 시각 T부터 돋음 ----------
-  const sprGeo = bakeSprout(THREE, sproutSrc);
-  sprGeo.computeBoundingBox();
-  const SPR_TOP = sprGeo.boundingBox.max.y;
+  // 3월과 같은 자람 곡선: 진행 p 0..grow[1] → [크기(닫힌 눈이 자람), stage1, stage2]
+  function sproutPose(p, out) {
+    out[0] = 1 - (1 - clamp01(p / CV.open[0])) ** 3;
+    if (p <= CV.grow[0]) { out[1] = easeInOut(clamp01((p - CV.open[0]) / (CV.open[1] - CV.open[0]))); out[2] = 0; }
+    else { const k = easeInOut(clamp01((p - CV.grow[0]) / (CV.grow[1] - CV.grow[0]))); out[1] = 1 - k; out[2] = k; }
+    return out;
+  }
+
+  // ---------- 큰 새싹: 클릭 자리에서 눈을 뚫고 튀어나옴 (3월 새싹 그대로 — Shape Key) ----------
+  const hero = new THREE.Group();
+  hero.name = 'm12_hero_sprout';
+  hero.visible = false;
+  sproutSrc.position.set(0, 0, 0);
+  sproutSrc.castShadow = true;
+  sproutSrc.receiveShadow = true;
+  sproutSrc.frustumCulled = false;
+  hero.add(sproutSrc);
+  scene.add(hero);
+  {
+    const P = sproutSrc.geometry.attributes.position;       // 닫힌 눈(기본 모양) 밑을 그룹 원점에 (Box3는 모양 키까지 넣어 잡음)
+    let minY = Infinity;
+    for (let i = 0; i < P.count; i++) minY = Math.min(minY, P.getY(i));
+    sproutSrc.position.y = -minY * sproutSrc.scale.y;
+  }
+  const heroKeys = sproutSrc.morphTargetInfluences || [];
+  const heroHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: HE.haloColor, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  heroHalo.scale.setScalar(HE.halo);
+  heroHalo.visible = false;
+  scene.add(heroHalo);
+  const pose = [0, 0, 0];
+  let heroT = -1;
+  function applyHero() {
+    const p = clamp01((heroT - HE.delay) / HE.dur) * CV.grow[1];
+    sproutPose(p, pose);
+    const s0 = p <= 0 ? 0 : easeOutBack(clamp01(p / CV.open[0]), HE.pop);
+    hero.scale.setScalar(Math.max(HE.scale * (0.3 + 0.7 * s0) * (p > 0 ? 1 : 0), 1e-3));
+    hero.position.y = soilY - HE.sink * (1 - clamp01(s0));
+    if (heroKeys.length) { heroKeys[0] = pose[1]; heroKeys[1] = pose[2]; for (let i = 2; i < heroKeys.length; i++) heroKeys[i] = 0; }
+    const since = heroT - HE.delay;
+    heroHalo.visible = since > 0;
+    heroHalo.material.opacity = since > 0 ? lerp(HE.haloOpacity[1], HE.haloOpacity[0], Math.exp(-since * 1.6)) * smooth(0, 0.25, since) : 0;
+    heroHalo.position.set(hero.position.x, soilY + 0.25 + 0.5 * HE.scale * morph.top * s0 * 0.5, hero.position.z);
+  }
+
+  // ---------- 작은 새싹: 녹은 칸마다 같은 모델·같은 자람 곡선 (InstancedMesh 하나, 녹은 시각 T부터 GPU에서) ----------
+  const rnd = mulberry32(1203);
   const spr = [];
   for (let z = Z0 + SP.inset; z <= Z1 - SP.inset + 1e-6; z += SP.dz) {
     for (let x = X0 + SP.inset; x <= X1 - SP.inset + 1e-6; x += SP.dx) {
-      const sx = x + (rnd() * 2 - 1) * SP.jitter, sz = z + (rnd() * 2 - 1) * SP.jitter, ss = lerp(SP.scale[0], SP.scale[1], rnd()), yaw = rnd() * Math.PI * 2;
-      if (Math.hypot(sx - PL.cx, sz - PL.cz) < SP.clear) continue;      // 씨앗 심을 자리는 비움
-      spr.push({ x: sx, z: sz, s: ss, yaw });
+      spr.push({ x: x + (rnd() * 2 - 1) * SP.jitter, z: z + (rnd() * 2 - 1) * SP.jitter, s: lerp(SP.scale[0], SP.scale[1], rnd()), yaw: rnd() * Math.PI * 2 });
     }
   }
   const NS = spr.length;
-  const sprMat = sproutMaterial(THREE, [sproutSrc.material].flat()[0], SP, stateU, SPR_TOP);
-  const sprouts = new THREE.InstancedMesh(sprGeo, sprMat, NS);
+  const sprMat = sproutMaterial(THREE, sproutMat, SP, CV, HE, stateU, morph.top);
+  const sprouts = new THREE.InstancedMesh(morph.geo, sprMat, NS);
   sprouts.name = 'm12_sprouts';
   sprouts.castShadow = false;            // 정점 변형이 그림자 패스에 없음
   sprouts.receiveShadow = true;
@@ -362,57 +422,15 @@ export async function load(ctx) {
     sprouts.instanceMatrix.needsUpdate = true;
   }
   scene.add(sprouts);
+  const SPU = sprMat.userData.u;
 
-  // 심길 씨앗 (밭 가운데, 반쯤 묻힘) + 빛무리
-  const PLANT = new THREE.Vector3(PL.cx, 0, PL.cz);
-  seed.scale.setScalar(GA.plant);
-  seed.position.set(PLANT.x, soilY - GA.bury * SEED_H * GA.plant - seedBB.min.y * GA.plant, PLANT.z);
-  seed.rotation.set(0.15, 0.6, 0.08);
-  seed.visible = false;
-  seed.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-  scene.add(seed);
-  const seedHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GA.haloColor, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  seedHalo.position.set(PLANT.x, soilY + SEED_H * GA.plant * (0.5 - GA.bury) + 0.2, PLANT.z);
-  seedHalo.scale.setScalar(GA.halo);
-  seedHalo.visible = false;
-  scene.add(seedHalo);
-  const gatherHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GA.haloColor, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  gatherHalo.scale.setScalar(GA.gatherHalo);
-  gatherHalo.visible = false;
-  scene.add(gatherHalo);
+  // ---------- 폭설: GPU 눈발 (카메라 앞 상자 안에서 감싸 돎) ----------
+  const fall = createSnowfall(THREE, SF, mulberry32(1229));
+  scene.add(fall.points);
 
-  // ---------- 보조 Shape Morphing (효과): 새싹 끝 빛 점 → 3월 씨앗 표면 점 모양 → 밭 가운데로 내려앉음 ----------
-  const NP = NS * GA.perSprout;
-  const surf = surfacePoints(seedMesh, seedLocal, NP, mulberry32(1207));
-  const tipPos = new Float32Array(NP * 3), tipR = new Float32Array(NP);
-  for (let k = 0; k < NP; k++) {
-    const s = spr[k % NS];
-    const hk = 1 - Math.floor(k / NS) / GA.perSprout * 0.6;           // 한 새싹에서 끝 → 줄기 아래로
-    tipPos.set([s.x + (rnd() - 0.5) * 0.08, soilY + SPR_TOP * s.s * hk, s.z + (rnd() - 0.5) * 0.08], k * 3);
-    tipR[k] = rnd();
-    surf[k * 3 + 1] -= SEED_MID;          // 씨앗 가운데 기준
-  }
-  const MU = {
-    uG: { value: -1 },
-    uHover: { value: new THREE.Vector3(PLANT.x, GA.hoverY, PLANT.z) },
-    uPlant: { value: new THREE.Vector3(PLANT.x, seed.position.y + SEED_MID * GA.plant, PLANT.z) },
-    uGT: { value: new THREE.Vector4(GA.times[0], GA.times[1], GA.times[2], GA.stagger) },
-    uBig: { value: GA.big }, uSmall: { value: GA.plant }, uArc: { value: GA.arc }, uGrow: { value: SP.grow },
-    uScale: { value: 1 }, uSize: { value: GA.tipSize }, uColor: { value: new THREE.Color(GA.tipColor) }, uOpacity: { value: GA.tipOpacity },
-  };
-  const tipGeo = new THREE.BufferGeometry();
-  tipGeo.setAttribute('position', new THREE.BufferAttribute(tipPos, 3));
-  tipGeo.setAttribute('aSeedP', new THREE.BufferAttribute(surf, 3));
-  tipGeo.setAttribute('aR', new THREE.BufferAttribute(tipR, 1));
-  const tips = new THREE.Points(tipGeo, tipMaterial(THREE, stateU, MU));
-  tips.name = 'm12_tips';
-  tips.frustumCulled = false;
-  tips.renderOrder = 3;
-  scene.add(tips);
-
-  // ---------- MAY 눈밭 반짝임 (둘레 눈, 해가 오르면 밝고 금빛으로) ----------
+  // ---------- MAY 눈밭 반짝임 (둘레 눈 — 잦아든 뒤에만, 금빛으로) ----------
   const GL = S.glitter;
-  const glitterU = { uSun: { value: 0 }, uTime: stateU.uTime, uScale: MU.uScale, uSize: { value: GL.size }, uOpacity: { value: GL.opacity },
+  const glitterU = { uSun: { value: 0 }, uTime: stateU.uTime, uScale: fall.U.uScale, uSize: { value: GL.size }, uOpacity: { value: GL.opacity },
     uNight: { value: new THREE.Color(GL.night) }, uDay: { value: new THREE.Color(GL.day) } };
   {
     const pos = [], ph = [];
@@ -424,7 +442,7 @@ export async function load(ctx) {
       ph.push(rnd() * 60);
     }
     for (let i = 0; i < GL.plot; i++) {        // 밭 눈 위 (녹으면 꺼짐)
-      pos.push(lerp(X0 + 0.1, X1 - 0.1, rnd()), soilY + SN.lift + SN.thick + 0.02, lerp(Z0 + 0.1, Z1 - 0.1, rnd()));
+      pos.push(lerp(X0 + 0.1, X1 - 0.1, rnd()), soilY + SN.lift + PI.thick[1] + 0.02, lerp(Z0 + 0.1, Z1 - 0.1, rnd()));
       ph.push(rnd() * 60);
     }
     const g = new THREE.BufferGeometry();
@@ -438,7 +456,7 @@ export async function load(ctx) {
         varying float vI;
         void main() {
           float tw = pow(0.5 + 0.5 * sin(uTime * (1.1 + fract(aPh * 7.3) * 2.2) + aPh), 12.0);
-          vI = (0.08 + 0.92 * tw) * (0.3 + 0.7 * uSun);
+          vI = (0.08 + 0.92 * tw) * smoothstep(0.2, 0.9, uSun);
           vec2 uv = m12uv(position.xz);
           if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) vI *= 1.0 - smoothstep(0.1, 0.3, m12melt(uv));
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -461,39 +479,45 @@ export async function load(ctx) {
     scene.add(glitter);
   }
 
-  // 무대 레이캐스트 끔: 이 무대는 클릭 판정이 없음 (마우스 높이만) — 이동마다 하는 큰 땅 레이캐스트 비용 제거
+  // 무대 레이캐스트 끔: 클릭은 광선 ↔ 눈 높이 평면으로 직접 — 이동마다 하는 큰 땅 레이캐스트 비용 제거
   scene.traverse((o) => { o.raycast = () => {}; });
-  applySun();
+  applyCalm();
 
-  // ---------- 진행: melt → sweep(남은 눈 걷힘) → gather(빛 점 → 씨앗) → planted ----------
-  let phase = 'melt', phaseT = 0, stepAcc = 0, clock = 0, entered = false, alive = true, hintKey = '';
-  function setHint(key, text) {
-    if (key === hintKey) return;
-    hintKey = key;
+  // ---------- 진행: storm(쌓임) → 클릭 → melt(무늬 번짐·새싹) → calm(잦아듦·빛) → done(도장, runAfter초 더 번지다 멈춤) ----------
+  let phase = 'storm', clock = 0, pileT = 0, calmT = 0, doneT = 0, stepAcc = 0, rdOn = false, entered = false, alive = true, hintKey = '';
+  let thick = PI.thick[0];
+  function setHint(k, text) {
+    if (k === hintKey) return;
+    hintKey = k;
     ctx.ui.setHint(text);
   }
   function refreshHint() {
-    if (phase === 'planted') setHint('planted', '새싹의 빛을 모아 3월의 씨앗을 다시 심었습니다. (100 %)');
-    else if (phase === 'sweep') setHint('melt100', '해가 높을수록 눈이 빨리 녹습니다. (녹은 눈 100 %)');
-    else if (phase === 'gather') setHint('gather', '새싹의 빛이 모여 씨앗이 됩니다.');
-    else if (p > 0.3 || coverage > 0.02) {
+    if (phase === 'storm') setHint('storm', '눈 속 한 곳을 클릭해 보세요.');
+    else if (phase === 'melt') {
       const n = Math.min(99, Math.round((coverage / RD.done) * 100));
-      setHint(`melt${n}`, `해가 높을수록 눈이 빨리 녹습니다. (녹은 눈 ${n} %)`);
-    }
+      setHint(`melt${n}`, `녹은 자리에서 무늬가 번지고 새싹이 올라옵니다. (녹은 눈 ${n} %)`);
+    } else if (phase === 'calm') setHint('calm', '눈이 잦아들고 빛이 듭니다. (녹은 눈 100 %)');
+    else setHint('done', '눈 속에서 3월의 새싹이 다시 올라왔습니다. (100 %)');
   }
-  function plant() {
-    phase = 'planted';
-    MU.uG.value = 1e4;
-    gatherHalo.visible = false;
-    tips.visible = false;
-    seed.visible = true;
-    seed.scale.setScalar(GA.plant);
-    seedHalo.visible = true;
+  function start(x, z) {
+    phase = 'melt';
+    rdOn = true;
+    heroT = 0;
+    readT = RD.readEvery;
+    hero.position.set(x, soilY - HE.sink, z);
+    hero.rotation.y = rnd() * Math.PI * 2;
+    hero.visible = true;
+    applyHero();
+    SPU.uHero.value.set(x, 0, z);
+    seedU.uAt.value.set(((x - X0) / W) * NX, ((z - Z0) / D) * NZ);
+    seedU.uTime.value = clock;
+    swapTo(seedMat);
     refreshHint();
-    if (alive) ctx.ui.stamp();
   }
 
   const dbs = new THREE.Vector2();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
+  let down = null;
   const C = S.camera;
   return {
     scene,
@@ -504,62 +528,68 @@ export async function load(ctx) {
       stateU.uTime.value = clock;
       rdU.uTime.value = clock;
       ctx.renderer.getDrawingBufferSize(dbs);
-      MU.uScale.value = dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
-      p += (pTarget - p) * (1 - Math.exp(-SU.follow * dt));
-      if (Math.abs(p - pApplied) > 0.002) applySun();
+      fall.U.uScale.value = dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
+      fall.U.uViewport.value.copy(dbs);
+      fall.update(dt, t, ctx.camera, calmK, scene.fog);
       sunRays.material.rotation += dt * 0.03;
-      if (entered) {
-        if (phase === 'melt' || phase === 'sweep') {
-          const rate = phase === 'sweep' ? RD.thawRate : lerp(RD.steps[0], RD.steps[1], p);
-          stepAcc = Math.min(stepAcc + rate * dt, RD.maxPerFrame);
-          const n = Math.floor(stepAcc);
-          if (n > 0) { stepAcc -= n; rdSteps(n, lerp(RD.feed[0], RD.feed[1], p), phase === 'sweep' ? 1 : 0); }
-          readT -= dt;
-          if (phase === 'melt' && readT <= 0) { readT = RD.readEvery; readCoverage(); }
-        }
-        if (phase === 'melt' && coverage >= RD.done) { phase = 'sweep'; phaseT = 0; }
-        else if (phase === 'sweep') {
-          phaseT += dt;
-          SNU.uAll.value = smooth(0.55, 1, phaseT / RD.sweep);
-          if (phaseT >= RD.sweep) {
-            rdSteps(1, RD.feed[1], 1, 1);          // 남은 칸 전부 녹음 (새싹이 다 돋게)
-            phase = 'gather'; phaseT = 0;
-          }
-        } else if (phase === 'gather') {
-          phaseT += dt;
-          MU.uG.value = phaseT;
-          const kh = smooth(GA.times[0] * 0.5, GA.times[0], phaseT) * (1 - smooth(GA.times[1], GA.times[2], phaseT));
-          gatherHalo.visible = kh > 0.001;
-          gatherHalo.material.opacity = GA.haloOpacity * kh;
-          gatherHalo.position.lerpVectors(MU.uHover.value, MU.uPlant.value, smooth(GA.times[1], GA.times[2], phaseT) ** 2);
-          const k = smooth(GA.times[2] - 0.45, GA.times[2], phaseT);
-          seed.visible = k > 0;
-          seed.scale.setScalar(GA.plant * Math.max(k, 1e-3));
-          seedHalo.visible = k > 0;
-          seedHalo.material.opacity = GA.haloOpacity * k;
-          if (phaseT >= GA.times[2]) plant();
-        }
-        if (phase === 'planted') {
-          const hb = 0.5 + 0.5 * Math.sin(t * 2.2);
-          seedHalo.material.opacity = GA.haloOpacity * (0.8 + 0.2 * hb);
-          if (seedGlowMat) seedGlowMat.emissiveIntensity = GA.seedGlow[0] + GA.seedGlow[1] * hb;
-        }
-        refreshHint();
+      if (entered && phase === 'storm') {           // 눈이 쌓여 감 (클릭하면 멈춤)
+        pileT += dt;
+        const k = smooth(0, PI.dur, pileT);
+        thick = lerp(PI.thick[0], PI.thick[1], k);
+        SNU.uThick.value = thick;
+        capU.uCap.value = lerp(PI.cap[0], PI.cap[1], k);
       }
+      if (rdOn) {
+        stepAcc = Math.min(stepAcc + RD.steps * dt, RD.maxPerFrame);
+        const n = Math.floor(stepAcc);
+        if (n > 0) { stepAcc -= n; rdSteps(n); }
+      }
+      if (phase !== 'storm') {
+        heroT += dt;
+        applyHero();
+        readT -= dt;
+        if (phase === 'melt' && readT <= 0) { readT = RD.readEvery; readCoverage(); }
+        if (phase === 'melt' && coverage >= RD.done && heroT >= HE.delay + HE.dur * 0.6) { phase = 'calm'; calmT = 0; }
+        if (phase === 'calm') {
+          calmT += dt;
+          calmK = smooth(0, 1, calmT / S.calm.dur);
+          if (calmT >= S.calm.dur) {
+            phase = 'done';
+            calmK = 1;
+            if (alive) ctx.ui.stamp();
+          }
+        } else if (phase === 'done') {
+          doneT += dt;
+          if (doneT > RD.runAfter) rdOn = false;       // 무늬가 밭을 다 채울 즈음 멈춤 (GPU 패스 0)
+        }
+        if (calmK !== calmApplied) applyCalm();
+      }
+      if (entered) refreshHint();
       end();
     },
-    onEnter() { entered = true; },
+    onEnter() { entered = true; refreshHint(); },
     onExit() {
-      alive = false;             // 이탈: 도장 무시 — 장면은 hide()에서 dispose, 다시 오면 밤·눈 덮인 밭부터
+      alive = false;             // 이탈: 도장·비동기 읽기 무시 — 장면은 hide()에서 dispose, 다시 오면 폭설부터
+      down = null;
     },
     onPointer(ev) {
-      if (ev.type !== 'up') pTarget = clamp01((ev.ndc.y - SU.ndc[0]) / (SU.ndc[1] - SU.ndc[0]));   // 마우스 높이 = 해 (터치는 누른 자리)
+      if (ev.button !== 0) return;
+      if (ev.type === 'down') { down = { x: ev.native.clientX, y: ev.native.clientY, t: performance.now() }; return; }
+      if (ev.type !== 'up' || !down) return;
+      const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
+      const quick = performance.now() - down.t < 600;
+      down = null;
+      if (moved > 6 || !quick || phase !== 'storm') return;     // 드래그(궤도 카메라)·이미 시작함 제외
+      ground.constant = -(soilY + SN.lift + thick);
+      if (!ev.ray.intersectPlane(ground, hitP) || Math.hypot(hitP.x - PL.cx, hitP.z - PL.cz) > 40) return;
+      // 눈 어디를 눌러도 그 점을 작은 밭 안으로 당김 (사용자 2026-12-10 ★ 2A)
+      start(Math.min(Math.max(hitP.x, X0 + PL.inset), X1 - PL.inset), Math.min(Math.max(hitP.z, Z0 + PL.inset), Z1 - PL.inset));
     },
     render: (r, camera) => st.post.render(r, camera),
     resize: (w, h) => st.post.resize(w, h),
     dispose() {
       alive = false;
-      st.dispose();              // 무대 scene + 위에서 track한 렌더 타깃 3장·패스 재질·사각형·텍스처
+      st.dispose();              // 무대 scene + 위에서 track한 렌더 타깃 3장·패스 재질·사각형·텍스처·씨앗
     },
   };
 }
@@ -567,102 +597,190 @@ export async function load(ctx) {
 // =====================================================================================
 // 부품
 // =====================================================================================
-function isDescendant(o, root) {
-  for (let p = o.parent; p; p = p.parent) if (p === root) return true;
-  return false;
-}
-
-/** 3월 새싹(m03_sprout, Shape Key)을 다 자란 모양으로 굳힌 새 지오메트리 (원본·캐시는 그대로) */
-function bakeSprout(THREE, src) {
+/**
+ * 3월 새싹(m03_sprout)의 세 모양(기본 = 닫힌 눈 · Shape Key stage1 · stage2)을 정점 속성으로 담은 새 지오메트리 (원본·캐시는 그대로).
+ * 자식 메시 자체 배율은 넣고, 닫힌 눈의 밑 = y 0. top = 다 자란(stage2) 높이
+ */
+function sproutMorphGeometry(THREE, src) {
   const g = src.geometry.clone();
-  const morph = g.morphAttributes.position;
-  if (morph && morph.length) {
-    const k = morph.length - 1;                      // 마지막 키 (stage3) = 떡잎 둘 + 본잎 눈
-    const P = g.attributes.position, M = morph[k];
-    for (let i = 0; i < P.count; i++) {
-      if (g.morphTargetsRelative) P.setXYZ(i, P.getX(i) + M.getX(i), P.getY(i) + M.getY(i), P.getZ(i) + M.getZ(i));
-      else P.setXYZ(i, M.getX(i), M.getY(i), M.getZ(i));
+  const P = g.attributes.position, Nm = g.attributes.normal;
+  const mp = g.morphAttributes.position || [], mn = g.morphAttributes.normal || [];
+  const rel = g.morphTargetsRelative;
+  const shape = (base, list, k) => {
+    const out = new Float32Array(base.count * 3), M = list[k];
+    for (let i = 0; i < base.count; i++) {
+      for (let c = 0; c < 3; c++) {
+        const b = base.getComponent(i, c);
+        out[i * 3 + c] = M ? (rel ? b + M.getComponent(i, c) : M.getComponent(i, c)) : b;
+      }
     }
-    g.morphAttributes = {};
-    g.computeVertexNormals();
-  }
+    return out;
+  };
+  const p1 = shape(P, mp, 0), p2 = shape(P, mp, 1), n1 = shape(Nm, mn, 0), n2 = shape(Nm, mn, 1);
+  g.morphAttributes = {};
   src.updateMatrix();
-  if (!src.matrix.equals(new THREE.Matrix4())) {      // 자식 메시 자체 변환(씨앗 기준 위치)은 빼고 모양만
-    const s = new THREE.Vector3();
-    src.matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
-    g.scale(s.x, s.y, s.z);
+  const s = new THREE.Vector3();
+  src.matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
+  let minY = Infinity, top = -Infinity;
+  for (let i = 0; i < P.count; i++) {
+    P.setXYZ(i, P.getX(i) * s.x, P.getY(i) * s.y, P.getZ(i) * s.z);
+    minY = Math.min(minY, P.getY(i));
   }
+  for (const arr of [p1, p2]) for (let i = 0; i < P.count; i++) { arr[i * 3] *= s.x; arr[i * 3 + 1] *= s.y; arr[i * 3 + 2] *= s.z; }
+  for (let i = 0; i < P.count; i++) {
+    P.setY(i, P.getY(i) - minY);
+    p1[i * 3 + 1] -= minY;
+    p2[i * 3 + 1] -= minY;
+    top = Math.max(top, p2[i * 3 + 1]);
+  }
+  P.needsUpdate = true;
+  g.setAttribute('aP1', new THREE.BufferAttribute(p1, 3));
+  g.setAttribute('aP2', new THREE.BufferAttribute(p2, 3));
+  g.setAttribute('aN1', new THREE.BufferAttribute(n1, 3));
+  g.setAttribute('aN2', new THREE.BufferAttribute(n2, 3));
   g.computeBoundingBox();
-  g.translate(0, -g.boundingBox.min.y, 0);           // 밑 = 0
-  return g;
+  g.computeBoundingSphere();
+  return { geo: g, top };
 }
 
-/** 메시 표면 위 점 n개 (삼각형 넓이 비례) — matrix = 메시의 씨앗 루트 기준 변환 */
-function surfacePoints(mesh, matrix, n, rnd) {
-  const geo = mesh.geometry;
-  const pos = geo.attributes.position, idx = geo.index;
-  const tri = idx ? idx.count / 3 : pos.count / 3;
-  const vi = (t, k) => (idx ? idx.getX(t * 3 + k) : t * 3 + k);
-  const P = (i) => [pos.getX(i), pos.getY(i), pos.getZ(i)];
-  const cum = new Float64Array(tri);
-  let sum = 0;
-  for (let t = 0; t < tri; t++) {
-    const [a, b, c] = [P(vi(t, 0)), P(vi(t, 1)), P(vi(t, 2))];
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    sum += 0.5 * Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
-    cum[t] = sum;
-  }
-  const out = new Float32Array(n * 3);
-  const m = matrix.elements;
-  for (let i = 0; i < n; i++) {
-    const r = rnd() * sum;
-    let lo = 0, hi = tri - 1;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
-    const [a, b, c] = [P(vi(lo, 0)), P(vi(lo, 1)), P(vi(lo, 2))];
-    let u = rnd(), v = rnd();
-    if (u + v > 1) { u = 1 - u; v = 1 - v; }
-    const x = a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v;
-    const y = a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v;
-    const z = a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v;
-    out[i * 3] = m[0] * x + m[4] * y + m[8] * z + m[12];
-    out[i * 3 + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-    out[i * 3 + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-  }
-  return out;
-}
-
-/** 밭 둘레 판자 + 모서리 말뚝 + 그 위 눈 모자 — 메시 1개 (정점색) */
+/** 밭 둘레 판자 + 모서리 말뚝 + 그 위 눈 모자 — 메시 1개 (정점색). 눈 모자는 밑(aBot)에서 위로 uCap배 두꺼워짐 (쌓임) */
 function boardFrame(THREE, PL, X0, X1, Z0, Z1, land) {
   const B = PL.board;
   const parts = [];
   const cBoard = new THREE.Color(B.color), cSnow = new THREE.Color(B.snow);
-  const add = (w, h, d, x, y, z, col, ry = 0) => {
+  const add = (w, h, d, x, y, z, col, ry, cap) => {
     const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    g.deleteAttribute('uv');
     if (ry) g.rotateY(ry);
     g.translate(x, y, z);
-    const c = new Float32Array(g.attributes.position.count * 3);
+    const n = g.attributes.position.count;
+    const c = new Float32Array(n * 3);
     for (let i = 0; i < c.length; i += 3) { const s = 0.9 + 0.2 * Math.random(); c[i] = col.r * s; c[i + 1] = col.g * s; c[i + 2] = col.b * s; }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    g.setAttribute('aBot', new THREE.BufferAttribute(new Float32Array(n).fill(cap ? y - h / 2 : 0), 1));
+    g.setAttribute('aCap', new THREE.BufferAttribute(new Float32Array(n).fill(cap ? 1 : 0), 1));
     parts.push(g);
   };
   const y0 = Math.min(land.heightAt(X0, Z0), land.heightAt(X1, Z1), land.heightAt(X0, Z1), land.heightAt(X1, Z0)) - 0.06;
   const W = X1 - X0, D = Z1 - Z0, t = B.t, h = B.h + PL.raise;
   for (const [len, x, z, ry] of [[W + 2 * t, (X0 + X1) / 2, Z0 - t / 2, 0], [W + 2 * t, (X0 + X1) / 2, Z1 + t / 2, 0],
     [D, X0 - t / 2, (Z0 + Z1) / 2, Math.PI / 2], [D, X1 + t / 2, (Z0 + Z1) / 2, Math.PI / 2]]) {
-    add(len, h, t, x, y0 + h / 2, z, cBoard, ry);
-    add(len * 0.97, B.snowT, t + 0.05, x, y0 + h + B.snowT / 2 - 0.01, z, cSnow, ry);
+    add(len, h, t, x, y0 + h / 2, z, cBoard, ry, false);
+    add(len * 0.97, B.snowT, t + 0.05, x, y0 + h + B.snowT / 2 - 0.01, z, cSnow, ry, true);
   }
   for (const [x, z] of [[X0 - t / 2, Z0 - t / 2], [X1 + t / 2, Z0 - t / 2], [X0 - t / 2, Z1 + t / 2], [X1 + t / 2, Z1 + t / 2]]) {
-    add(B.post, B.postH + PL.raise, B.post, x, y0 + (B.postH + PL.raise) / 2, z, cBoard);
-    add(B.post + 0.06, B.snowT * 1.6, B.post + 0.06, x, y0 + B.postH + PL.raise + B.snowT * 0.7, z, cSnow);
+    add(B.post, B.postH + PL.raise, B.post, x, y0 + (B.postH + PL.raise) / 2, z, cBoard, 0, false);
+    add(B.post + 0.06, B.snowT * 1.6, B.post + 0.06, x, y0 + B.postH + PL.raise + B.snowT * 0.7, z, cSnow, 0, true);
   }
   const geo = mergeGeometries(parts);
   parts.forEach((g) => g.dispose());
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+  const u = { uCap: { value: 1 } };
+  mat.userData.u = u;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = 'attribute float aBot; attribute float aCap; uniform float uCap;\n' + sh.vertexShader.replace('#include <begin_vertex>', /* glsl */`
+      #include <begin_vertex>
+      if (aCap > 0.5) transformed.y = aBot + (transformed.y - aBot) * uCap;`);
+  };
+  mat.customProgramCacheKey = () => 'm12-frame';
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'm12_board_frame';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/**
+ * 폭설 눈발 (Points 하나): 점마다 상자 안 자리 + (빠르기 배율·크기·흔들림 위상·순번) — 누적 이동 uFall × 빠르기 배율을 더한 뒤
+ * 카메라 앞 상자(uCenter, uBox)로 감싸 돎(mod). 점 하나 = 화면에서 움직이는 방향으로 늘어난 줄기(노출 uBlur초). 안개만큼 흐려지고
+ * 카메라 바로 앞은 숨김. 잦아들면 순번 uKeep 위만 남고 느려짐
+ */
+function createSnowfall(THREE, SF, rnd) {
+  const n = SF.count;
+  const pos = new Float32Array(n * 3), r4 = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    pos[i * 3] = rnd(); pos[i * 3 + 1] = rnd(); pos[i * 3 + 2] = rnd();
+    r4[i * 4] = 0.75 + 0.5 * rnd(); r4[i * 4 + 1] = rnd(); r4[i * 4 + 2] = rnd(); r4[i * 4 + 3] = (i + 0.5) / n;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aR', new THREE.BufferAttribute(r4, 4));
+  const U = {
+    uBox: { value: new THREE.Vector3(...SF.box) }, uCenter: { value: new THREE.Vector3() }, uFall: { value: new THREE.Vector3() },
+    uTime: { value: 0 }, uKeep: { value: 1 }, uSize: { value: new THREE.Vector2(...SF.size) }, uScale: { value: 1 },
+    uNear: { value: SF.near }, uFogNear: { value: 2 }, uFogFar: { value: 30 },
+    uVel: { value: new THREE.Vector3() }, uViewport: { value: new THREE.Vector2(1, 1) }, uBlur: { value: SF.blur },
+    uSwirl: { value: SF.swirl }, uSwirlT: { value: 0 }, uSwirlK: { value: 1 },
+    uColor: { value: new THREE.Color(SF.color) }, uOpacity: { value: SF.opacity },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    vertexShader: /* glsl */`
+      attribute vec4 aR;
+      uniform vec3 uBox, uCenter, uFall, uVel; uniform vec2 uSize, uViewport;
+      uniform float uTime, uKeep, uScale, uNear, uFogNear, uFogFar, uBlur, uSwirl, uSwirlT, uSwirlK;
+      varying float vA; varying vec2 vDir; varying float vL; varying float vR;
+      void main() {
+        float ang = aR.z * 6.2831;
+        vec3 own = vec3(cos(ang), 0.35 * sin(ang * 1.7), sin(ang)) * uSwirl;   // 눈송이마다 조금씩 다른 흩날림 (비처럼 나란한 줄이 되지 않게)
+        vec3 w = position * uBox + uFall * aR.x + own * uSwirlT;
+        w.x += sin(uTime * 1.7 + aR.z * 6.2831) * 0.22;           // 눈송이 나풀거림
+        w.z += cos(uTime * 1.3 + aR.z * 4.0) * 0.18;
+        vec3 wp = uCenter + mod(w - uCenter, uBox) - 0.5 * uBox;
+        vec4 mv = viewMatrix * vec4(wp, 1.0);
+        float depth = -mv.z;
+        vA = step(aR.w, uKeep) * (1.0 - smoothstep(uFogNear, uFogFar, depth)) * smoothstep(uNear, uNear + 1.2, depth);
+        gl_Position = projectionMatrix * mv;
+        // 빠르게 떨어지는 눈 = 화면에서 움직이는 방향으로 늘어난 줄기 (짧은 노출 시간 uBlur 동안 지나간 거리)
+        vec4 c1 = projectionMatrix * viewMatrix * vec4(wp - (uVel * aR.x + own * uSwirlK) * uBlur, 1.0);
+        vec2 dpx = c1.w > 0.01 && gl_Position.w > 0.01 ? (gl_Position.xy / gl_Position.w - c1.xy / c1.w) * 0.5 * uViewport : vec2(0.0);
+        float L = length(dpx);
+        float sz = mix(uSize.x, uSize.y, aR.y * aR.y) * uScale / max(depth, 0.1);
+        float ps = max(sz + L, 1.0);
+        float k = min(1.0, 44.0 / ps);
+        vDir = L > 0.001 ? dpx / L : vec2(0.0, 1.0);
+        vL = L / ps;
+        vR = 0.5 * sz / ps;
+        vA *= mix(1.0, 0.55, clamp(vL, 0.0, 1.0));
+        gl_PointSize = vA > 0.01 ? ps * k : 0.0;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor; uniform float uOpacity;
+      varying float vA; varying vec2 vDir; varying float vL; varying float vR;
+      void main() {
+        vec2 q = gl_PointCoord - 0.5; q.y = -q.y;
+        float t = clamp(dot(q, vDir), -0.5 * vL, 0.5 * vL);
+        float d = length(q - vDir * t);
+        float a = 1.0 - smoothstep(vR * 0.35, vR, d);
+        if (a <= 0.0) discard;
+        gl_FragColor = vec4(uColor, a * vA * uOpacity);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.name = 'm12_snowfall';
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  const dir = new THREE.Vector3();
+  return {
+    points, U,
+    update(dt, t, camera, calm, fog) {
+      const gust = 1 + SF.gust * Math.sin(t * 0.7) * Math.sin(t * 0.23 + 1.3);
+      const sp = lerp(1, SF.calmSpeed, calm);
+      U.uVel.value.set(SF.wind[0] * gust * sp, -SF.fall * sp, SF.wind[1] * gust * sp);
+      U.uFall.value.addScaledVector(U.uVel.value, dt);
+      U.uSwirlT.value += sp * dt;
+      U.uSwirlK.value = sp;
+      U.uTime.value = t;
+      U.uKeep.value = lerp(1, SF.calmKeep, calm);
+      camera.getWorldDirection(dir);
+      U.uCenter.value.copy(camera.position).addScaledVector(dir, SF.ahead);
+      U.uFogNear.value = fog.near;
+      U.uFogFar.value = Math.max(fog.far, 30);
+    },
+  };
 }
 
 // =====================================================================================
@@ -681,11 +799,11 @@ const STATE_GLSL = /* glsl */`
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }`;
 
-/** 눈 덮개: 두께 = M으로 줄어듦(경계가 비탈), M ≥ 경계면 버림(흙), 경계 바로 앞 = 젖은 물기, 반응 앞(V) = 새벽빛 */
-function snowMaterial(THREE, SN, stateU, RD) {
-  const mat = new THREE.MeshStandardMaterial({ color: SN.color, roughness: SN.roughness, metalness: 0, emissive: SN.nightColor, emissiveIntensity: SN.nightGlow });
+/** 눈 덮개: 두께 uThick(쌓임) = M으로 줄어듦(경계가 비탈), M ≥ 경계면 버림(흙), 경계 바로 앞 = 젖은 물기, 반응 앞(V) = 물듦 */
+function snowMaterial(THREE, SN, PI, stateU, RD) {
+  const mat = new THREE.MeshStandardMaterial({ color: SN.color, roughness: SN.roughness, metalness: 0, emissive: SN.stormColor, emissiveIntensity: SN.stormGlow });
   const u = {
-    uThick: { value: SN.thick }, uTh: { value: RD.melted }, uAll: { value: 0 }, uRim: { value: SN.rim },
+    uThick: { value: PI.thick[0] }, uTh: { value: RD.melted }, uRim: { value: SN.rim },
     uWet: { value: new THREE.Color(SN.wet) }, uWetRough: { value: SN.wetRough },
     uFront: { value: new THREE.Color(SN.front[0]) }, uFrontAmt: { value: SN.frontAmt },
     uDrift: { value: SN.drift },
@@ -694,13 +812,12 @@ function snowMaterial(THREE, SN, stateU, RD) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, stateU, u);
     sh.vertexShader = STATE_GLSL + /* glsl */`
-      uniform float uThick, uTh, uAll, uDrift;
+      uniform float uThick, uTh, uDrift;
       varying vec2 vRdUv;
       float m12h(vec2 uv) {                    // 눈 두께 (질척하면 얇아짐) + 바람에 쌓인 잔물결
-        float th = mix(uTh, -0.02, uAll);
         vec2 q = vec2(uv.x / uBox.z, uv.y / uBox.w);
         float drift = uDrift * (sin(q.x * 2.3 + q.y * 1.1) * sin(q.y * 3.1 - q.x * 0.7) + 0.5 * sin(q.x * 5.3 - q.y * 4.1));
-        return (uThick + drift) * (1.0 - smoothstep(th * 0.3, th, m12melt(uv)));
+        return (uThick + drift) * (1.0 - smoothstep(uTh * 0.3, uTh, m12melt(uv)));
       }
     ` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', /* glsl */`
@@ -714,16 +831,15 @@ function snowMaterial(THREE, SN, stateU, RD) {
         vec3 transformed = vec3(position);
         transformed.y += m12h0;`);
     sh.fragmentShader = STATE_GLSL + /* glsl */`
-      uniform float uTh, uAll, uRim, uWetRough, uFrontAmt;
+      uniform float uTh, uRim, uWetRough, uFrontAmt;
       uniform vec3 uWet, uFront;
       varying vec2 vRdUv;
     ` + sh.fragmentShader
       .replace('#include <color_fragment>', /* glsl */`
         #include <color_fragment>
         float m12m = m12melt(vRdUv);
-        float m12th = mix(uTh, -0.02, uAll);
-        if (m12m >= m12th) discard;
-        float m12rim = smoothstep(m12th - uRim, m12th, m12m);
+        if (m12m >= uTh) discard;
+        float m12rim = smoothstep(uTh - uRim, uTh, m12m);
         float m12v = m12at(vRdUv).y;
         diffuseColor.rgb = mix(diffuseColor.rgb, uFront, clamp(m12v * 2.4, 0.0, 1.0) * uFrontAmt * (1.0 - m12rim));
         diffuseColor.rgb = mix(diffuseColor.rgb, uWet, m12rim * 0.85);`)
@@ -735,27 +851,44 @@ function snowMaterial(THREE, SN, stateU, RD) {
   return mat;
 }
 
-/** 새싹: 그 칸이 녹은 시각 T부터 grow초 동안 easeOutBack으로 돋음, 갓 돋은 끝은 금빛 */
-function sproutMaterial(THREE, src, SP, stateU, top) {
+/**
+ * 작은 새싹: 그 칸이 녹은 시각 T부터 grow초 동안 3월과 같은 자람(닫힌 눈이 흙을 밀고 올라옴 → 떡잎 펼침 → 떡잎 둘 + 본잎 눈) —
+ * 세 모양을 정점 속성으로 섞음(GPU, CPU 0). 갓 돋은 끝은 금빛, 큰 새싹 둘레(uHero, clear)는 비움
+ */
+function sproutMaterial(THREE, src, SP, CV, HE, stateU, top) {
   const mat = src.clone();
   if (mat.emissive) { mat.emissive.copy(mat.color); mat.emissiveIntensity = SP.emissive; }
-  const u = { uGrow: { value: SP.grow }, uTipCol: { value: new THREE.Color(SP.tip) }, uTipGlow: { value: SP.tipGlow }, uTop: { value: top } };
+  const u = {
+    uGrow: { value: SP.grow }, uSink: { value: SP.sink }, uTipCol: { value: new THREE.Color(SP.tip) }, uTipGlow: { value: SP.tipGlow }, uTop: { value: top },
+    uCurve: { value: new THREE.Vector4(CV.open[0], CV.open[1], CV.grow[0], CV.grow[1]) },
+    uHero: { value: new THREE.Vector3(1e4, 0, 1e4) }, uHeroClear: { value: HE.clear },
+  };
+  mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, stateU, u);
     sh.vertexShader = STATE_GLSL + /* glsl */`
-      uniform float uGrow, uTop;
+      attribute vec3 aP1; attribute vec3 aP2; attribute vec3 aN1; attribute vec3 aN2;
+      uniform float uGrow, uSink, uTop, uHeroClear; uniform vec4 uCurve; uniform vec3 uHero;
       varying float vTipGlow;
-    ` + sh.vertexShader.replace('#include <begin_vertex>', /* glsl */`
-        #include <begin_vertex>
+      float m12io(float k) { return k < 0.5 ? 2.0 * k * k : 1.0 - pow(-2.0 * k + 2.0, 2.0) / 2.0; }
+    ` + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', /* glsl */`
         vec3 m12ip = vec3(instanceMatrix[3]);
         float m12tb = m12at(m12uv(m12ip.xz)).w;
-        float m12k = m12tb < 0.0 ? 0.0 : clamp((uTime - m12tb) / uGrow, 0.0, 1.0);
-        float m12b = m12k - 1.0;
-        float m12e = m12k <= 0.0 ? 0.0 : 1.0 + 2.70158 * m12b * m12b * m12b + 1.70158 * m12b * m12b;
-        transformed *= max(m12e, 0.0001);
-        transformed.x += sin(uTime * 1.1 + m12ip.x * 3.0 + m12ip.z * 2.0) * 0.06 * position.y * m12e;   // 새벽 바람
-        float m12hy = clamp(position.y / uTop, 0.0, 1.0);
-        vTipGlow = m12k > 0.0 ? m12hy * m12hy * exp(-max(uTime - m12tb, 0.0) * 1.2) : 0.0;`);
+        float m12p = m12tb < 0.0 ? 0.0 : clamp((uTime - m12tb) / uGrow, 0.0, 1.0) * uCurve.w;   // 3월 진행 0..grow[1]
+        float m12s0 = 1.0 - pow(1.0 - clamp(m12p / uCurve.x, 0.0, 1.0), 3.0);
+        float m12w1, m12w2;
+        if (m12p <= uCurve.z) { m12w1 = m12io(clamp((m12p - uCurve.x) / (uCurve.y - uCurve.x), 0.0, 1.0)); m12w2 = 0.0; }
+        else { float m12k = m12io(clamp((m12p - uCurve.z) / (uCurve.w - uCurve.z), 0.0, 1.0)); m12w1 = 1.0 - m12k; m12w2 = m12k; }
+        float m12w0 = 1.0 - m12w1 - m12w2;
+        float m12on = (m12tb < 0.0 || distance(m12ip.xz, uHero.xz) < uHeroClear) ? 0.0 : 1.0;
+        vec3 objectNormal = normalize(normal * m12w0 + aN1 * m12w1 + aN2 * m12w2);`)
+      .replace('#include <begin_vertex>', /* glsl */`
+        vec3 transformed = (position * m12w0 + aP1 * m12w1 + aP2 * m12w2) * max((0.3 + 0.7 * m12s0) * m12on, 0.0001);
+        transformed.y -= uSink * (1.0 - m12s0);
+        transformed.x += sin(uTime * 1.1 + m12ip.x * 3.0 + m12ip.z * 2.0) * 0.05 * transformed.y;   // 바람
+        float m12hy = clamp(transformed.y / uTop, 0.0, 1.0);
+        vTipGlow = m12tb < 0.0 ? 0.0 : m12hy * m12hy * exp(-max(uTime - m12tb, 0.0) * 1.0);`);
     sh.fragmentShader = /* glsl */`
       uniform vec3 uTipCol; uniform float uTipGlow;
       varying float vTipGlow;
@@ -765,55 +898,6 @@ function sproutMaterial(THREE, src, SP, stateU, top) {
   };
   mat.customProgramCacheKey = () => 'm12-sprout';
   return mat;
-}
-
-/**
- * 새싹 끝 빛 점 → 씨앗 (Shape Morphing, works/m12.js tipMaterial을 상태 텍스처로). position = 새싹 끝(다 자랐을 때),
- * aSeedP = 씨앗 표면 점(씨앗 가운데 기준), aR = 난수. uG = 모임 시작 뒤 시각(−1 = 아직):
- * 점마다 조금씩 늦게 호를 그리며 날아올라 → 큰 씨앗 모양(돌며) → 밭 가운데로 내려앉아 작아짐
- */
-function tipMaterial(THREE, stateU, MU) {
-  return new THREE.ShaderMaterial({
-    uniforms: { ...stateU, ...MU },
-    vertexShader: STATE_GLSL + /* glsl */`
-      attribute vec3 aSeedP; attribute float aR;
-      uniform float uG, uBig, uSmall, uArc, uGrow, uScale, uSize;
-      uniform vec3 uHover, uPlant; uniform vec4 uGT;
-      varying float vI;
-      void main() {
-        float tb = m12at(m12uv(position.xz)).w;
-        float born = tb < 0.0 ? 0.0 : clamp((uTime - tb) / uGrow, 0.0, 1.0);
-        vec3 p = position;
-        float i = born * (0.22 + 0.15 * sin(uTime * 2.0 + aR * 50.0));
-        float sz = 1.0;
-        if (uG >= 0.0) {
-          float kL = smoothstep(0.0, uGT.x - uGT.w, uG - aR * uGT.w);
-          float kD = smoothstep(uGT.y, uGT.z, uG);
-          float ang = uTime * 0.6;
-          vec3 sp = vec3(cos(ang) * aSeedP.x + sin(ang) * aSeedP.z, aSeedP.y, -sin(ang) * aSeedP.x + cos(ang) * aSeedP.z);
-          vec3 c = mix(uHover, uPlant, kD * kD);
-          vec3 seedPos = c + sp * mix(uBig, uSmall, kD);
-          float e = kL * kL * (3.0 - 2.0 * kL);
-          p = mix(p, seedPos, e) + vec3(0.0, sin(3.14159 * kL) * uArc * (0.6 + 0.8 * aR), 0.0);
-          i = mix(i, 1.0, smoothstep(0.0, 0.2, kL)) * (1.0 - smoothstep(uGT.z - 0.4, uGT.z, uG));
-          sz = mix(1.0, 1.4, kL) * mix(1.0, 0.5, kD);
-        }
-        vI = i;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = vI > 0.002 ? min(uSize * sz * uScale / max(-mv.z, 0.3), 32.0) : 0.0;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */`
-      uniform vec3 uColor; uniform float uOpacity;
-      varying float vI;
-      void main() {
-        float d = length(gl_PointCoord - 0.5) * 2.0;
-        float a = smoothstep(1.0, 0.0, d); a *= a;
-        gl_FragColor = vec4(uColor, a * vI * uOpacity);
-        #include <colorspace_fragment>
-      }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  });
 }
 
 function glowTexture(THREE) {
