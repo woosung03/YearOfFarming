@@ -50,6 +50,26 @@
 //   mergeClumps(THREE, clumpGeo, items) → BufferGeometry  잎 뭉치 여럿을 하나로 (정점색 = 뭉치 정점색 × item.color).
 //         items = [{ pos, rot:[x,y,z], scale:[x,y,z], color, size, track? }] · track = { pts:[4 × [x,y,z]], born, dur }이 하나라도 있으면
 //         aT0..aT3(vec3) · aLeafG(vec4: born, dur, size, 0) — 셰이더가 자라는 가지 끝을 따라 뭉치를 옮기고 키움 (6월)
+//
+// 피드백 2라운드 추가 (사용자 2026-12-10 "이전 달 상태 → 이 달 상태로 변해야" — 착지 = 앞 달 끝 → intro.k로 이 달, 위 계약은 그대로):
+//   treeBend(skel, { age, scale, lean, leanAz })  → treeAt이 쓰는 휨 함수 (밑동 → 위로 갈수록 leanAz 쪽, 셰이더 밖 CPU 계산용)
+//   밭 작은 나무 자람 셰이더 (1라운드 6월 FIELD_* → 여기로, 4·5·6월 공용):
+//   fieldGrowUniforms(THREE, { age0, age1, scale0, scale1, tint, tintLum }) → U  uFGrow 0..1 (그루마다 aLag 늦음) → 나이 age0 → age1 ·
+//         템플릿 배율 scale0 → scale1 · uFDroop · uFTint/uFTintK(잎 색 = tint × 밝기 / tintLum 쪽으로 섞기)
+//   patchFieldGrow(sh, U, kind, depth)  kind = 'bark' | 'clump' — 다른 onBeforeCompile 안에서 마지막에 부름(begin_vertex 바로 뒤 = 먼저 돎)
+//   fieldGrowMaterial(mat, U, kind, key) → mat (onBeforeCompile + 캐시 키 `${key}_${kind}`) · fieldGrowDepth(THREE, U, kind, key) → 그림자 재질
+//   fieldGrowBranches(THREE, skel, tOpt, { age0, age1, radial, minR, extend }) → { geo, segs }  나이 age1 모습 템플릿 + aGrow
+//         (age1에서 걸친 마디는 dur × 드러난 비율 → uFGrow 1 = 정지 모습과 같음)
+//   clumpTrack(skel, sg, t, off, age1) · clumpTrackChain(skel, bySkel, sg, t, off, age1, t0) → mergeClumps item.track
+//         (Chain = 나이 t0부터 밑동 → 그 자리까지 조상 마디 사슬 앞머리를 따라 — 어린 가지 끝에 모였다 갈라짐)
+//   segParam(sg, p) → 0..1 마디 위 자리 · fieldLag(THREE, n, [a, b], seed) → { arr, attr() } 그루마다 aLag
+//   bakeSprout(THREE, root) → BufferGeometry  m03_sprout 끝 모양(Shape Key stage2)을 구움 (4월 착지 = 3월 새싹 대역)
+//   덩굴 (5월 주인공·밭 덩굴 → 여기로, 5·6월 공용):
+//   buildPath(chain, step) · pathPoint(path, s, th, off, out, dir) — 가지 사슬을 따라 감아 오르는 길 · VINE_LEAF_POS/IDX 하트 잎
+//   vineGeometry(THREE, segs, skel, FV, V, TC, groundY, rand, { s0, heightAt, lag }) → BufferGeometry  미리 만든 나선 덩굴
+//         (정점색 + aVine(vec2: 뿌리 0 → 끝 1, 줄기마다 늦음))
+//   vineMaterial(THREE, { grow, key, dead }) → mat  userData.U = { uVineK 드러남/걷힘, uVineRev 0 뿌리부터 드러남 · 1 끝부터 걷힘,
+//         uVineWither 시든 색 섞기, uVineDead } — InstancedMesh(aLag 필요). grow = fieldGrowUniforms → 나무와 같이 커짐
 const STATES = ['fresh', 'dry', 'dead'];
 
 function pickState(state) {
@@ -423,15 +443,7 @@ export function treeAt(skel, opts) {
     const p = segs[i].parent;
     if (p >= 0) tips[p] += tips[i];
   }
-  // 휨: 높이 y에서 각 lean × (y / H)^1.4 만큼 leanAz 방향으로 (밑동 기준 회전)
-  let H = 0;
-  for (let i = 0; i < n; i++) if (vis[i] > 0) H = Math.max(H, segs[i].b[1]);
-  const ax = [-Math.sin(leanAz), 0, Math.cos(leanAz)];          // 회전축 (수평, 기우는 방향에 수직)
-  const bendP = (p) => {
-    let v = p;
-    if (lean) v = rotate(p, ax, -lean * Math.min(1, Math.max(0, p[1]) / Math.max(H, 1e-6)) ** 1.4);
-    return [v[0] * scale, v[1] * scale, v[2] * scale];
-  };
+  const bendP = treeBend(skel, { age, scale, lean, leanAz });
   for (let i = 0; i < n; i++) {
     const f = vis[i];
     if (f <= 0) continue;
@@ -443,6 +455,21 @@ export function treeAt(skel, opts) {
     out.push({ a: bendP(s.a), b: bendP(b), r: r * scale, depth: s.depth, tips: tips[i], end: !kid[i], i });
   }
   return out;
+}
+
+/**
+ * (피드백 2라운드) treeAt과 같은 휨·배율: 골격 좌표 p → 그린 좌표 (밑동 원점). 높이 y에서 lean × (y / H)^1.4 만큼 leanAz 방향으로
+ * (밑동 기준 회전, H = 나이 age까지 드러난 마디 끝 높이 최대). 잎 뭉치를 자라는 가지에 붙여 옮길 때
+ */
+export function treeBend(skel, { age, scale = 1, lean = 0, leanAz = 0 }) {
+  let H = 0;
+  for (const s of skel.segs) if (age > s.born) H = Math.max(H, s.b[1]);
+  const ax = [-Math.sin(leanAz), 0, Math.cos(leanAz)];          // 회전축 (수평, 기우는 방향에 수직)
+  return (p) => {
+    let v = p;
+    if (lean) v = rotate(p, ax, -lean * Math.min(1, Math.max(0, p[1]) / Math.max(H, 1e-6)) ** 1.4);
+    return [v[0] * scale, v[1] * scale, v[2] * scale];
+  };
 }
 
 /**
@@ -694,4 +721,406 @@ export function mergeClumps(THREE, clumpGeo, items) {
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeBoundingSphere();
   return geo;
+}
+
+// ---------- 피드백 2라운드 (사용자 2026-12-10 ★): 이전 달 → 이 달 — 밭 작은 나무가 셰이더로 자람 (4·5·6월 공용) ----------
+// 1라운드 6월 것(m06.js FIELD_*)을 옮겨 4·5월도 씀. CPU = uniform 몇 개 (인스턴스 수십 그루 × 마디 수백 개를 다시 쓰지 않음).
+//   U = fieldGrowUniforms(o): uFGrow 0 → 1 (그루마다 aLag만큼 늦게) 동안 나이 uFAge0 → uFAge1 · 배율 uFScale0 → uFScale1 (템플릿 기준)
+//       uFDroop = 잎 처짐 (6월 밤) · uFTint·uFTintK·uFTintLum = 잎 색을 uFTint 쪽으로 (밝기 비율은 남김, 0 = 그대로)
+const FIELD_PARS = /* glsl */`
+  attribute float aLag;
+  uniform float uFGrow, uFAge0, uFAge1, uFScale0, uFScale1, uFDroop;
+  float fieldG() { return clamp((uFGrow - aLag) / max(1.0 - aLag, 1e-3), 0.0, 1.0); }`;
+const FIELD_BARK = /* glsl */`
+  { float g = fieldG(); float age = mix(uFAge0, uFAge1, g);
+    float f = clamp((age - aGrow.y) / aGrow.z, 0.0, 1.0);
+    vec3 axisP = mix(aSegA, aSegB, aGrow.x);
+    float rk = f > 0.0 ? mix(aGrow.w, 1.0, g) * (0.4 + 0.6 * f) : 0.0;     // 자라는 끝은 가늘게, 어릴 땐 굵기도 어리게
+    transformed = aSegA + (aSegB - aSegA) * (aGrow.x * f) + (transformed - axisP) * rk;
+    transformed *= mix(uFScale0, uFScale1, g); }`;
+const FIELD_CLUMP = /* glsl */`
+  { float g = fieldG(); float age = mix(uFAge0, uFAge1, g);
+    float s = clamp((age - aLeafG.x) / aLeafG.y, 0.0, 1.0) * 3.0;           // 자라는 가지 끝을 따라 (점 4개 = 구간 3개)
+    vec3 tip = s < 1.0 ? mix(aT0, aT1, s) : (s < 2.0 ? mix(aT1, aT2, s - 1.0) : mix(aT2, aT3, s - 2.0));
+    float gs = age > aLeafG.x ? 0.3 + 0.7 * s / 3.0 : 0.0;
+    vec3 loc = (transformed - aT3) * gs;
+    loc.y *= 1.0 - 0.3 * uFDroop;                                            // 밤: 처짐 (6월 주인공 뭉치와 같은 방향)
+    transformed = tip + loc - vec3(0.0, uFDroop * 0.35 * aLeafG.z * gs, 0.0);
+    transformed *= mix(uFScale0, uFScale1, g); }`;
+
+/** 머리 주석 참고. 같은 객체를 가지·잎·그림자 재질이 같이 씀 (값만 바꿈) */
+export function fieldGrowUniforms(THREE, { age0, age1, scale0 = 1, scale1 = 1, tint = null, tintLum = 0.35 }) {
+  return {
+    uFGrow: { value: 0 }, uFAge0: { value: age0 }, uFAge1: { value: age1 }, uFScale0: { value: scale0 }, uFScale1: { value: scale1 },
+    uFDroop: { value: 0 }, uFTint: { value: new THREE.Color(tint ?? '#FFFFFF') }, uFTintK: { value: 0 }, uFTintLum: { value: tintLum },
+  };
+}
+
+/**
+ * 셰이더 패치만 (다른 onBeforeCompile 안에서). kind = 'bark'(mergeBranches grow) | 'clump'(mergeClumps track).
+ * 다른 패치의 begin_vertex·color_fragment 덧붙임 **뒤에** 부르면 그보다 먼저 들어감 (자란 자리·바뀐 색을 그 패치가 씀).
+ * depth = 그림자 깊이 재질 (색 패치 없음)
+ */
+export function patchFieldGrow(sh, U, kind, depth = false) {
+  Object.assign(sh.uniforms, U);
+  const attrs = kind === 'bark' ? 'attribute vec3 aSegA, aSegB; attribute vec4 aGrow;' : 'attribute vec3 aT0, aT1, aT2, aT3; attribute vec4 aLeafG;';
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>\n${FIELD_PARS}\n${attrs}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${kind === 'bark' ? FIELD_BARK : FIELD_CLUMP}`);
+  if (kind === 'clump' && !depth) {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uFTint; uniform float uFTintK, uFTintLum;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, uFTint * dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) / uFTintLum, uFTintK);`);
+  }
+}
+
+/** 재질 하나를 자라는 밭 나무용으로 (잎 뭉치면 법선 패치도). key = 프로그램 캐시 이름 앞부분 (달마다) */
+export function fieldGrowMaterial(mat, U, kind, key) {
+  mat.onBeforeCompile = (sh) => {
+    if (kind === 'clump') patchClumpNormal(sh);
+    patchFieldGrow(sh, U, kind);
+  };
+  mat.customProgramCacheKey = () => `${key}_${kind}`;
+  return mat;
+}
+
+/** 그림자 깊이 재질 (자란 만큼만 그림자) — mesh.customDepthMaterial. 장면 추적기가 못 보므로 만든 쪽이 dispose */
+export function fieldGrowDepth(THREE, U, kind, key) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = (sh) => patchFieldGrow(sh, U, kind, true);
+  m.customProgramCacheKey = () => `${key}_${kind}_depth`;
+  return m;
+}
+
+/**
+ * 자라는 밭 나무 가지 템플릿: treeAt(age1) 마디를 mergeBranches(grow)로 — 나이 age1에서 걸친 마디는 dur을 드러난 비율만큼 줄여
+ * uFGrow = 1일 때 1라운드 정지 모습과 같음. r0 = 나이 age0 굵기 비율. returns { geo, segs (treeAt age1 결과) }
+ */
+export function fieldGrowBranches(THREE, skel, tOpt, { age0, age1, radial = 5, minR = 0, extend = 0 }) {
+  const segs = treeAt(skel, { ...tOpt, age: age1 });
+  const r0 = new Map(treeAt(skel, { ...tOpt, age: age0 }).map((sg) => [sg.i, sg.r]));
+  const rr = (r) => Math.max(minR, r);
+  const geo = mergeBranches(THREE, segs, {
+    radial, minR, extend,
+    grow: (sg) => {
+      const S = skel.segs[sg.i];
+      const vis = Math.min(1, Math.max(1e-3, (age1 - S.born) / S.dur));
+      return [S.born, S.dur * vis, Math.min(1, rr(r0.get(sg.i) ?? 0) / rr(sg.r))];
+    },
+  });
+  return { geo, segs };
+}
+
+/**
+ * 잎 뭉치 하나를 자라는 가지에 붙이는 track (mergeClumps item.track): 마디 sg(treeAt age1 결과)의 비율 t 자리 + off로
+ * 마디가 그 자리까지 자라는 동안 밑에서 따라 올라감. age1 = 템플릿 나이 (fieldGrowBranches와 같게)
+ */
+export function clumpTrack(skel, sg, t, off, age1) {
+  const S = skel.segs[sg.i];
+  const vis = Math.min(1, Math.max(1e-3, (age1 - S.born) / S.dur));
+  const at = (k) => [
+    sg.a[0] + (sg.b[0] - sg.a[0]) * t * k + off[0],
+    sg.a[1] + (sg.b[1] - sg.a[1]) * t * k + off[1],
+    sg.a[2] + (sg.b[2] - sg.a[2]) * t * k + off[2],
+  ];
+  return { pts: [at(0), at(1 / 3), at(2 / 3), at(1)], born: S.born, dur: Math.max(1e-3, S.dur * vis * t) };
+}
+
+/**
+ * 위와 같지만 밑동부터: 시각 t0에 줄기 끝에서 돋아, 자라는 가지 끝(성장 앞머리)을 따라 밑동 → 마디 sg의 비율 t 자리까지 옮겨 감
+ * (어린 나무 때도 잎이 달림 — 어린 나무 끝에 모인 뭉치가 가지가 뻗으며 갈라짐). bySkel = Map(skel index → treeAt age1 결과 마디).
+ * track 점 4개 = 시각 t0 … (자리에 닿는 시각)을 3등분한 시각의 앞머리 자리
+ */
+export function clumpTrackChain(skel, bySkel, sg, t, off, age1, t0) {
+  const chain = [];
+  for (let i = sg.i; i >= 0; i = skel.segs[i].parent) chain.unshift(bySkel.get(i));
+  const S = skel.segs[sg.i];
+  const vis = (i) => Math.min(1, Math.max(1e-3, (age1 - skel.segs[i].born) / skel.segs[i].dur));
+  const tA = S.born + S.dur * vis(sg.i) * t;
+  if (tA <= t0 + 1e-3 || chain.some((c) => !c)) return clumpTrack(skel, sg, t, off, age1);
+  const front = (T) => {
+    for (let k = chain.length - 1; k >= 0; k--) {
+      const c = chain[k], s = skel.segs[c.i];
+      if (T <= s.born && k > 0) continue;
+      const f = Math.min(k === chain.length - 1 ? t : 1, Math.max(0, (T - s.born) / (s.dur * vis(c.i))));
+      return [0, 1, 2].map((j) => c.a[j] + (c.b[j] - c.a[j]) * f + off[j]);
+    }
+    return null;
+  };
+  const d = (tA - t0) / 3;
+  return { pts: [front(t0), front(t0 + d), front(t0 + 2 * d), front(tA)], born: t0, dur: tA - t0 };
+}
+
+/** 점 p가 마디 sg(a → b) 위 어디쯤인지 (0..1, 투영) */
+export function segParam(sg, p) {
+  const dx = sg.b[0] - sg.a[0], dy = sg.b[1] - sg.a[1], dz = sg.b[2] - sg.a[2];
+  const l2 = dx * dx + dy * dy + dz * dz;
+  if (l2 < 1e-12) return 1;
+  return Math.min(1, Math.max(0, ((p[0] - sg.a[0]) * dx + (p[1] - sg.a[1]) * dy + (p[2] - sg.a[2]) * dz) / l2));
+}
+
+/** 그루마다 늦게 자라는 정도 (InstancedBufferAttribute aLag, 0..1) — 값 배열도 돌려줌 (CPU 쪽 새싹 등) */
+export function fieldLag(THREE, n, [a, b], seed) {
+  const rand = rng32(seed);
+  const arr = new Float32Array(n);
+  for (let i = 0; i < n; i++) arr[i] = a + rand() * (b - a);
+  return { arr, attr: () => new THREE.InstancedBufferAttribute(arr.slice(), 1) };
+}
+
+/**
+ * 3월 새싹(m03_sprout) 끝 모습(stage2 = 떡잎 둘 + 본잎 눈)을 구운 geometry — Shape Key 없이 (4월 착지 대역).
+ * root = loadSeed 결과. 밑동 = 원점 (가로 가운데, 바닥 y 0). 없으면 null
+ */
+export function bakeSprout(THREE, root) {
+  const sprout = root.getObjectByName('m03_sprout');
+  if (!sprout?.isMesh) return null;
+  root.updateMatrixWorld(true);
+  const src = sprout.geometry;
+  const g = new THREE.BufferGeometry();
+  const rel = src.morphTargetsRelative;
+  for (const name of ['position', 'normal']) {
+    const base = src.attributes[name];
+    if (!base) continue;
+    const out = new Float32Array(base.count * 3);
+    const m = src.morphAttributes[name]?.[1];                // stage2
+    for (let i = 0; i < base.count; i++) {
+      for (let c = 0; c < 3; c++) {
+        const b = base.getComponent(i, c);
+        out[i * 3 + c] = m ? (rel ? b + m.getComponent(i, c) : m.getComponent(i, c)) : b;
+      }
+    }
+    g.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  if (src.attributes.uv) g.setAttribute('uv', src.attributes.uv.clone());
+  if (src.index) g.setIndex(src.index.clone());
+  g.applyMatrix4(sprout.matrixWorld);
+  if (g.attributes.normal) g.normalizeNormals(); else g.computeVertexNormals();
+  g.computeBoundingBox();
+  const bb = g.boundingBox;
+  g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+// ---------- 피드백 2라운드 (사용자 2026-12-10 ★): 감긴 덩굴 — 5월 m05.js에서 옮김 (5월 주인공 DG 감기 · 밭 덩굴 · 6월 걷히는 덩굴 대역) ----------
+//   buildPath(chain, step) → { P, N, B, R, n, step, len }  마디 사슬 → 감는 길 (평행 이동 틀)
+//   pathPoint(path, s, th, off, out, dir?) → out  길 위 s, 각 θ, 바깥 여유 off 자리 (+ 바깥 방향)
+//   vineGeometry(THREE, segs, skel, FV, V, TC, groundY, rand, opts) → BufferGeometry  (아래 주석)
+//   vineMaterial(THREE, { grow, key }) → MeshStandardMaterial  aVine로 드러남·걷힘 + 시듦 (U = .userData.U)
+const vClamp01 = (k) => Math.min(1, Math.max(0, k));
+const vLerp = (a, b, k) => a + (b - a) * k;
+
+/** 감는 길: 마디 사슬(밑동 → 끝)을 step 간격으로 다시 뽑고 평행 이동 틀(N, B) — 나선 자리 = P + (cosθ N + sinθ B)(r + 덩굴 r) */
+export function buildPath(chain, step) {
+  const pts = [chain[0].a, ...chain.map((s) => s.b)];
+  const rs = [chain[0].r, ...chain.map((s) => s.r)];
+  const cum = [0];
+  for (let k = 1; k < pts.length; k++) {
+    cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]));
+  }
+  const len = cum[cum.length - 1];
+  const n = Math.max(2, Math.ceil(len / step) + 1);
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), B = new Float32Array(n * 3), R = new Float32Array(n);
+  let seg = 1;
+  for (let k = 0; k < n; k++) {
+    const s = Math.min(len, k * step);
+    while (seg < pts.length - 1 && cum[seg] < s) seg++;
+    const f = vClamp01((s - cum[seg - 1]) / Math.max(1e-6, cum[seg] - cum[seg - 1]));
+    for (let c = 0; c < 3; c++) P[k * 3 + c] = vLerp(pts[seg - 1][c], pts[seg][c], f);
+    R[k] = vLerp(rs[seg - 1], rs[seg], f);
+  }
+  // 평행 이동 틀
+  let nx = 1, ny = 0, nz = 0;
+  for (let k = 0; k < n; k++) {
+    const k0 = Math.max(0, k - 1), k1 = Math.min(n - 1, k + 1);
+    let tx = P[k1 * 3] - P[k0 * 3], ty = P[k1 * 3 + 1] - P[k0 * 3 + 1], tz = P[k1 * 3 + 2] - P[k0 * 3 + 2];
+    const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+    const d = nx * tx + ny * ty + nz * tz;
+    nx -= d * tx; ny -= d * ty; nz -= d * tz;
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+    N[k * 3] = nx; N[k * 3 + 1] = ny; N[k * 3 + 2] = nz;
+    B[k * 3] = ty * nz - tz * ny; B[k * 3 + 1] = tz * nx - tx * nz; B[k * 3 + 2] = tx * ny - ty * nx;
+  }
+  return { P, N, B, R, n, step, len };
+}
+/** 길 위 s, 각 θ, 바깥 여유 off → out [x, y, z] (+ 바깥 방향 dir) */
+export function pathPoint(path, s, th, off, out, dir) {
+  const f = vClamp01(s / path.len) * (path.n - 1);
+  const k = Math.min(path.n - 2, Math.floor(f)), w = f - k;
+  const c = Math.cos(th), sn = Math.sin(th);
+  const r = vLerp(path.R[k], path.R[k + 1], w) + off;
+  for (let a = 0; a < 3; a++) {
+    const p = vLerp(path.P[k * 3 + a], path.P[k * 3 + 3 + a], w);
+    const d = c * vLerp(path.N[k * 3 + a], path.N[k * 3 + 3 + a], w) + sn * vLerp(path.B[k * 3 + a], path.B[k * 3 + 3 + a], w);
+    out[a] = p + d * r;
+    if (dir) dir[a] = d;
+  }
+  return out;
+}
+
+/** 덩굴 잎 = 끝이 뾰족한 하트 (+Y 방향, 바닥 = 원점) — 주인공 덩굴 잎과 같은 모양 */
+export const VINE_LEAF_POS = [0, 0, 0, 0.2, 0.18, 0.02, 0.24, 0.42, 0.05, 0, 0.75, 0, -0.24, 0.42, 0.05, -0.2, 0.18, 0.02, 0, 0.36, -0.06];
+export const VINE_LEAF_IDX = [0, 1, 6, 1, 2, 6, 2, 3, 6, 3, 4, 6, 4, 5, 6, 5, 0, 6];
+
+/**
+ * 감긴 덩굴 geometry (5월 피드백 1라운드 밭 덩굴 → 피드백 2라운드 _tree.js로): 땅에서 구불구불 기어 와 줄기 → 가지 끝 쪽으로 감긴 굳은 튜브
+ * + 덩굴 잎, 정점색 geometry 하나. 감는 길·나선 = 5월 주인공 감기와 같은 식 (buildPath · pathPoint · 한 걸음 s += sin(helix),
+ * θ += cos(helix) / (R + r)). 시뮬 없음. segs = treeAt 결과(밑동 = (0, ?, 0)), groundY = 땅 높이(덩굴 축).
+ * opts = { s0 = groundY (감기 시작 = 길 위 거리), heightAt(x, z) (땅 덩굴 높이 — 없으면 groundY), lag = 0.3 (덩굴마다 늦음 최대) }
+ * aVine(vec2) = (뿌리 0 → 끝 1, 덩굴마다 늦음) — vineMaterial이 드러남·걷힘에 씀
+ */
+export function vineGeometry(THREE, segs, skel, FV, V, TC, groundY, rand, { s0 = groundY, heightAt = null, lag = 0.3 } = {}) {
+  const lerp2 = (a, b, k) => a + (b - a) * k;
+  const bySkel = new Map(segs.map((s) => [s.i, s]));
+  const isLast = (s) => !segs.some((o) => o.depth === s.depth && skel.segs[o.i].parent === s.i);
+  const trunkTop = segs.filter((s) => s.depth === 0).pop();
+  const ends1 = segs.filter((s) => s.depth === 1 && isLast(s));
+  const ends2 = segs.filter((s) => s.depth === 2 && isLast(s));
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const chainTo = (end) => {
+    const c = [];
+    for (let i = end.i; i >= 0; i = skel.segs[i].parent) { const s = bySkel.get(i); if (s) c.push(s); }
+    return c.reverse();
+  };
+  const pos = [], nrm = [], col = [], idx = [], av = [];
+  const vineC = new THREE.Color(V.color), lf = new THREE.Color(TC.leaf.fresh), ld = new THREE.Color(TC.leaf.dry), c = new THREE.Color();
+  const vr = FV.radius, R = FV.radial, h = V.helix;
+  const _t = new THREE.Vector3(), _n = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion();
+  const _up = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _ln = new THREE.Vector3();
+  for (let k = 0; k < FV.per; k++) {
+    // 감는 길 (주인공 pathTo와 같은 비율)
+    const u = rand();
+    const end = u < FV.pathTo[0] || !ends1.length ? trunkTop : (u < FV.pathTo[1] || !ends2.length ? pick(ends1) : pick(ends2));
+    const P = buildPath(chainTo(end), 0.1);
+    // 땅: 둘레에서 줄기 밑동까지 구불구불 (양 끝은 곧게)
+    const phi = ((k + 0.2 + rand() * 0.6) / FV.per) * Math.PI * 2;
+    const d0 = lerp2(FV.ground[0], FV.ground[1], rand());
+    const sx = Math.cos(phi) * d0, sz = Math.sin(phi) * d0;
+    const th0 = Math.atan2(sx * P.B[0] + sz * P.B[2], sx * P.N[0] + sz * P.N[2]);
+    const pts = [];
+    const entry = pathPoint(P, s0, th0, vr * 0.95, [0, 0, 0]);
+    const gy = heightAt ? (x, z) => heightAt(x, z) : () => groundY;
+    const vlag = ((k * 0.618034) % 1) * lag;
+    const gl = Math.hypot(entry[0] - sx, entry[2] - sz) || 1;
+    const ng = Math.max(3, Math.ceil(gl / FV.step));
+    const wig = lerp2(FV.wiggle[0], FV.wiggle[1], rand()), wf = 1.5 + rand() * 1.5, wp = rand() * Math.PI * 2;
+    const dx = (entry[0] - sx) / gl, dz = (entry[2] - sz) / gl;
+    for (let i = 0; i < ng; i++) {
+      const f = i / ng;
+      const w = Math.sin(f * wf * Math.PI + wp) * wig * Math.sin(f * Math.PI);
+      const x = sx + (entry[0] - sx) * f - dz * w, z = sz + (entry[2] - sz) * f + dx * w;
+      pts.push([x, gy(x, z), z]);
+    }
+    const nGround = pts.length;
+    // 감기: 나선
+    const top = P.len * lerp2(FV.top[0], FV.top[1], rand());
+    for (let sp = s0, th = th0; sp < top;) {
+      pts.push(pathPoint(P, sp, th, vr * 0.95, [0, 0, 0]));
+      const kk = Math.min(P.n - 1, Math.floor(sp / P.step));
+      sp += FV.step * Math.sin(h);
+      th += (FV.step * Math.cos(h)) / (P.R[kk] + vr);
+    }
+    const n = pts.length;
+    c.copy(vineC).offsetHSL(0, 0, (rand() - 0.5) * 2 * V.tint);
+    // 튜브 (평행 이동 틀, 뚜껑 없음 — 땅 끝은 묻히고 감긴 끝은 가늘어짐)
+    const base = pos.length / 3;
+    let nx = 0, ny = 1, nz = 0, first = true;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      _t.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+      if (first) { _n.set(0, 1, 0); if (Math.abs(_t.y) > 0.9) _n.set(1, 0, 0); first = false; } else _n.set(nx, ny, nz);
+      _n.addScaledVector(_t, -_n.dot(_t)).normalize();
+      nx = _n.x; ny = _n.y; nz = _n.z;
+      _b.crossVectors(_t, _n);
+      const r = vr * Math.min(1, 0.35 + (n - 1 - i) / FV.taper);
+      for (let j = 0; j < R; j++) {
+        const th = (j / R) * Math.PI * 2, cs = Math.cos(th), sn = Math.sin(th);
+        _d.set(_n.x * cs + _b.x * sn, _n.y * cs + _b.y * sn, _n.z * cs + _b.z * sn);
+        pos.push(pts[i][0] + _d.x * r, pts[i][1] + _d.y * r, pts[i][2] + _d.z * r);
+        nrm.push(_d.x, _d.y, _d.z);
+        col.push(c.r, c.g, c.b);
+        av.push(i / (n - 1), vlag);
+      }
+      if (i < n - 1) {
+        for (let j = 0; j < R; j++) {
+          const j1 = (j + 1) % R;
+          const a0 = base + i * R + j, a1 = base + i * R + j1, b0 = a0 + R, b1 = a1 + R;
+          idx.push(a0, a1, b1, a0, b1, b0);
+        }
+      }
+    }
+    // 덩굴 잎: 땅 = 옆·위로 / 감긴 = 줄기 바깥으로
+    for (let i = 1; i < n - 2; i += FV.leafEvery) {
+      if (rand() > FV.leafChance) continue;
+      const p0 = pts[i], p1 = pts[i + 1];
+      _t.set(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]).normalize();
+      if (i < nGround) _d.set(-_t.z * (rand() < 0.5 ? -1 : 1), 0.55, _t.x).normalize();
+      else {
+        const sp = Math.min(P.len, s0 + (i - nGround) * FV.step * Math.sin(h));
+        const ax = pathPoint(P, sp, 0, -P.R[Math.min(P.n - 1, Math.floor(sp / P.step))], [0, 0, 0]);   // 축 위 점
+        _d.set(p0[0] - ax[0], p0[1] - ax[1] + 0.25, p0[2] - ax[2]).normalize();
+      }
+      _q.setFromUnitVectors(_up, _d).multiply(new THREE.Quaternion().setFromAxisAngle(_up, rand() * Math.PI * 2));
+      const ls = FV.leafSize * (0.75 + rand() * 0.5) * Math.min(1, (n - 1 - i) / 4);
+      c.copy(lf).lerp(ld, V.leafTint[0] + rand() * (V.leafTint[1] - V.leafTint[0]));
+      const lb = pos.length / 3;
+      _ln.set(0, 0, 1).applyQuaternion(_q);
+      for (let j = 0; j < VINE_LEAF_POS.length; j += 3) {
+        _v.set(VINE_LEAF_POS[j], VINE_LEAF_POS[j + 1], VINE_LEAF_POS[j + 2]).multiplyScalar(ls).applyQuaternion(_q);
+        pos.push(p0[0] + _d.x * vr * 0.8 + _v.x, p0[1] + _d.y * vr * 0.8 + _v.y, p0[2] + _d.z * vr * 0.8 + _v.z);
+        nrm.push(_ln.x, _ln.y, _ln.z);
+        col.push(c.r, c.g, c.b);
+        av.push(i / (n - 1), vlag);
+      }
+      for (const q of VINE_LEAF_IDX) idx.push(lb + q);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aVine', new THREE.Float32BufferAttribute(av, 2));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
+ * 감긴 덩굴 재질 (InstancedMesh + aLag 인스턴스 속성 필요). U.uVineK 0 → 1 동안 그루마다(aLag)·덩굴마다(aVine.y) 늦게:
+ *   uVineRev = 0 → 뿌리부터 드러남 · 1 → 끝부터 걷힘. uVineWither = 시든 색(uVineDead) 쪽으로 (끝일수록 더).
+ * grow = fieldGrowUniforms 결과 (주면 밭 나무와 같은 배율로 커짐 — 템플릿 좌표 덩굴). key = 프로그램 캐시 이름
+ */
+export function vineMaterial(THREE, { grow = null, key = 'vine', dead = '#7A6040' } = {}) {
+  const U = {
+    uVineK: { value: 0 }, uVineRev: { value: 0 }, uVineWither: { value: 0 }, uVineDead: { value: new THREE.Color(dead) },
+  };
+  const mat = new THREE.MeshStandardMaterial({ name: `${key}_vine`, vertexColors: true, roughness: 0.78, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        ${grow ? '' : 'attribute float aLag;'}
+        attribute vec2 aVine; uniform float uVineK, uVineRev; varying float vVineT, vVineShow;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        { float g = clamp((uVineK - aLag) / max(1.0 - aLag, 1e-3), 0.0, 1.0);
+          g = clamp((g - aVine.y) / max(1.0 - aVine.y, 1e-3), 0.0, 1.0);
+          vVineShow = mix(g, 1.0 - g, uVineRev); vVineT = aVine.x; }`);
+    if (grow) {
+      Object.assign(sh.uniforms, grow);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>\n${FIELD_PARS}`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= mix(uFScale0, uFScale1, fieldG());');
+    }
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uVineWither; uniform vec3 uVineDead; varying float vVineT, vVineShow;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (vVineT > vVineShow + 1e-4 || vVineShow <= 0.0) discard;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, uVineDead, uVineWither * (0.55 + 0.45 * vVineT));`);
+  };
+  mat.customProgramCacheKey = () => `${key}_vine${grow ? '_grow' : ''}`;
+  mat.userData.U = U;
+  return mat;
 }
