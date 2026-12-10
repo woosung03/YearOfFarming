@@ -1,5 +1,70 @@
 // 4월 무대 수치 (stages/m04.js 전용 — 배치 6, 사용자 2026-12-09 "달별 수치 파일 분리" ★ 승인).
 // CONFIG.stages[4]로 읽음 (ctx.config.stages[ctx.month]). 땅 손질은 CONFIG.land.months[4] 위에 createLand opts로 덮어씀.
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
+// SoT = design-works/m04.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽. [초안] = 사용자 눈 확인 전
 export default {
+  // 1학기 한 그루 골격 (stages/_tree.js treeSkeleton) — 4·5·6월이 이 값 하나를 읽고 나이(age)·배율(scale)만 다르게 → 같은 나무가 자람.
+  //   5·6월 무대도 ctx.config.stages[4].oneTree를 읽는다 (같은 시드 = 같은 나무). 배율 1 = 다 자란 크기 (나이 4 ≈ 10.5 m)
+  oneTree: {
+    seed: 1301,
+    trunkH: 3.6, trunkSeg: 5, trunkBend: 0.12,              // 줄기 길이 (m) · 마디 수 · 휨
+    primaries: 4, trunkFrom: 0.5, trunkSpread: 0.85, leadTilt: 0.18,   // 큰 가지 수(마지막 = 꼭대기 이어짐) · 돋는 줄기 높이 비율부터 · 벌어짐 (rad)
+    firstLen: 3.0, depth: 4, fork: [2, 3], childFrom: 0.45, spread: 0.7, lenK: 0.72,   // 첫 가지 길이 · 가지 깊이 · 갈래 수 · 자식 길이 비율
+    segPer: 3, bend: 0.32, rise: 0.05,                       // 가지당 마디 · 굽음 · 위로 휨
+    tipR: 0.045, exp: 2.1, maxR: 0.6, flare: 0.5, flareH: 1.2,   // 파이프 모델 굵기 (끝 반지름 m × 끝 수^(1/exp)) · 밑동 넓어짐
+  },
+  // 대표 구도 (착지) — design-overview §2-0 무대 구도 기준에서 출발: 카메라 x = 시선 x, 나무 ≈ 화면 높이 1/2, 가운데 ≈ 가로 45 %
+  camera: {
+    position: [1.3, 5.0, 12.6], target: [1.3, 2.2, 0],
+    orbit: { minDistance: 7, maxDistance: 20, minPolar: 0.95, maxPolar: 1.45, azimuth: 0.55 },
+  },
+  // 어린 나무 = 한 그루 골격의 나이 2.45 (줄기 + 큰 가지 + 둘째 가지 45 %) × 0.62 → 키 ≈ 4.8 m, +X 쪽으로 기움
+  tree: { age: 2.45, scale: 0.62, lean: 0.26, leanAz: 0.15, sink: 0.12 },   // sink = 밑동을 땅에 묻는 깊이 (m)
+  // 마른 잎 뭉치 (덩어리 잎 — 종이 조각 금지). 잎 12장 뭉치 = 4 × 3 칸 → 벌레 마스크 아틀라스 칸 하나
+  clumps: {
+    leaves: 12, cols: 4, rows: 3, fold: 0.5,
+    size: [0.36, 0.56], along: 0.6, extra: 16,              // 뭉치 반지름 (m) · 가는 마디에 더 달 확률 · 끝 둘레 덧뭉치 수
+    tint: [0.32, 0.82], green: 0.1,                          // 색 0 싱싱 → 0.5 마름 → 1 죽음 · 아직 초록 남은 비율
+    fallen: 9, fallenR: [0.8, 3.2], fallenFlat: 0.38,       // 땅에 떨어진 뭉치 (나무 밑, 납작하게)
+  },
+  // Random Walk (#44) 벌레: 잎 마스크 아틀라스(뭉치 하나 = 칸 하나) 위를 무작위로 걸으며 파먹음.
+  //   어둠에서 빠르고(darkK) 등불 빛 안에서는 느려짐(lightK) — 관람자가 비추는 등불 밝기가 걸음 속도를 바꿈.
+  //   구멍·갉힌 가장자리는 등불 빛 안에서만 보임 (셰이더 드러남)
+  bugs: {
+    count: 14, tile: 96, atlasCols: 8,                      // 벌레 수 · 뭉치 하나 마스크 칸 (px, 잎 칸 = tile/cols × tile/rows) · 아틀라스 열 수
+    speed: 0.32, turn: 1.8, bite: 2.6,                      // 잎 칸 UV/s · 방향을 새로 고르는 빈도 (/s) · 파먹는 반지름 (px)
+    darkK: 1.6, lightK: 0.3,                                // 걸음 속도 배율 (어둠 · 빛 안)
+    preTrails: [1, 4], preSteps: [18, 70],                  // 처음부터 남아 있는 벌레 길 (잎마다 줄 수 · 걸음 수 — 죽은 잎일수록 많음)
+    size: [0.07, 0.045, 0.03], color: '#241E18', uploadHz: 6,
+  },
+  // 갈라진 땅: Random Walk 균열(조각 타일 아님) — 나무 밑동에서 바깥으로 꺾이며 걷는 균열 + 갈래. 등불 빛 안에서만 보임
+  cracks: {
+    radius: 4.8, res: 512,                                  // 원판 반지름 (m) · 텍스처 해상도
+    seeds: 26, startR: 0.12, len: [90, 240], turn: 0.55, branch: 0.018, width: [1.9, 0.7], stopNear: 0.5,
+    color: '#2E241A', dry: '#B09A76', dryAlpha: 0.28, y: 0.02,
+  },
+  // 등불 두 개 (팀원과 나) — models/m04_lantern.glb (높이 0.744 m × scale)
+  lanterns: {
+    pos: [[-1.35, 0.75], [1.55, 0.6]], yaw: [0.35, -0.5], scale: 1.1,   // [x, z] — 나무 발치 양옆
+    hitY: 0.42, hitR: 0.62,                                 // 호버 판정 구 (중심 높이 × scale 전 m · 반지름 m)
+    color: '#FFC873', glassOff: '#3A3226', glow: 2.0,       // 빛 색 · 꺼진 유리색 · emissive 최대 (밝기² 곱)
+    light: 9, lightDist: 9, lightY: 0.5,                    // 점광원 세기 (밝기² 곱, 그림자 없음) · 닿는 거리 · 높이
+    halo: { size: 1.4, opacity: 0.45 },                     // 가산 빛 스프라이트 (밝기 곱)
+    idle: [0.32, 0.07], hover: [1, 0.55],                   // 밝기: 안 올렸을 때 · 올렸을 때 (처음 → 다 피곤해짐)
+    tireDur: 40, rise: 3.2, fall: 0.5,                      // 피로 0 → 1 (s) · 밝아지는/어두워지는 속도 (1/s)
+    litShare: 0.85, flicker: 0.07, flickerHz: 0.66,         // 올린 밝기의 이만큼 닿으면 "켜 봄" (둘 다 → 도장) · 깜빡임
+  },
+  // 드러남 (잎·가지·땅·벌레 공통 uniform): 등불 밝기 l → 반경 radius × l^0.6, 세기 l. 밖은 채도 빼고 조금 어둡게 (검은 실루엣 금지)
+  reveal: { radius: 5.2, desat: 0.5, dim: 0.9, warm: '#FFC277', gain: 0.18, holeK: 0.3 },
+  timeScale: 0.3,                                           // 벌레 걸음 = 0.3배 시간 (공허함 — 배치 1 원칙)
+  // 하늘·빛: 흐린 회색 (해는 약하게, 하늘 반사광 쪽으로)
+  light: { hemi: 1.4, key: 1.5, rim: 0.7 },
+  clear: { r: 3.2 },                                        // 나무 둘레 잡초 비움 (m)
+  // 땅 풀 층 덮어쓰기 (CONFIG.land.months[4].tufts 대신 — 밭 잡초를 낮고 성기게: 나무·등불이 묻히지 않게)
+  land: {
+    tufts: [
+      { mode: 'field', count: 380, h: [0.12, 0.36], colors: ['#7E8460', '#8E8A66', '#6E7254', '#8A8262'] },
+      { mode: 'ring', count: 500, h: [0.2, 0.5], r: [18, 55], colors: ['#7C8460', '#8E8C68'] },
+    ],
+  },
 };

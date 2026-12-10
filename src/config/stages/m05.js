@@ -1,5 +1,46 @@
 // 5월 무대 수치 (stages/m05.js 전용 — 배치 6, 사용자 2026-12-09 "달별 수치 파일 분리" ★ 승인).
 // CONFIG.stages[5]로 읽음 (ctx.config.stages[ctx.month]). 땅 손질은 CONFIG.land.months[5] 위에 createLand opts로 덮어씀.
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
+// SoT = design-works/m05.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽. [초안] = 사용자 눈 확인 전
 export default {
+  // 대표 구도 (착지) — 나무(≈9 m)가 화면 높이 ≈ 0.6, 땅을 기는 덩굴이 앞쪽에 굵게 (넓은 밭에 작은 나무 금지)
+  camera: {
+    position: [1.2, 5.4, 17.5], target: [1.2, 4.1, 0],
+    orbit: { minDistance: 9, maxDistance: 26, minPolar: 0.95, maxPolar: 1.48, azimuth: 0.55 },
+  },
+  // 같은 나무 = ctx.config.stages[4].oneTree 골격의 나이 3.4 × 0.95 → 키 ≈ 9 m (4월보다 자람, 잎 성김 — 가뭄)
+  tree: { age: 3.4, scale: 0.95, lean: 0.1, leanAz: 0.15, sink: 0.15, bark: 'dry' },
+  clumps: {
+    leaves: 10, fold: 0.45, size: [0.5, 0.78], along: 0.25,
+    tint: [0.38, 0.66], green: 0.25,                        // 0 싱싱 → 0.5 마름 (누런 잎이 많고 초록 조금)
+    fallen: 22, fallenR: [1.2, 5.5], fallenFlat: 0.34,
+  },
+  // Differential Growth (#12) 덩굴 — 굵은 튜브 (실 같은 덩굴 금지). 땅 위에서만 DG 힘(스프링·정렬·반발 + 마디 끼우기),
+  //   줄기에 닿으면 줄기 → 큰 가지를 따라 나선으로 감아 오름 (감긴 부분은 굳음)
+  vine: {
+    count: 12, maxVines: 14, ringR: [5, 8.5],            // 처음 줄기 수 · 살아 있는 상한 · 뿌리 둘레 반지름 (m)
+    radius: 0.15, taper: 9, lift: 0.85,                     // 튜브 반지름 (m) · 끝이 가늘어지는 점 수 · 땅 위 높이 (반지름 배)
+    restLen: 0.45, maxEdge: 0.72,                           // 이웃 점 쉬는 길이 / 이보다 길면 점 끼움
+    repelR: 1.0, repel: 0.45, attract: 0.35, align: 0.16, maxStep: 0.07,
+    growRate: 1.4, nodeRate: 3.0, growZone: 30, tipShare: 0.65,   // 초당 끼우는 점 · 점 예산 · 생장점 가까이 비율
+    groundMax: 110, active: 80,                            // 땅 점 상한 · 활성 구간 (생장점에서 이만큼, 그 뒤는 굳음)
+    tipSpeed: 0.9, steer: 0.7, wander: 1.0, wanderFreq: 0.12,
+    startLen: 2.2, preSim: 34,                              // 처음 길이 (m) · 시작 전 미리 자란 시간 (s)
+    reach: 0.25, climbSpeed: 1.0, helix: 0.55, climbTop: [0.6, 0.97],   // 줄기에 닿는 거리 · 감는 속도 (m/s) · 나선 기울기 (rad) · 길 비율까지
+    pathTo: [0.25, 0.75],                                   // 감는 길 끝: 줄기 꼭대기(0.25) / 큰 가지 끝(0.75) 비율 (나머지 = 둘째 가지)
+    color: '#55682A', dead: '#7A6040', tint: 0.035,
+    leafChance: 0.3, leafScale: 0.8, leafTint: [0.05, 0.3], maxLeaves: 1400,
+    shake: { dur: 0.7, amp: 0.4, hz: 3.2 },
+    sim: { dt: 1 / 30, maxSub: 1 },                     // 프레임당 최대 1걸음 (밀리면 느려질 뿐)
+  },
+  // 붉은 꽃 = 급한 일. 컵 모양 꽃잎 5장 + 노란 가운데, 크게 (지름 m)
+  flower: {
+    color: '#D8261A', inner: '#8E0E0A', core: '#FFD35A', emissive: '#3A0503', emissiveK: 0.6,
+    size: 1.1, per: 4, max: 60, bloomDur: 0.8, face: 0.55, climbShare: 0.5,   // 땅 꽃은 관람자 쪽으로 기울임(rad) · 감긴 쪽에 피는 비율
+    startUrgent: 3, every: 6, maxUrgent: 3, minNodes: 16,    // 처음 급한 줄기 · FIELD에서 every초마다 하나 (동시에 maxUrgent까지)
+  },
+  // 클릭: 광선 ↔ 덩굴 점 거리 (m), 급한 덩굴은 거리 × urgentBias (조금 더 잘 잡힘)
+  cut: { goal: 5, pickR: 0.8, urgentBias: 0.7, tipDur: 1.8, rootDur: 4, respawn: 7 },
+  // 덩굴 땅 높이 격자 (land.heightAt 미리 구움 — 시뮬마다 노이즈 안 부름)
+  heightGrid: { half: 15, step: 0.25 },
 };
