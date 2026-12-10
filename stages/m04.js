@@ -7,21 +7,26 @@
 // 인터랙션: 등불에 마우스를 올린 동안만 그 빛 반경 안에서 벌레 길(구멍·갉힌 가장자리·벌레)과 갈라진 땅이 드러남(셰이더 uniform 공통),
 //   떼면 천천히 어두워짐. 시간이 갈수록 등불은 피곤해져 약해짐. 두 등불을 다 켜 보면 도장.
 // 빛 = 등불 점광원 2개(그림자 없음) + 유리 emissive + 가산 빛. 밖은 채도만 빼고 조금 어둡게(검은 실루엣 금지).
+// 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 3월 끝 모습(이랑에 새싹 · 봄 초록 땅)에서 시작 → onEnter 뒤 intro.dur 초에 새싹이 작은
+//   기운 나무로 자라고(주인공도 새싹 → 나무) 땅이 바램 → 그다음 지금 인터랙션 그대로. 변화 중 등불에 올리거나 누르면 바로 이 달 모습(skip).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m04.js (ctx.config.stages[4])
 import { buildStage } from './_stage.js';
 import {
   barkMaterial, createBranches, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpLeafPoint, patchClumpNormal,
-  fieldSpots, fieldMatrices, mergeBranches, mergeClumps,
+  fieldSpots, fieldMatrices, mergeClumps, loadSeed, bakeSprout, fieldGrowBranches, fieldGrowUniforms, fieldGrowDepth,
+  patchFieldGrow, clumpTrackChain, segParam, fieldLag,
 } from './_tree.js';
+import { ramp, tuftIntro } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
 import { glowTexture } from './m03/fx.js';
 
 export const month = 4;
-export const assets = ['models/m04_lantern.glb'];
+export const assets = ['models/m04_lantern.glb', 'models/m03_seed.glb'];
 
 const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const lerp = (a, b, k) => a + (b - a) * k;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+const ease = (k) => k * k * (3 - 2 * k);
 
 // ---------- 드러남 (잎·가지·벌레·땅 공통 uniform) ----------
 const REVEAL_PARS = /* glsl */`
@@ -42,9 +47,9 @@ const REVEAL_VERT = /* glsl */`
 
 /**
  * 재질에 드러남을 덧붙임. kind = 'bark' | 'leaf'(마스크 구멍·갉힌 가장자리) | 'bug' | 'crack'(균열 원판 — 빛 안에서만 보임)
- * 이미 있던 onBeforeCompile(잎 뭉치 법선 패치)은 먼저 부름
+ * 이미 있던 onBeforeCompile(잎 뭉치 법선 패치)은 먼저 부름. grow = 밭 작은 나무 자람 uniform (피드백 2라운드 — _tree.js patchFieldGrow)
  */
-function revealify(mat, U, kind) {
+function revealify(mat, U, kind, grow = null) {
   mat.onBeforeCompile = (sh) => {
     if (kind === 'leaf') patchClumpNormal(sh);
     Object.assign(sh.uniforms, U);
@@ -82,8 +87,9 @@ function revealify(mat, U, kind) {
       .replace('#include <color_fragment>', `#include <color_fragment>\n${body}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         ${crack ? '' : 'totalEmissiveRadiance += uWarm * uGain * rvK * (diffuseColor.rgb + 0.05);'}`);
+    if (grow) patchFieldGrow(sh, grow, leaf ? 'clump' : 'bark');   // 마지막에 → begin_vertex·color_fragment 바로 뒤 (드러남보다 먼저)
   };
-  mat.customProgramCacheKey = () => `m04_${kind}`;
+  mat.customProgramCacheKey = () => `m04_${kind}${grow ? '_grow' : ''}`;
   return mat;
 }
 
@@ -148,14 +154,14 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const TC = ctx.config.tree;
-  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, L = S.lanterns, RV = S.reveal, FT = S.fieldTrees;
+  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, L = S.lanterns, RV = S.reveal, FT = S.fieldTrees, IN = S.intro;
   const rand = mulberry32(404);
   const frand = mulberry32(FT.seed);                        // 밭 작은 나무 (주인공 rand 순서를 바꾸지 않게 따로)
 
   // ---------- 땅 (4월: 울퉁불퉁 묵은 밭 + 잡초) — 나무·등불 둘레 잡초만 비움 ----------
   const clear = [{ x: 0, z: 0, r: S.clear.r }];
   for (const [x, z] of L.pos) clear.push({ x, z, r: 0.9 });
-  const st = buildStage(ctx, { land: { ...S.land, clear }, light: { light: S.light } });
+  const st = buildStage(ctx, { land: { ...S.land, clear }, light: { light: S.light }, intro: { dur: IN.dur } });
   const { scene, land } = st;
   const glowTex = glowTexture(THREE);
   const C = S.camera;
@@ -199,7 +205,7 @@ export async function load(ctx) {
   const spots = tipSpots(segs, { rand, minDepth: 1, along: CL.along });
   for (let k = 0; k < CL.extra && spots.length; k++) {            // 끝 둘레 덧뭉치 (수관이 너무 성기지 않게)
     const sp = spots[Math.floor(rand() * spots.length)];
-    spots.push({ pos: [sp.pos[0] + (rand() - 0.5) * 0.7, sp.pos[1] + (rand() - 0.6) * 0.5, sp.pos[2] + (rand() - 0.5) * 0.7], dir: sp.dir });
+    spots.push({ pos: [sp.pos[0] + (rand() - 0.5) * 0.7, sp.pos[1] + (rand() - 0.6) * 0.5, sp.pos[2] + (rand() - 0.5) * 0.7], dir: sp.dir, seg: sp.seg, base: sp.base ?? sp.pos });
   }
   const NH = spots.length, NA = NH + CL.fallen, NC = NA + fFallen.length;   // NA = 아틀라스 칸을 가진 뭉치 · 그 뒤 = 작은 나무 발치 (칸은 빌려 씀)
   const clumpGeo = leafClumpGeometry(THREE, { leaves: CL.leaves, cols: CL.cols, rows: CL.rows, fold: CL.fold, seed: 41 });
@@ -275,6 +281,7 @@ export async function load(ctx) {
   clumps.receiveShadow = true;
   const tileAttr = new Float32Array(NC * 2);
   const clumpM = [];
+  const clumpPQS = [];                                      // (피드백 2라운드) 뭉치마다 끝 자리·회전·크기 — 자라는 가지에 붙여 옮김
   {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
     const col = new THREE.Color();
@@ -295,6 +302,7 @@ export async function load(ctx) {
       m.compose(p, q.setFromEuler(e), s);
       clumps.setMatrixAt(c, m);
       clumpM.push(m.clone());
+      clumpPQS.push({ p: p.clone(), q: q.clone(), s: s.clone() });
       clumps.setColorAt(c, tintColor(tints[c], col).offsetHSL(0, 0, (rand() - 0.5) * TC.leaf.jitter));
       tileAttr[c * 2] = (c % AC) / AC;
       tileAttr[c * 2 + 1] = Math.floor(c / AC) / AR;
@@ -307,6 +315,7 @@ export async function load(ctx) {
       s.set(sz * 1.15, sz * CL.fallenFlat, sz * 1.15);
       m.compose(p, q.setFromEuler(e), s);
       clumps.setMatrixAt(c, m);
+      clumpPQS.push({ p: p.clone(), q: q.clone(), s: s.clone() });
       tints[c] = lerp(0.7, 1, frand());
       clumps.setColorAt(c, tintColor(tints[c], col).offsetHSL(0, 0, (frand() - 0.5) * TC.leaf.jitter));
       const tc = (c * 7) % NA;
@@ -320,31 +329,53 @@ export async function load(ctx) {
   clumpGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tileAttr, 2));
   scene.add(clumps);
 
-  // ---------- 밭 작은 기운 나무 (피드백 1라운드) — 같은 골격을 줄인 템플릿 하나, 주인공 재질 공유 (드러남 함께) ----------
+  // ---------- 밭 작은 기운 나무 (피드백 1라운드) — 같은 골격을 줄인 템플릿 하나, 드러남 uniform 공유 (등불 빛이 닿으면 함께) ----------
+  //   (피드백 2라운드) 셰이더가 나이 IN.field.age0 → FT.age · 배율 scale0 → 1로 키움 (3월 새싹 → 작은 기운 나무), 그루마다 lag만큼 늦게
+  const fieldExtra = [];                                    // 그림자 깊이 재질 (장면 추적기가 못 봄 → dispose에서)
+  const freshLeaf = tintColor(IN.leaves.tint0, new THREE.Color());
+  const FU = fieldGrowUniforms(THREE, { age0: IN.field.age0, age1: FT.age, scale0: IN.field.scale0, scale1: 1, tint: freshLeaf });
+  const fLagV = fieldLag(THREE, fSpots.length, IN.field.lag, FT.seed + 7);
+  let fBarkMat = null;
   if (fSpots.length) {
-    const fsegs = treeAt(skel, { ...OT, age: FT.age, scale: 1, lean: FT.lean, leanAz: 0 });
-    const fBark = new THREE.InstancedMesh(mergeBranches(THREE, fsegs, { radial: FT.radial, minR: FT.minR, extend: FT.extend }), barkMat, fSpots.length);
+    const { geo: fBarkGeo, segs: fsegs } = fieldGrowBranches(THREE, skel, { ...OT, scale: 1, lean: FT.lean, leanAz: 0 }, {
+      age0: IN.field.age0, age1: FT.age, radial: FT.radial, minR: FT.minR, extend: FT.extend,
+    });
+    fBarkMat = revealify(barkMaterial(THREE, TC, 'dry'), U, 'bark', FU);
+    const fBark = new THREE.InstancedMesh(fBarkGeo, fBarkMat, fSpots.length);
     const FC = FT.clumps;
     const fsp = tipSpots(fsegs, { rand: frand, minDepth: 1, along: FC.along });
     for (let k = 0, n0 = fsp.length; k < FC.extra && n0; k++) {
       const sp = fsp[Math.floor(frand() * n0)];
-      fsp.push({ pos: [sp.pos[0] + (frand() - 0.5) * 1.1, sp.pos[1] + (frand() - 0.6) * 0.8, sp.pos[2] + (frand() - 0.5) * 1.1], dir: sp.dir });
+      fsp.push({ pos: [sp.pos[0] + (frand() - 0.5) * 1.1, sp.pos[1] + (frand() - 0.6) * 0.8, sp.pos[2] + (frand() - 0.5) * 1.1], dir: sp.dir, seg: sp.seg, base: sp.pos });
     }
     const fClumpGeo = leafClumpGeometry(THREE, { leaves: FC.leaves, cols: CL.cols, rows: CL.rows, fold: CL.fold, seed: 43 });
+    const bySkel = new Map(fsegs.map((sg) => [sg.i, sg]));
+    let lumSum = 0;
     const items = fsp.map((sp) => {
       const sz = lerp(FC.size[0], FC.size[1], frand());
       const t = frand() < CL.green ? 0.08 + frand() * 0.2 : lerp(CL.tint[0], CL.tint[1], frand());
+      const pos = [sp.pos[0] + sp.dir[0] * sz * 0.35, sp.pos[1] + sp.dir[1] * sz * 0.35, sp.pos[2] + sp.dir[2] * sz * 0.35];
+      const color = tintColor(t, new THREE.Color());
+      lumSum += color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
+      // 뭉치가 붙은 마디 자리 (덧뭉치는 원래 뭉치 자리) — 어린 나무 끝에서 돋아 자라는 가지 끝을 따라 그 자리로
+      const base = sp.base ?? sp.pos, tq = segParam(sp.seg, base);
+      const P = [0, 1, 2].map((j) => sp.seg.a[j] + (sp.seg.b[j] - sp.seg.a[j]) * tq);
       return {
-        pos: [sp.pos[0] + sp.dir[0] * sz * 0.35, sp.pos[1] + sp.dir[1] * sz * 0.35, sp.pos[2] + sp.dir[2] * sz * 0.35],
+        pos,
         rot: [(frand() - 0.5) * 0.8, frand() * Math.PI * 2, (frand() - 0.5) * 0.8],
         scale: [sz * (0.85 + frand() * 0.35), sz * (0.65 + frand() * 0.25), sz * (0.85 + frand() * 0.35)],
-        color: tintColor(t, new THREE.Color()),
+        color, size: sz,
+        track: clumpTrackChain(skel, bySkel, sp.seg, tq, [pos[0] - P[0], pos[1] - P[1], pos[2] - P[2]], FT.age, IN.leaves.age0),
       };
     });
+    FU.uFTintLum.value = (lumSum / Math.max(1, items.length)) * IN.leaves.ao;   // 뭉치 평균 밝기 (정점색 그늘 포함) → 싱싱한 색으로 바꿀 때 기준
     const fLeafGeo = mergeClumps(THREE, fClumpGeo, items);
     fClumpGeo.dispose();
     const fTile = new Float32Array(fSpots.length * 2);
-    const fLeaf = new THREE.InstancedMesh(fLeafGeo, leafMat, fSpots.length);
+    const fLeafMat = revealify(new THREE.MeshStandardMaterial({
+      name: 'm04_field_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
+    }), U, 'leaf', FU);
+    const fLeaf = new THREE.InstancedMesh(fLeafGeo, fLeafMat, fSpots.length);
     const col = new THREE.Color();
     fMats.forEach((mm, i) => {
       fBark.setMatrixAt(i, mm);
@@ -356,14 +387,18 @@ export async function load(ctx) {
       fTile[i * 2 + 1] = Math.floor(tc / AC) / AR;
     });
     fLeafGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(fTile, 2));
-    for (const [im, name] of [[fBark, 'm04_field_trees'], [fLeaf, 'm04_field_clumps']]) {
+    fBarkGeo.setAttribute('aLag', fLagV.attr());
+    fLeafGeo.setAttribute('aLag', fLagV.attr());
+    for (const [im, name, kind] of [[fBark, 'm04_field_trees', 'bark'], [fLeaf, 'm04_field_clumps', 'clump']]) {
       im.name = name;
       im.castShadow = true;
       im.receiveShadow = true;
       im.raycast = () => {};
+      im.customDepthMaterial = fieldGrowDepth(THREE, FU, kind, 'm04_field');   // 자란 만큼만 그림자
+      fieldExtra.push(im.customDepthMaterial);
       im.instanceMatrix.needsUpdate = true;
       im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere();
+      im.computeBoundingSphere();                             // 다 자란 모습 기준 (자라는 동안은 그 안)
       scene.add(im);
     }
   }
@@ -468,6 +503,145 @@ export async function load(ctx) {
     return { root, gm, light, halo, center, level: L.idle[0], phase: i * 1.7 + 0.4, lit: false };
   });
 
+  // ---------- 이전 달 → 이 달 (피드백 2라운드, 사용자 2026-12-10 ★): 3월 끝 → 4월 ----------
+  // 착지 = 3월 끝 모습: 주인공 자리 새싹 하나 + 밭 작은 나무 자리마다 새싹(3월 m03_sprout 끝 모양을 구운 대역) · 봄 초록 땅(공용 intro).
+  // k 0 → 1: 새싹이 줄어들며 같은 자리에서 나무가 자람 (주인공 = CPU treeAt 나이·배율·기울기, 밭 = 셰이더) · 잎 싱싱 → 마름 ·
+  //   떨어진 뭉치 · 잡초가 돋고 둘레 풀이 바램 · 끝 무렵 등불이 약하게 켜짐. 끝나면 대역은 숨기고 위 정지 모습 그대로
+  const intro = st.intro;
+  const h0 = land.heightAt(0, 0);
+  const seedRoot = await loadSeed(ctx);
+  const sproutGeo = bakeSprout(THREE, seedRoot);
+  const S3 = ctx.config.stages[3];
+  let sproutMain = null, sproutField = null;
+  const fsScale = new Float32Array(fSpots.length), fsYaw = new Float32Array(fSpots.length);
+  if (sproutGeo) {
+    let sm = null;
+    seedRoot.traverse((o) => { if (!sm && o.isMesh && o.material?.name === 'm03_sprout') sm = o.material; });
+    const mat = (sm || new THREE.MeshStandardMaterial({ color: TC.leaf.fresh })).clone();
+    mat.emissive = mat.color.clone();
+    mat.emissiveIntensity = S3.sprout.emissive;
+    sproutMain = new THREE.Mesh(sproutGeo, mat);
+    sproutMain.name = 'm04_intro_sprout';
+    sproutMain.position.set(0, h0 - IN.sprout.sink, 0);
+    sproutMain.rotation.y = IN.sprout.yaw;
+    sproutMain.castShadow = true;
+    sproutMain.raycast = () => {};
+    scene.add(sproutMain);
+    if (fSpots.length) {
+      const fm = mat.clone();
+      fm.emissiveIntensity = S3.fieldSprouts.emissive;
+      sproutField = new THREE.InstancedMesh(sproutGeo, fm, fSpots.length);
+      sproutField.name = 'm04_intro_field_sprouts';
+      sproutField.raycast = () => {};
+      sproutField.receiveShadow = true;
+      const r = mulberry32(FT.seed + 9), c = new THREE.Color();
+      fSpots.forEach((sp, i) => {
+        fsScale[i] = lerp(IN.field.sprout[0], IN.field.sprout[1], r());
+        fsYaw[i] = r() * Math.PI * 2;
+        sproutField.setColorAt(i, c.setRGB(1, 1, 1).offsetHSL((r() - 0.5) * 0.03, 0, -r() * S3.fieldSprouts.tint));
+      });
+      scene.add(sproutField);
+    }
+  }
+  const tuftWeeds = tuftIntro(THREE, scene, 0, { grow: true, from: IN.weeds.from });
+  const tuftRing = tuftIntro(THREE, scene, 1, { from: IN.ring.from });
+
+  // 주인공 뭉치 → 붙은 골격 마디 (마디 i의 비율 t 자리 + 끝 모습 기준 오프셋)
+  const nSkel = skel.segs.length;
+  const visAt = (i, age) => clamp01((age - skel.segs[i].born) / skel.segs[i].dur);
+  const cAnchor = spots.map((sp, c) => {
+    const base = sp.base ?? sp.pos, t = segParam(sp.seg, base), i = sp.seg.i;
+    const P = [0, 1, 2].map((j) => sp.seg.a[j] + (sp.seg.b[j] - sp.seg.a[j]) * t);
+    const fp = clumpPQS[c].p;
+    return { i, u: t * visAt(i, TR.age), off: [fp.x - P[0], fp.y - P[1], fp.z - P[2]] };
+  });
+  const finalColors = clumps.instanceColor.array.slice();
+  const barkDry = new THREE.Color(TC.bark.dry), barkFresh = new THREE.Color(TC.bark.fresh);
+  const cur = [], byI = new Int32Array(nSkel);
+  const _ip = new THREE.Vector3(), _is = new THREE.Vector3(), _im = new THREE.Matrix4(), _iq = new THREE.Quaternion(), _iy = new THREE.Vector3(0, 1, 0);
+  let introApplied = -1;
+  /** k = 0 (3월 끝) → 1 (4월 정지 모습). 1이면 끝 모습 그대로 되돌리고 대역 숨김 */
+  function applyIntro(k) {
+    if (k >= 1) {
+      branches.set(segs);
+      for (let c = 0; c < NC; c++) clumps.setMatrixAt(c, c < NA ? clumpM[c] : _im.compose(clumpPQS[c].p, clumpPQS[c].q, clumpPQS[c].s));
+      clumps.instanceColor.array.set(finalColors);
+      clumps.instanceMatrix.needsUpdate = true;
+      clumps.instanceColor.needsUpdate = true;
+      clumps.computeBoundingSphere();
+      barkMat.color.copy(barkDry);
+      fBarkMat?.color.copy(barkDry);
+      FU.uFGrow.value = 1;
+      FU.uFTintK.value = 0;
+      if (sproutMain) sproutMain.visible = false;
+      if (sproutField) sproutField.visible = false;
+      tuftWeeds?.set(1);
+      tuftRing?.set(1);
+      return;
+    }
+    // 주인공: 나이·배율은 끝으로 갈수록 천천히 (잎 뭉치가 돋는 나이 2 언저리에 시간을 더)
+    const kt = ramp(k, IN.tree.k), e = 1 - (1 - kt) ** IN.tree.slow;
+    const age = lerp(IN.tree.age0, TR.age, e), sc = lerp(IN.tree.scale0, TR.scale, e), rs = sc / TR.scale;
+    const baseNow = h0 - TR.sink * rs;
+    treeAt(skel, { ...OT, age, scale: sc, lean: TR.lean * e, leanAz: TR.leanAz, out: cur });
+    byI.fill(-1);
+    cur.forEach((sg, j) => { sg.a[1] += baseNow; sg.b[1] += baseNow; byI[sg.i] = j; });
+    branches.set(cur);
+    const kl = ease(ramp(k, IN.leaves.k));
+    // 잎 뭉치: 나이 leaves.age0부터 어린 나무 끝에 돋아, 자라는 가지 끝(드러난 가장 깊은 조상 마디의 끝)을 따라 제 자리로
+    const xg = clamp01((age - IN.leaves.age0) / (TR.age - IN.leaves.age0)), g = 1 - (1 - xg) ** 2, w = rs * g;
+    for (let c = 0; c < NH; c++) {
+      const A = cAnchor[c];
+      if (g <= 0) { clumps.setMatrixAt(c, _im.makeScale(0, 0, 0)); continue; }
+      let i = A.i;
+      while (i >= 0 && byI[i] < 0) i = skel.segs[i].parent;
+      if (i < 0) { clumps.setMatrixAt(c, _im.makeScale(0, 0, 0)); continue; }
+      const sg = cur[byI[i]];
+      let f = 1;
+      if (i === A.i) { const vn = visAt(i, age); f = Math.min(A.u, vn) / Math.max(vn, 1e-6); }
+      _ip.set(sg.a[0] + (sg.b[0] - sg.a[0]) * f + A.off[0] * w, sg.a[1] + (sg.b[1] - sg.a[1]) * f + A.off[1] * w, sg.a[2] + (sg.b[2] - sg.a[2]) * f + A.off[2] * w);
+      clumps.setMatrixAt(c, _im.compose(_ip, clumpPQS[c].q, _is.copy(clumpPQS[c].s).multiplyScalar(w)));
+    }
+    const kf = ease(ramp(k, IN.fallen));                    // 떨어진 뭉치 (주인공 밑 · 작은 나무 발치)
+    for (let c = NH; c < NC; c++) {
+      const P = clumpPQS[c];
+      clumps.setMatrixAt(c, kf > 0 ? _im.compose(_ip.copy(P.p).addScaledVector(_iy, (1 - kf) * IN.fallenDrop), P.q, _is.copy(P.s).multiplyScalar(kf)) : _im.makeScale(0, 0, 0));
+    }
+    const ca = clumps.instanceColor.array;
+    for (let c = 0; c < NA * 3; c += 3) {
+      ca[c] = lerp(freshLeaf.r, finalColors[c], kl); ca[c + 1] = lerp(freshLeaf.g, finalColors[c + 1], kl); ca[c + 2] = lerp(freshLeaf.b, finalColors[c + 2], kl);
+    }
+    clumps.instanceMatrix.needsUpdate = true;
+    clumps.instanceColor.needsUpdate = true;
+    clumps.computeBoundingSphere();
+    barkMat.color.copy(barkFresh).lerp(barkDry, kl);
+    fBarkMat?.color.copy(barkFresh).lerp(barkDry, kl);
+    // 밭: 셰이더 자람 + 새싹은 제 나무가 자라는 첫머리에 줄어 사라짐
+    const kg = ramp(k, IN.field.k);
+    FU.uFGrow.value = kg;
+    FU.uFTintK.value = 1 - kl;
+    if (sproutMain) {
+      const ks = 1 - ease(ramp(k, IN.sprout.fade));
+      sproutMain.visible = ks > 0.001;
+      sproutMain.scale.setScalar(IN.sprout.scale * Math.max(ks, 1e-3));
+    }
+    if (sproutField) {
+      for (let i = 0; i < fSpots.length; i++) {
+        const lag = fLagV.arr[i], g = clamp01((kg - lag) / Math.max(1 - lag, 1e-3));
+        const ks = 1 - ease(ramp(g, IN.field.fade));
+        const sp = fSpots[i];
+        _iq.setFromAxisAngle(_iy, fsYaw[i]);
+        sproutField.setMatrixAt(i, _im.compose(_ip.set(sp.x, sp.y - IN.sprout.sink, sp.z), _iq, _is.setScalar(fsScale[i] * Math.max(ks, 1e-3))));
+      }
+      sproutField.instanceMatrix.needsUpdate = true;
+      sproutField.visible = true;
+    }
+    tuftWeeds?.set(ease(ramp(k, IN.weeds.k)));
+    tuftRing?.set(ease(ramp(k, IN.ring.k)));
+  }
+  applyIntro(0);
+  if (sproutField) sproutField.computeBoundingSphere();
+
   // ---------- 상태 ----------
   let fatigue = 0, hovered = -1, alive = true, stamped = false;
   let maskDirty = false, maskClock = 0;
@@ -545,13 +719,19 @@ export async function load(ctx) {
       pose: { position: [...C.position], target: [...C.target] },
       orbit: { ...C.orbit },
     },
+    intro,
     update(dt, t) {
       const end = ctx.perf.time('m04');
-      fatigue = Math.min(1, fatigue + dt / L.tireDur);
+      intro.update(dt);
+      if (intro.k !== introApplied) { applyIntro(intro.k); introApplied = intro.k; }
+      const live = intro.done;                              // 변화 중: 등불은 끝 무렵 약하게 켜지기만, 벌레·피로는 멈춤
+      if (live) fatigue = Math.min(1, fatigue + dt / L.tireDur);
+      const wake = L.idle[0] * ease(ramp(intro.k, IN.lanterns));
       lanterns.forEach((l, i) => {
         const on = i === hovered;
         const target = on ? lerp(L.hover[0], L.hover[1], fatigue) : lerp(L.idle[0], L.idle[1], fatigue);
-        l.level = damp(l.level, target, target > l.level ? L.rise : L.fall, dt);
+        if (live) l.level = damp(l.level, target, target > l.level ? L.rise : L.fall, dt);
+        else l.level = wake;
         if (on && !l.lit && l.level >= target * L.litShare) {
           l.lit = true;
           hint();
@@ -567,17 +747,26 @@ export async function load(ctx) {
       });
       U.uLanR.value.set(lanR[0], lanR[1]);
       U.uLanK.value.set(lanK[0], lanK[1]);
-      stepBugs(dt);
+      if (live) stepBugs(dt);
       maskClock -= dt;
       if (maskDirty && maskClock <= 0) { maskTex.needsUpdate = true; maskDirty = false; maskClock = 1 / B.uploadHz; }
       end();
     },
+    onEnter() { intro.start(); },
     onExit() {
       alive = false;            // 이탈: 도장·안내 약속 무시 — 장면은 hide()에서 dispose
       hovered = -1;
     },
     onPointer(ev) {
-      if (ev.type === 'move' || (ev.type === 'down' && ev.button === 0)) hovered = pickLantern(ev.ray);
+      const down = ev.type === 'down' && ev.button === 0;
+      if (ev.type !== 'move' && !down) return;
+      const h = pickLantern(ev.ray);
+      // 변화 중 (★): 등불에 올리거나 누르면 바로 이 달 모습 → 그 호버는 그대로 이어짐 (등불이 켜짐). 다른 곳 움직임은 무시
+      if (!intro.done) {
+        if (h < 0 && !down) return;
+        intro.skip();
+      }
+      hovered = h;
     },
     render: (renderer, camera) => st.post.render(renderer, camera),
     resize: (w, h) => st.post.resize(w, h),
@@ -585,6 +774,7 @@ export async function load(ctx) {
       alive = false;
       maskTex.dispose();        // onBeforeCompile uniform 텍스처는 추적기가 못 봄
       crackTex.dispose();
+      fieldExtra.forEach((m) => m.dispose());
       st.dispose();
     },
   };

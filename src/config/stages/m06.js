@@ -46,6 +46,24 @@ export default {
     clumps: { leaves: 5, size: [0.95, 1.35], along: 0 },    // 처음 나무(깊이 2 가지 끝 + along 비율 마디) + 자라는 깊이 3 가지 끝마다
     barkJitter: 0.08, leafJitter: 0.08,
   },
+  // 이전 달 → 이 달 (피드백 2라운드, 사용자 2026-12-10 ★ "착지 = 앞 달 끝 모습 → onEnter 뒤 4~6 s 자동으로 이 달 모습 → 그다음 인터랙션"):
+  //   착지 = 5월 끝(덩굴 감긴 나무 — stages[5].tree 나이·배율·기울기 + 4월 oneTree 굵기 · 마른 껍질 · 누런 잎 · 갈라진 땅) →
+  //   덩굴이 걷히고(끝부터 시듦, 꽃 없음 ★) 나무가 폭발 성장 · 땅이 초록. k = st.intro.k 0 → 1 (dur 초), [a, b] = k 구간
+  intro: {
+    dur: 6,
+    vines: {
+      k: [0.03, 0.42], wither: [0, 0.3], witherMax: 0.85, lag: 0.3,   // 걷힘 (끝 → 뿌리, 그루·줄기마다 늦게) · 시든 색 쪽으로 · 줄기마다 늦음 최대
+      // 주인공 덩굴 대역 (_tree.js vineGeometry — 5월 덩굴 굵기·색 = stages[5].vine): 줄기 수 · 둘레 · 점 간격 (m) · 땅에서 기어 오는 거리 (5월 뿌리 둘레) ·
+      //   구불거림 · 감는 길 끝 비율 · 줄기 꼭대기 / 큰 가지 / 둘째 가지 · 끝 가늘어지는 점 수 · 잎
+      main: { per: 10, radial: 6, step: 0.3, ground: [5, 8.5], wiggle: [0.6, 1.4], top: [0.6, 0.97], pathTo: [0.25, 0.75], taper: 9, leafEvery: 2, leafChance: 0.3, leafSize: 0.8 },
+    },
+    tree: { k: [0.3, 0.95] },                                // 주인공 나이·배율·기울기·굵기 5월 → 6월 (폭발 성장)
+    leaves: { k: [0.3, 0.85], from: 0.52, ao: 0.85 },        // 잎·껍질 색 5월 끝(잎 색 0.52 — 누렇게 마름) → 한여름 (주인공·밭) · ao = 뭉치 정점색 평균 그늘
+    cracks: [0.05, 0.6],                                     // 5월 균열 1 → 0 (CONFIG.land.months[5].cracks)
+    crops: [0.35, 1],                                        // 작물 이랑 (땅 풀 층 0) 키 0 → 제 키
+    ring: { k: [0.1, 0.9], from: '#B8A060' },                // 둘레 풀 색 5월 → 6월
+    attractors: [0.6, 1],                                    // 빛 점(커밋)이 나타남 (★ 변화 끝 무렵)
+  },
   goal: 970,                                               // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
   attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25 },
   // 열기·짧은 밤 (1.5시간 = nightDur s)
