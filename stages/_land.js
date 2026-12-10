@@ -8,7 +8,7 @@
 //       height(x, z, h) → 새 높이   (구덩이·반쪽 밭 등 — heightAt·메시·풀·나무 위치에 모두 반영)
 //       tint(x, z, color, h)        (THREE.Color를 제자리에서 바꿈 — 지면 정점색 마지막 단계)
 //       clear: [{ x, z, r }]        (이 원들 안에는 풀·작물·나무를 놓지 않음 — 주인공 자리)
-//       from: 달 번호, tintFrom(x, z, color, h)   (이전 달 땅색을 따로 칠해 둠 → land.setFrom(k) 1 → 0으로 이 달 색으로 — 보통 buildStage intro가 부름)
+//       from: 달 번호, tintFrom(x, z, color, h), fromCrowns: true(먼 나무 수관 색도)   (이전 달 땅색을 따로 칠해 둠 → land.setFrom(k) 1 → 0으로 이 달 색으로 — 보통 buildStage intro가 부름)
 //   draw call = 땅 1 + 풀 층 ≤ 2 + 나무 2
 //
 //   createFieldMask(ctx, opts?) → fieldMask(x, z) — createLand와 같은 식. 땅을 만들기 전(height·tint 고리 안)에 밭 경계가 필요할 때 (11월)
@@ -197,7 +197,30 @@ export function createLand(ctx, opts = {}) {
     if (im) group.add(im);
   }
   // ---------- 먼 나무 ----------
-  if (M.trees) for (const im of buildTrees(M.trees)) group.add(im);
+  const cols0 = (i) => C(M.trees.crowns[i % M.trees.crowns.length]);
+  let crownMix = null;   // 먼 나무 수관 색: 이전 달 → 이 달 (opts.from, 모양은 이 달 것)
+  if (M.trees) {
+    const [trunk, crown] = buildTrees(M.trees);
+    if (trunk) group.add(trunk, crown);
+    const TF = M.from != null && M.fromCrowns ? (L.months[M.from] || {}).trees : null;
+    if (crown?.instanceColor && TF?.crowns?.length) {
+      const now = crown.instanceColor.array.slice();
+      const was = new Float32Array(now.length);
+      const cf = TF.crowns.map(C);
+      for (let i = 0; i < crown.count; i++) {
+        const c = cf[i % cf.length], l = (now[i * 3] + now[i * 3 + 1] + now[i * 3 + 2]) / 3;
+        const ref = cols0(i), lr = (ref.r + ref.g + ref.b) / 3 || 1;
+        const kk = l / lr;   // 그루마다 밝기 흔들림은 그대로
+        was[i * 3] = c.r * kk; was[i * 3 + 1] = c.g * kk; was[i * 3 + 2] = c.b * kk;
+      }
+      crownMix = (k) => {   // k = 1 이전 달 → 0 이 달
+        const a = crown.instanceColor.array;
+        for (let j = 0; j < a.length; j++) a[j] = now[j] + (was[j] - now[j]) * k;
+        crown.instanceColor.needsUpdate = true;
+      };
+      crownMix(1);
+    }
+  }
 
   function buildTufts(T, li) {
     if (!T.count) return null;
@@ -302,7 +325,7 @@ export function createLand(ctx, opts = {}) {
     group, mesh, fieldR: R, state: M,
     heightAt, fieldMask, contains,
     /** 이전 달 땅색 섞기 (opts.from 줬을 때만): k = 1 이전 달 → 0 이 달 */
-    setFrom(k) { fromMix.value = k; },
+    setFrom(k) { fromMix.value = k; crownMix?.(k); },
   };
 }
 
