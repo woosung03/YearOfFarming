@@ -5,8 +5,8 @@
 // 무리 지어 밭 위를 한 바퀴 돌다 하늘로 흩어지며 작아짐(무너지지 않음) → 고요(Easing — 낙엽 바람이 잦아듦, 분위기)
 // → 작업대 위 작은 빛 하나 → 도장. 피드백 1라운드(사용자 2026-12-10): 밭 이랑마다 작은 상자 더미 — 놓아줄 때 탑에서
 // 바깥으로 물결처럼 떠올라 같은 무리에 합류. 피드백 2라운드(사용자 2026-12-10): 착지 = 9월 끝(메마른 균열 땅 — 땅색·하늘·안개는
-// 공용 buildStage intro, 9월 바램은 tintFrom) → 약 5 s에 균열이 먼 끝부터 메워지고 그루터기가 솟고 작업대가 나타나고 이랑 더미가
-// 내려앉고 탑이 아래부터 쌓이고 낙엽이 시작 → 그다음 놓아주기(그대로). 변화 중 누르기는 무시. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
+// 공용 buildStage intro, 9월 바램은 tintFrom) → 피드백 3라운드(★): 9 s에 단계로 하나씩 — 균열이 끝에서부터 아묾 → 낙엽이 흩날려 내림 →
+// 그루터기가 솟음 → 작업대가 땅에서 올라옴 → 이랑 상자 더미가 올라옴 → 탑이 하늘에서 아래부터 쌓임 → 그다음 놓아주기(그대로). 변화 중 누르기 = skip. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m10.js (ctx.config.stages[10])
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildStage } from './_stage.js';
@@ -61,9 +61,10 @@ export async function load(ctx) {
   }
 
   // ---------- 9월 끝 대역 (착지 변화 동안만) ----------
-  //   한붓 균열 = 9월과 같은 TSP 경로 전체(stages/m09/fx.js, 9월 수치) — 먼 끝에서부터 밭 가운데로 거꾸로 메워지며 좁아짐
+  //   한붓 균열 = 9월과 같은 TSP 경로 전체(stages/m09/fx.js, 9월 수치·9월 끝 폭) — 끝에서부터 밭 가운데로 아물어 닫힘
+  //   (닫히는 끝 = 긴 가늘어짐 crackTip m → 지퍼처럼 좁아지며 닫힘, 폭 전체가 한 번에 줄지 않음)
   const crackW = { value: 1 };
-  const { mesh: crack, openU: crackOpen, total: crackTotal } = buildCrack(THREE, { H, fieldR: land.fieldR, CK: S9.crack, widthU: crackW, name: 'm10_crack9' });
+  const { mesh: crack, openU: crackOpen, total: crackTotal } = buildCrack(THREE, { H, fieldR: land.fieldR, CK: { ...S9.crack, tipLen: IN.crackTip }, widthU: crackW, name: 'm10_crack9' });
   scene.add(crack);
   //   그루터기(땅 rows 층 stage_tufts_0)가 솟음 · 먼 나무 왕관 9월 황금 → 단풍
   const riseU = { value: 0 }, fromU = { value: 1 };
@@ -90,27 +91,20 @@ export async function load(ctx) {
   // ---------- 멈춘 작업대 ----------
   const bench = await ctx.loadGLB('models/m10_workbench.glb');
   bench.name = 'm10_workbench';
-  const benchMats = [];                  // 착지 변화: 투명 → 또렷 (glb 캐시 재질은 건드리지 않게 복제 — 장면 추적기가 해제)
-  bench.traverse((o) => {
-    if (!o.isMesh) return;
-    o.receiveShadow = true;
-    o.material = [o.material].flat().map((m) => { const c = m.clone(); c.transparent = true; benchMats.push(c); return c; });
-    if (o.material.length === 1) o.material = o.material[0];
-  });
-  function setBench(k) {
-    for (const m of benchMats) {
-      m.opacity = k;
-      if (k >= 1 && m.transparent) { m.transparent = false; m.needsUpdate = true; }
-    }
-    bench.visible = k > 0;
-    bench.traverse((o) => { if (o.isMesh) o.castShadow = k > 0.5; });
-  }
+  bench.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
   bench.scale.setScalar(BN.scale);
-  bench.position.set(bx, H(bx, bz), bz);
+  const benchY = H(bx, bz);
+  bench.position.set(bx, benchY, bz);
   scene.add(bench);
   bench.updateMatrixWorld(true);
   const lightAt = new THREE.Vector3();
   (bench.getObjectByName('m10_light') ?? bench).getWorldPosition(lightAt);
+  const benchH = new THREE.Box3().setFromObject(bench).max.y - benchY;
+  /** 착지 변화: 땅 아래에서 천천히 올라옴 (k 0 = 다 묻힘 → 1 = 제자리) — 땅이 가려 줌 */
+  function setBench(k) {
+    bench.position.y = benchY - (1 - smooth01(k)) * (benchH + 0.1);
+    bench.visible = k > 0;
+  }
 
   // ---------- 그려지지 않은 에셋 상자: 나무 테두리 + 빈 캔버스 면 (InstancedMesh 1개) ----------
   //   번호 0..P−1 = 이랑 상자 더미 (처음부터 놓임), P.. = 탑 (관람 중 하나씩 늘어남)
@@ -176,11 +170,13 @@ export async function load(ctx) {
     crates.instanceColor.needsUpdate = true;
   }
   // 이랑 상자 더미: 이랑 꼭대기에 1~3개 (아래가 크고 위로 갈수록 작게, 어긋나게)
-  for (const pl of pileSpots) {
+  const pileOf = new Int32Array(N).fill(-1);
+  for (const [pi, pl] of pileSpots.entries()) {
     let y = H(pl.x, pl.z) - 0.02;
     let s = pl.s;
     for (let k = 0; k < pl.n; k++) {
       const i = count++;
+      pileOf[i] = pi;
       scl[i * 3] = s * (0.9 + rand() * 0.2); scl[i * 3 + 1] = s * T.flat; scl[i * 3 + 2] = s * (0.9 + rand() * 0.2);
       px[i] = pl.x + (rand() * 2 - 1) * s * 0.18;
       pz[i] = pl.z + (rand() * 2 - 1) * s * 0.18;
@@ -259,7 +255,7 @@ export async function load(ctx) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform float uLeafT;
-          uniform float uLeafK;     // 착지 변화: 0 → 1 잎 크기
+          uniform float uLeafK;     // 착지 변화: 0 → 1 하늘에서 흩날려 내려옴 (잎마다 차례)
           attribute vec4 aLeaf;     // x, z, 위상, 속도
           attribute float aGround;  // 땅 높이
           mat3 rotXYZ(vec3 a) {
@@ -272,8 +268,9 @@ export async function load(ctx) {
           float tt = uLeafT * aLeaf.w + aLeaf.z * 6.2832;
           float fy = ${f(LV.top)} - mod(uLeafT * ${f(LV.fall)} * aLeaf.w + aLeaf.z * ${f(LV.top)}, ${f(LV.top)});
           float sw = sin(tt * 1.3);
-          vec3 c0 = vec3(aLeaf.x + sw * ${f(LV.drift)}, aGround + fy + 0.03, aLeaf.y + cos(tt * 0.9) * ${f(LV.drift * 0.5)});
-          vec3 transformed = c0 + rotXYZ(vec3(sw * 1.2, tt, cos(tt * 1.7) * 0.8)) * (position * ${f(LV.size)} * uLeafK);`);
+          float arr = smoothstep(0.0, 1.0, clamp((uLeafK - aLeaf.z * ${f(LV.arriveStagger)}) / ${f(1 - LV.arriveStagger)}, 0.0, 1.0));
+          vec3 c0 = vec3(aLeaf.x + sw * ${f(LV.drift)} * (1.0 + 2.0 * (1.0 - arr)), aGround + fy + 0.03 + (1.0 - arr) * ${f(LV.arriveLift)}, aLeaf.y + cos(tt * 0.9) * ${f(LV.drift * 0.5)});
+          vec3 transformed = c0 + rotXYZ(vec3(sw * 1.2, tt, cos(tt * 1.7) * 0.8)) * (position * ${f(LV.size)});`);
     };
     mat.customProgramCacheKey = () => 'm10-leaves';
     const mesh = new THREE.InstancedMesh(geo, mat, LV.count);
@@ -388,31 +385,41 @@ export async function load(ctx) {
     return alive;
   }
 
-  // ---------- 착지 변화 (k 0 = 9월 끝 → 1 = 이 달) — 상자: 이랑 더미는 탑 쪽에서 바깥으로, 탑은 아래부터 떨어지듯 내려앉음 ----------
+  // ---------- 착지 변화 (k 0 = 9월 끝 → 1 = 이 달 — 피드백 3라운드: 단계로 하나씩, 조용하고 부드럽게) ----------
+  //   균열이 끝에서부터 아묾 → 낙엽이 하늘에서 흩날려 내림 → 그루터기가 솟음 → 작업대가 땅에서 올라옴 → 이랑 상자 더미가 이랑에서 올라옴
+  //   (탑 쪽부터 바깥으로, 더미째) → 탑 상자가 하늘에서 아래부터 내려앉음
   const introAt = new Float32Array(count);
   {
     let far = 1;
     for (let i = 0; i < P; i++) far = Math.max(far, Math.hypot(px[i] - tx, pz[i] - tz));
-    const span = (r) => r[1] - r[0] - IN.boxW;
+    const pr = mulberry32(PL.seed + 3), pileJit = pileSpots.map(() => pr());
     for (let i = 0; i < count; i++) {
-      introAt[i] = i < P
-        ? IN.piles[0] + span(IN.piles) * Math.min(1, Math.hypot(px[i] - tx, pz[i] - tz) / far * 0.85 + rand() * 0.15)
-        : IN.tower[0] + span(IN.tower) * (i - P) / Math.max(1, count - P - 1);
+      if (i < P) {
+        const pl = pileSpots[pileOf[i]];
+        introAt[i] = IN.piles[0] + (IN.piles[1] - IN.piles[0] - IN.pileW) * Math.min(1, Math.hypot(pl.x - tx, pl.z - tz) / far * 0.8 + pileJit[pileOf[i]] * 0.2);
+      } else {
+        introAt[i] = IN.tower[0] + (IN.tower[1] - IN.tower[0] - IN.boxW) * (i - P) / Math.max(1, count - P - 1);
+      }
     }
   }
   function applyIntro(k) {
     const c = sub01(k, IN.crack);
-    crackOpen.value = crackTotal * (1 - c);
-    crackW.value = 1 - c;
+    crackOpen.value = crackTotal * Math.pow(1 - c, IN.crackCurve);
     crack.visible = c < 1;
-    riseU.value = sub01(k, IN.stubble);
+    riseU.value = smooth01(sub01(k, IN.stubble));
     fromU.value = 1 - k;
     setBench(sub01(k, IN.bench));
     leaves.grow.value = sub01(k, IN.leaves);
     for (let i = 0; i < count; i++) {
-      const p = sub01(k, [introAt[i], introAt[i] + IN.boxW]);
-      py[i] = restY[i] + T.dropH * (1 - p * p);
-      sc[i] = smooth01(p / 0.3);
+      if (i < P) {                                      // 이랑에서 올라옴 (크기 그대로 — 땅이 가려 줌)
+        const p = smooth01(sub01(k, [introAt[i], introAt[i] + IN.pileW]));
+        py[i] = restY[i] - (1 - p) * IN.pileRise;
+        sc[i] = p > 0 ? 1 : 0;
+      } else {                                          // 하늘에서 떨어지듯 내려앉음 (배치 2라운드 그대로 — 사용자 "좋음")
+        const p = sub01(k, [introAt[i], introAt[i] + IN.boxW]);
+        py[i] = restY[i] + T.dropH * (1 - p * p);
+        sc[i] = smooth01(p / 0.3);
+      }
       writeBox(i);
     }
     crates.instanceMatrix.needsUpdate = true;
@@ -545,7 +552,11 @@ export async function load(ctx) {
       holding = false;
     },
     onPointer(ev) {
-      if (phase !== 'tower' || ev.button !== 0 || !intro.done) return;   // 착지 변화 중 누르기는 무시
+      if (phase !== 'tower' || ev.button !== 0) return;
+      if (!intro.done) {                     // 착지 변화 중 누르기 = 바로 이 달 모습 (skip — 놓아주기 게이지로 안 셈)
+        if (ev.type === 'down') intro.skip();
+        return;
+      }
       if (ev.type === 'down') {
         holding = true;
         ctx.orbit(false);       // 누르고 있는 동안 궤도 카메라가 끌려가지 않게

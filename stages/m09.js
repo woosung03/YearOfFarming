@@ -4,8 +4,9 @@
 // → 그 경로가 땅의 균열. 클릭마다 황폐 한 단계 — 균열이 경로를 따라 길어지고 넓어짐 · 이랑 새싹이 마름 → 쓰러짐 → 사라짐 ·
 // 땅 색이 바램(물을 안 줘서) · 카메라가 한 단계 물러남 → 10단계 = 황폐한 땅 전체에 한붓 균열 → 도장.
 // 바람결 선(Flow Field) = 분위기(카드에 안 씀). 허수아비는 피드백 1라운드(사용자 2026-12-10)에서 삭제.
-// 피드백 2라운드(사용자 2026-12-10): 착지 = 6월 끝(푸른 나무·여름 밭 — 땅색·하늘·안개는 공용 buildStage intro) → 약 5 s에
-// 나무가 흐려져 사라지고 새싹 이랑이 돋음 · 둘레 풀·먼 나무가 9월 색으로 → 그다음 클릭 메마름(그대로). 변화 중 클릭은 무시.
+// 피드백 2·3라운드(사용자 2026-12-10): 착지 = 6월 끝(6월 배치 — 밭 가운데 큰 나무 + 밭 작은 나무 · 여름 밭, 땅색·하늘·안개색은 공용
+// buildStage intro) → 9 s에 단계로 하나씩: 잎이 갈색 → 떨어짐 → 나무가 땅으로 가라앉음 → 지평선이 멀어짐 → 새싹 이랑이 돋음 →
+// 그다음 클릭 메마름(그대로). 변화 중 클릭 = skip.
 // 재사용 원천 = works/m09.js (Flow Field 유선 셰이더 · 한붓 균열 = stages/m09/fx.js — 10월 착지도 같이 씀) · 새싹 = 3월 새싹 모델(m03_sprout, _tree.js loadSeed).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m09.js (ctx.config.stages[9])
 import { buildStage } from './_stage.js';
@@ -163,80 +164,130 @@ export async function load(ctx) {
     return im;
   }
 
-  // ---------- 6월 끝 대역: 푸른 나무 (착지 변화 동안만 — 6월과 같은 한 그루 골격 stages[4].oneTree 템플릿, InstancedMesh 가지 1 + 잎 뭉치 1) ----------
-  //   밭 작은 나무가 큰 나무 높이까지 자란 모습(사용자 2026-12-10) + 가운데 큰 나무 한 그루. 진짜 투명도로 흐려지며 잎이 9월 마른 색으로 바램,
-  //   그림자는 깊이 재질 디더로 함께 옅어짐. 변화가 끝나면 visible = false (그 뒤 비용 0)
+  // ---------- 6월 끝 대역 (착지 변화 동안만 — 피드백 3라운드, 사용자 2026-12-10 ★): 6월 배치 그대로 = 밭 가운데 큰 나무 하나 + 밭 작은 나무들 ----------
+  //   자리·키 = 6월 수치(stages[6].fieldTrees · tree · camera)를 그대로 읽음 → 6월 끝이 바뀌면 따라감. 골격 = stages[4].oneTree 템플릿,
+  //   InstancedMesh 가지 1 + 잎 뭉치 1 (큰 나무 = 같은 템플릿 확대). 단계(셰이더 유니폼 셋, CPU 0): 잎이 갈색으로 → 잎이 한 장씩 떨어짐
+  //   → 앙상한 나무가 땅으로 가라앉음(작은 나무 먼저, 큰 나무 마지막). 그림자도 같은 식(깊이 재질). 끝나면 visible = false (그 뒤 비용 0)
   const summer = buildSummerTrees(IN.trees);
   summer.meshes.forEach((m) => scene.add(m));
 
   function buildSummerTrees(TT) {
     const OT = ctx.config.stages[4].oneTree, TC = ctx.config.tree;
-    const fadeU = { value: 0 };
+    const S6 = ctx.config.stages[6], FT = S6.fieldTrees, C6 = S6.camera;
+    const U = { uM09Brown: { value: 0 }, uM09Fall: { value: 0 }, uM09Sink: { value: 0 } };
     const skel = treeSkeleton(OT);
-    const segs = treeAt(skel, { ...OT, scale: 1, lean: TT.lean, leanAz: 0, age: TT.age });
+    const segs = treeAt(skel, { ...OT, scale: 1, lean: FT.lean, leanAz: 0, age: FT.age[1] });
     const r = mulberry32(TT.seed);
-    const barkGeo = mergeBranches(THREE, segs, { radial: (sg) => (sg.depth >= 3 ? TT.twigRadial : TT.radial), minR: TT.minR, extend: TT.extend });
+    const barkGeo = mergeBranches(THREE, segs, { radial: (sg) => (sg.depth >= 3 ? TT.twigRadial : TT.radial), minR: FT.minR, extend: FT.extend });
     const fresh = new THREE.Color(TC.leaf.fresh), dry = new THREE.Color(TC.leaf.dry);
     const items = [];
+    let lumSum = 0;
     for (const sg of segs) {
-      if (sg.depth < 2 || !(sg.end || r() < TT.clumps.along)) continue;
-      const sz = TT.clumps.size[0] + r() * (TT.clumps.size[1] - TT.clumps.size[0]);
+      if (sg.depth < 2 || !(sg.end || r() < TT.along)) continue;
+      const sz = FT.clumps.size[0] + r() * (FT.clumps.size[1] - FT.clumps.size[0]);
       const k = sg.end ? 1 : 0.4 + r() * 0.5;
+      const color = new THREE.Color().copy(fresh).lerp(dry, r() * TT.tint);
+      lumSum += color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
       items.push({
         pos: [sg.a[0] + (sg.b[0] - sg.a[0]) * k, sg.a[1] + (sg.b[1] - sg.a[1]) * k + sz * 0.25, sg.a[2] + (sg.b[2] - sg.a[2]) * k],
-        size: sz, rot: [(r() - 0.5) * 0.8, r() * Math.PI * 2, 0], scale: [sz, sz * 0.8, sz],
-        color: new THREE.Color().copy(fresh).lerp(dry, r() * TT.clumps.tint),
+        size: sz, rot: [(r() - 0.5) * 0.8, r() * Math.PI * 2, 0], scale: [sz, sz * 0.8, sz], color,
       });
     }
-    const clumpGeo = leafClumpGeometry(THREE, { leaves: TT.clumps.leaves, cols: 4, rows: 2, fold: 0.4, seed: 63 });
+    const clumpGeo = leafClumpGeometry(THREE, { leaves: FT.clumps.leaves, cols: 4, rows: 2, fold: 0.4, seed: 63 });
+    const perLeaf = clumpGeo.attributes.position.count / FT.clumps.leaves;   // 잎 한 장 = 연속 정점 (leafClumpGeometry)
     const leafGeo = mergeClumps(THREE, clumpGeo, items);
     clumpGeo.dispose();
-    // 자리: 9월 땅 이랑 꼭대기 (대표 구도 카메라 → 밭 가운데 부채꼴은 비움) + 큰 나무 한 그루
-    const C = S.camera;
+    {   // 잎 한 장마다 가운데 + 난수 (떨어지는 차례·흔들림)
+      const P = leafGeo.attributes.position.array, nv = P.length / 3;
+      const fall = new Float32Array(nv * 4);
+      const fr = mulberry32(TT.seed + 5);
+      for (let v0 = 0; v0 < nv; v0 += perLeaf) {
+        let cx = 0, cy = 0, cz = 0;
+        for (let v = v0; v < v0 + perLeaf; v++) { cx += P[v * 3]; cy += P[v * 3 + 1]; cz += P[v * 3 + 2]; }
+        const w = fr();
+        for (let v = v0; v < v0 + perLeaf; v++) fall.set([cx / perLeaf, cy / perLeaf, cz / perLeaf, w], v * 4);
+      }
+      leafGeo.setAttribute('aM09Leaf', new THREE.BufferAttribute(fall, 4));
+    }
+    const refLum = (lumSum / Math.max(1, items.length)) * TT.ao;
+    // 자리: 6월 무대와 같은 식 (6월 대표 구도 카메라 → 주인공 부채꼴 비움) — 땅 높이만 9월 땅 + 밭 가운데 큰 나무 (마지막에 가라앉음)
     const spots = fieldSpots(land, {
-      count: TT.count, seed: TT.seed, rMin: TT.rMin, rMax: TT.rMax, minDist: TT.minDist, maskMin: TT.maskMin,
-      view: { ...TT.view, from: [C.position[0], C.position[2]], to: [C.target[0], C.target[2]] },
+      count: FT.count, seed: FT.seed, rMin: FT.rMin, rMax: FT.rMax, minDist: FT.minDist, maskMin: FT.maskMin,
+      view: { ...FT.view, from: [C6.position[0], C6.position[2]], to: [C6.target[0], C6.target[2]] },
     });
-    const mats = fieldMatrices(THREE, spots, { scale: TT.scale, tilt: TT.tilt, sink: TT.sink, seed: TT.seed + 1 });
+    const mats = fieldMatrices(THREE, spots, { scale: FT.scale.map((v) => v * FT.grow), tilt: FT.tilt, sink: FT.sink, seed: FT.seed + 1 });
     mats.push(new THREE.Matrix4().compose(
-      new THREE.Vector3(TT.heroAt[0], H(TT.heroAt[0], TT.heroAt[1]) - TT.sink, TT.heroAt[1]), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4), new THREE.Vector3().setScalar(TT.hero),
+      new THREE.Vector3(0, H(0, 0) - S6.tree.sink, 0),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), S6.tree.leanAz), new THREE.Vector3().setScalar(S6.tree.scale * TT.hero),
     ));
-    const bleach = (mat, isClump) => {
-      mat.transparent = true;
-      mat.onBeforeCompile = (sh) => {
-        if (isClump) patchClumpNormal(sh);
-        sh.uniforms.uM09Fade = fadeU;
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uM09Fade;')
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor(THREE, TT.bleach)} * (0.7 + 0.3 * dot(diffuseColor.rgb, vec3(0.333))), ${fx(TT.bleachAmt)} * uM09Fade);`);
-      };
-      mat.customProgramCacheKey = () => `m09-summer-${isClump ? 'clump' : 'bark'}`;
-      return mat;
+    const sk = TT.sink;
+    const lagA = new Float32Array(mats.length);
+    for (let i = 0; i < mats.length; i++) lagA[i] = i === mats.length - 1 ? 1 - sk.span : r() * (1 - sk.span) * sk.smallMax;
+    barkGeo.setAttribute('aM09Lag', new THREE.InstancedBufferAttribute(lagA.slice(), 1));
+    leafGeo.setAttribute('aM09Lag', new THREE.InstancedBufferAttribute(lagA.slice(), 1));
+
+    const LF = TT.fall;
+    const vert = (isClump) => `
+      { ${isClump ? `
+        float m09fr = aM09Leaf.w;
+        float m09fp = smoothstep(0.0, 1.0, clamp((uM09Fall - m09fr * ${fx(LF.stagger)}) / ${fx(1 - LF.stagger)}, 0.0, 1.0));
+        vec3 m09rel = transformed - aM09Leaf.xyz;
+        float m09a = m09fp * (${fx(LF.spin)} + m09fr * ${fx(LF.spin)});
+        float m09c = cos(m09a), m09s = sin(m09a);
+        m09rel = vec3(m09rel.x * m09c - m09rel.y * m09s, m09rel.x * m09s + m09rel.y * m09c, m09rel.z);   // 뒤집히며
+        m09rel = vec3(m09rel.x, m09rel.y * m09c - m09rel.z * m09s, m09rel.y * m09s + m09rel.z * m09c);
+        m09rel.y *= 1.0 - 0.85 * smoothstep(0.85, 1.0, m09fp);                                        // 땅에 내려앉아 납작
+        m09rel *= 1.0 - ${fx(LF.shrink)} * m09fp;                                                      // 마르며 오그라듦
+        float m09sw = sin(m09fp * 3.1416) * ${fx(LF.sway)};
+        vec3 m09c0 = vec3(aM09Leaf.x * (1.0 + ${fx(LF.spread)} * m09fp) + sin(m09fp * 9.0 + m09fr * 6.2832) * m09sw,
+                          mix(aM09Leaf.y, ${fx(LF.ground)}, m09fp),
+                          aM09Leaf.z * (1.0 + ${fx(LF.spread)} * m09fp) + cos(m09fp * 7.0 + m09fr * 6.2832) * m09sw);
+        transformed = m09c0 + m09rel;` : ''}
+        float m09sp = smoothstep(0.0, 1.0, clamp((uM09Sink - aM09Lag) / ${fx(sk.span)}, 0.0, 1.0));
+        transformed.y -= m09sp * ${fx(sk.depth)};                                                          // 땅으로 가라앉음
+      }`;
+    const head = (isClump) => `
+      uniform float uM09Fall, uM09Sink;
+      attribute float aM09Lag;
+      ${isClump ? 'attribute vec4 aM09Leaf; varying float vM09R;' : ''}`;
+    const patchVert = (sh, isClump) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>${head(isClump)}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>${vert(isClump)}${isClump ? '\nvM09R = aM09Leaf.w;' : ''}`);
     };
-    const depthMat = (kind) => {   // 그림자: 화면 디더로 옅어짐 (그림자 맵 PCF가 번져서 점무늬로 안 보임)
+    const barkM = barkMaterial(THREE, TC, 'fresh');
+    barkM.onBeforeCompile = (sh) => patchVert(sh, false);
+    barkM.customProgramCacheKey = () => 'm09-summer-bark';
+    const leafM = new THREE.MeshStandardMaterial({
+      name: 'm09_summer_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
+    });
+    leafM.onBeforeCompile = (sh) => {
+      patchClumpNormal(sh);
+      patchVert(sh, true);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uM09Brown;\nvarying float vM09R;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float m09b = clamp(uM09Brown * 1.4 - vM09R * 0.4, 0.0, 1.0);                       // 잎마다 조금씩 다르게
+          float m09l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)) / ${fx(refLum)};
+          vec3 m09t = mix(${glslColor(THREE, TC.leaf.dry)}, ${glslColor(THREE, TT.brown)}, smoothstep(0.35, 1.0, m09b)) * m09l;
+          diffuseColor.rgb = mix(diffuseColor.rgb, m09t, smoothstep(0.0, 0.45, m09b));`);
+    };
+    leafM.customProgramCacheKey = () => 'm09-summer-clump';
+    const depthMat = (isClump) => {
       const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-      m.onBeforeCompile = (sh) => {
-        sh.uniforms.uM09Fade = fadeU;
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uM09Fade;')
-          .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-            if (fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) < uM09Fade) discard;`);
-      };
-      m.customProgramCacheKey = () => `m09-summer-depth-${kind}`;
+      m.onBeforeCompile = (sh) => patchVert(sh, isClump);
+      m.customProgramCacheKey = () => `m09-summer-depth-${isClump ? 'clump' : 'bark'}`;
       return m;
     };
-    const barkM = bleach(barkMaterial(THREE, TC, 'fresh'), false);
-    const leafM = bleach(new THREE.MeshStandardMaterial({
-      name: 'm09_summer_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
-    }), true);
     const extra = [];
-    const meshes = [[barkGeo, barkM, 'm09_summer_trees'], [leafGeo, leafM, 'm09_summer_clumps']].map(([g, m, name]) => {
+    const meshes = [[barkGeo, barkM, 'm09_summer_trees', false], [leafGeo, leafM, 'm09_summer_clumps', true]].map(([g, m, name, isClump]) => {
       const im = new THREE.InstancedMesh(g, m, mats.length);
       im.name = name;
       im.castShadow = im.receiveShadow = true;
+      im.frustumCulled = false;          // 셰이더가 잎을 흩고 나무를 내림 — 경계 구가 틀림 (밭 하나라 그냥 그림)
       im.raycast = () => {};
-      im.customDepthMaterial = depthMat(name);
+      im.customDepthMaterial = depthMat(isClump);
       extra.push(im.customDepthMaterial);
       const c = new THREE.Color();
       mats.forEach((mm, i) => {
@@ -245,15 +296,14 @@ export async function load(ctx) {
       });
       im.instanceMatrix.needsUpdate = true;
       im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere();
       return im;
     });
     return {
       meshes, extra,
-      set(f) {
-        fadeU.value = f;
-        barkM.opacity = leafM.opacity = 1 - f;
-        const on = f < 1;
+      /** 단계 셋 (각 0..1): 갈색 → 떨어짐 → 가라앉음 */
+      set(brown, fall, sink) {
+        U.uM09Brown.value = brown; U.uM09Fall.value = fall; U.uM09Sink.value = sink;
+        const on = sink < 1;
         meshes.forEach((m) => { m.visible = on; });
       },
     };
@@ -363,11 +413,16 @@ export async function load(ctx) {
     return { lines, time };
   }
 
-  // ---------- 착지 변화 (k 0 = 6월 끝 → 1 = 이 달). 땅색·하늘·안개는 공용 intro가, 나머지는 여기서 ----------
+  // ---------- 착지 변화 (k 0 = 6월 끝 → 1 = 이 달 — 피드백 3라운드: 단계로 하나씩). 땅색·하늘·안개색은 공용 intro가, 나머지는 여기서 ----------
+  //   잎이 갈색 + 둘레 풀·먼 나무 황금 → 잎이 떨어짐 → 나무가 가라앉음 → 지평선이 멀어짐(안개 거리 여름 아지랑이 → 9월) → 새싹 → 바람결 → 첫 균열
   const flowOpacity = flow.lines.material.opacity;
+  const fog1 = { near: scene.fog.near, far: scene.fog.far };
   function applyIntro(k) {
-    fromU.value = 1 - k;
-    summer.set(sub01(k, IN.treesFade));
+    fromU.value = 1 - sub01(k, IN.ring);
+    summer.set(sub01(k, IN.brown), sub01(k, IN.fall), sub01(k, IN.sink));
+    const fg = smooth01(sub01(k, IN.horizon)), f0 = IN.fogFrom;
+    scene.fog.near = fog1.near * (f0 + (1 - f0) * fg);
+    scene.fog.far = fog1.far * (f0 + (1 - f0) * fg);
     riseU.value = sub01(k, IN.sprouts);
     flow.lines.material.opacity = flowOpacity * sub01(k, IN.flow);
     flow.lines.visible = flow.lines.material.opacity > 0;
@@ -452,7 +507,12 @@ export async function load(ctx) {
       down = null;
     },
     onPointer(ev) {
-      if (ev.button !== 0 || !intro.done) return;   // 착지 변화 중 클릭은 무시 (변화를 끝까지 보게)
+      if (ev.button !== 0) return;
+      if (!intro.done) {                     // 착지 변화 중 클릭 = 바로 이 달 모습 (skip — 메마름 단계로 세지 않음)
+        if (ev.type === 'down') intro.skip();
+        down = null;
+        return;
+      }
       if (ev.type === 'down') { down = { x: ev.native.clientX, y: ev.native.clientY, t: performance.now() }; return; }
       if (ev.type !== 'up' || !down) return;
       const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
