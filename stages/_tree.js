@@ -1,7 +1,7 @@
 // 1학기 공용 나무 키트 (배치 3 계약) — 3·4·5·6월 "한 그루 이야기"가 같은 씨앗·나무껍질·잎을 쓴다.
-// 배치 5: works/_tree.js → stages/_tree.js 이동 (C안 무대가 import, 옛 works/m03~m06·m12는 경로만 고침). 배치 6 소유 = wt-a(3·4월)
+// 배치 5: works/_tree.js → stages/_tree.js 이동 (C안 무대가 import, 옛 works/m03~m06·m12는 경로만 고침). 배치 6 소유 = wt-a(4·5·6월 — 3월은 1단계)
 // SoT = design-works §2 배치 3 재기획, m03~m06.md §배치 3 재기획. 수치 = CONFIG.tree
-// 소유 wt-a(3·4월): 함수 추가만, 아래 시그니처는 바꾸지 않는다. 다른 wt(5·6월)는 import만.
+// 소유 wt-a: 함수 추가만, 아래 시그니처는 바꾸지 않는다. 다른 wt(12월 wt-c — loadSeed)는 import만.
 //
 //   loadSeed(ctx)                       → Promise<Object3D>  m03_seed 복제 (재질도 복제, 빛 = CONFIG.tree.seed)
 //   barkMaterial(THREE, cfg, state)     → MeshStandardMaterial  state = 'fresh' | 'dry' | 'dead'
@@ -21,6 +21,23 @@
 //   pipeRadii(segs, { tipR, exp = 2, maxR })   → segs (각 seg.r = tipR × 끝 개수^(1/exp), seg.leaves = 끝 개수)
 //   revealSegments(segs, reveal, { out, rScale(seg, i), tipTaper })  → createBranches.set용 (경로 거리 reveal까지, 걸친 마디는 잘림)
 //   leafSpots(THREE, segs, { count, rand, minDepth = 1, maxLeaves = 3, spread, up }) → [{ pos: Vector3, dir: Vector3, seg }]
+//
+// 배치 6 wt-a 추가 (C안 4·5·6월 "한 그루" — design-works m04~m06.md §배치 6 구현, 위 계약은 그대로):
+//   treeSkeleton(T)                     → { segs, T }  시드 T.seed 하나로 다 자란 골격 (원점 = 밑동, 배율 1)
+//       segs[i] = { a, b, depth, born, dur, parent, kids }  born = 드러나기 시작하는 나이 (줄기 0..1 · 깊이 d 가지 d..d+1)
+//   treeAt(skel, { age, scale, lean, leanAz, tipR, exp, maxR, flare, out })
+//       → [{ a, b, r, depth, tips, i }]  나이 age만큼만 드러난 같은 골격 (걸친 마디는 잘림) × scale, 굵기 = 파이프 모델,
+//         lean = 밑동에서 위로 갈수록 leanAz 방향으로 휨 (rad). 4·5·6월이 같은 skel에 나이만 다르게 → 같은 나무가 자람
+//   tipSpots(segs, { rand, minDepth, along })  → [{ pos:[x,y,z], dir:[x,y,z], seg }]  잎 뭉치 자리 (가지 끝 + 바깥 마디 일부)
+//   leafClumpGeometry(THREE, { leaves, cols, rows, fold, seed })
+//       → BufferGeometry  잎 뭉치 하나 (반지름 ≈ 1): 접힌 잎 여러 장이 둥글게 — 종이 조각 대신 덩어리 잎(진단 금지 목록).
+//         법선 = 면 법선 + 뭉치 바깥 방향 섞음(덩어리로 음영), 정점색 = 안쪽 어둡게. uv = 잎 j가 [cols × rows] 칸 j에 (벌레 마스크 아틀라스용)
+//         geometry.userData.leaves = [{ c, along, across, normal, len, wid, fold }] (잎 로컬 → 뭉치 좌표, 벌레 자리 계산)
+//   clumpLeafPoint(frame, u, v, lift)   → [x, y, z]  잎 한 장 위 (u, v) 자리 (뭉치 좌표)
+//   clumpMaterial(THREE, cfg, opts)     → MeshStandardMaterial (정점색·인스턴스 색·양면, 뒷면도 바깥 법선 — 덩어리 음영)
+//   patchClumpNormal(shader)            → clumpMaterial 법선 패치만 (다른 onBeforeCompile 안에서)
+//   createBranches(…, { radial, open }) — 원통 둘레 분할·뚜껑 없음 덮어쓰기 (기본 = cfg.branch.radial · 뚜껑 있음)
+//   createBranches(…).writeAt(i, seg) · .commit(n) — 범위만 다시 쓰기 (경계 구 계산 없음 — 자라는 나무는 frustumCulled = false)
 const STATES = ['fresh', 'dry', 'dead'];
 
 function pickState(state) {
@@ -63,8 +80,8 @@ export function leafMaterial(THREE, cfg, state = 'fresh') {
 }
 
 /** 가지 선분 → 원통 InstancedMesh. 원통 = 높이 1, 바닥이 원점, +Y 방향 */
-export function createBranches(THREE, cfg, { capacity, material }) {
-  const geo = new THREE.CylinderGeometry(1, 1, 1, cfg.branch.radial, 1, false);
+export function createBranches(THREE, cfg, { capacity, material, radial = cfg.branch.radial, open = false }) {
+  const geo = new THREE.CylinderGeometry(1, 1, 1, radial, 1, open);   // (배치 6) radial·open(뚜껑 없음 — 삼각형 절반) 덮어쓰기
   geo.translate(0, 0.5, 0);
   const mesh = new THREE.InstancedMesh(geo, material, capacity);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -74,25 +91,32 @@ export function createBranches(THREE, cfg, { capacity, material }) {
   const up = new THREE.Vector3(0, 1, 0);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
   const q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4();
+  function write(i, seg) {
+    a.fromArray(seg.a); b.fromArray(seg.b);
+    d.subVectors(b, a);
+    const len = d.length();
+    const r = Math.max(cfg.branch.minR, seg.r);
+    if (len > 1e-6) q.setFromUnitVectors(up, d.multiplyScalar(1 / len)); else q.identity();
+    s.set(r, Math.max(len, 1e-6), r);
+    m.compose(a, q, s);
+    mesh.setMatrixAt(i, m);
+  }
   const api = {
     mesh,
     get count() { return mesh.count; },
     set(segments) {
       const n = Math.min(segments.length, capacity);
-      for (let i = 0; i < n; i++) {
-        const seg = segments[i];
-        a.fromArray(seg.a); b.fromArray(seg.b);
-        d.subVectors(b, a);
-        const len = d.length();
-        const r = Math.max(cfg.branch.minR, seg.r);
-        if (len > 1e-6) q.setFromUnitVectors(up, d.multiplyScalar(1 / len)); else q.identity();
-        s.set(r, Math.max(len, 1e-6), r);
-        m.compose(a, q, s);
-        mesh.setMatrixAt(i, m);
-      }
+      for (let i = 0; i < n; i++) write(i, segments[i]);
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
+    },
+    /** (배치 6) 인스턴스 i 하나만 — 많이 쓴 뒤 commit(n) */
+    writeAt(i, seg) { if (i < capacity) write(i, seg); },
+    /** (배치 6) count = n, 업로드 (경계 구 계산 없음 → 자라는 나무는 mesh.frustumCulled = false) */
+    commit(n = mesh.count) {
+      mesh.count = Math.min(n, capacity);
+      mesh.instanceMatrix.needsUpdate = true;
     },
   };
   return api;
@@ -289,4 +313,221 @@ export function leafSpots(THREE, segs, { count, rand, minDepth = 1, maxLeaves = 
     out.push({ pos, dir, seg: s });
   }
   return out;
+}
+
+// ---------- 배치 6 wt-a 추가: 1학기 한 그루 (C안 4·5·6월 — 같은 시드 골격을 나이만큼 드러냄) ----------
+const TAU = Math.PI * 2;
+const GOLD = Math.PI * (3 - Math.sqrt(5));   // 황금각 — 가지·잎 방위가 겹치지 않게
+
+/** 시드 고정 난수 [0, 1) (mulberry32 — src/algo/noise.js와 같은 식, 이 파일은 의존 없이) */
+function rng32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** d를 ang만큼 기울인 방향 (az = d 둘레 방위) */
+function tiltDir(d, ang, az) {
+  const ref = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const u = norm3(cross3(d, ref)), w = cross3(d, u);
+  const c = Math.cos(ang), s = Math.sin(ang), ca = Math.cos(az), sa = Math.sin(az);
+  return norm3([
+    d[0] * c + (u[0] * ca + w[0] * sa) * s,
+    d[1] * c + (u[1] * ca + w[1] * sa) * s,
+    d[2] * c + (u[2] * ca + w[2] * sa) * s,
+  ]);
+}
+
+/**
+ * 다 자란 골격 (시드 결정적). T = { seed, trunkH, trunkSeg, trunkBend, primaries, trunkFrom, trunkSpread, leadTilt,
+ *   firstLen, depth, fork:[min,max], childFrom, spread, lenK, segPer, bend, rise }
+ * 가지마다 마디 segPer개, 자식은 가지 [from, 1) 사이에서 돋고 마지막 자식은 끝에서 이어짐(leadTilt).
+ * born = 깊이 + 가지 안 순서 → 나이 age까지 드러내면 어린 나무 ⊂ 자란 나무 (부모 마디 index < 자식)
+ */
+export function treeSkeleton(T) {
+  const rand = rng32(T.seed);
+  const segs = [];
+  function grow(p, dir, len, nSeg, depth, parent) {
+    let d = dir.slice(), q = p.slice(), par = parent;
+    const pts = [q], dirs = [d], ids = [];
+    const bend = depth === 0 ? T.trunkBend : T.bend;
+    for (let k = 0; k < nSeg; k++) {
+      d = norm3([
+        d[0] + (rand() - 0.5) * bend,
+        d[1] + (rand() - 0.5) * bend + (depth === 0 ? 0 : T.rise),
+        d[2] + (rand() - 0.5) * bend,
+      ]);
+      const L = len / nSeg;
+      const nq = [q[0] + d[0] * L, q[1] + d[1] * L, q[2] + d[2] * L];
+      segs.push({ a: q, b: nq, depth, born: depth + k / nSeg, dur: 1 / nSeg, parent: par, kids: 0 });
+      if (par >= 0) segs[par].kids++;
+      par = segs.length - 1;
+      ids.push(par); pts.push(nq); dirs.push(d);
+      q = nq;
+    }
+    if (depth >= T.depth) return;
+    const trunk = depth === 0;
+    const nb = trunk ? T.primaries : T.fork[0] + Math.floor(rand() * (T.fork[1] - T.fork[0] + 1));
+    const from = trunk ? T.trunkFrom : T.childFrom;
+    const az0 = rand() * TAU;
+    for (let j = 0; j < nb; j++) {
+      const last = j === nb - 1;
+      const f = last ? 1 : from + (1 - from) * (j + 0.25 + 0.5 * rand()) / nb;
+      const k = Math.min(nSeg, Math.max(1, Math.round(f * nSeg)));
+      const ang = last ? T.leadTilt : (trunk ? T.trunkSpread : T.spread) * (0.75 + rand() * 0.5);
+      const cd = tiltDir(dirs[k], ang, az0 + j * GOLD * 2 + (rand() - 0.5) * 0.6);
+      const cl = (trunk ? T.firstLen : len * T.lenK) * (0.85 + rand() * 0.3);
+      grow(pts[k], cd, cl, T.segPer, depth + 1, ids[k - 1]);
+    }
+  }
+  grow([0, 0, 0], [0, 1, 0], T.trunkH, T.trunkSeg, 0, -1);
+  return { segs, T };
+}
+
+/**
+ * 나이 age만큼 드러난 골격 → 그릴 마디. opts = { age, scale = 1, lean = 0 (rad), leanAz = 0 (rad, +X = 0 · +Z = π/2),
+ *   tipR, exp, maxR, flare = 0 (밑동 굵기 배율 +), flareH = 1 (m, 배율 1 기준), out }
+ * returns [{ a, b, r, depth, tips, end, i }]  end = 드러난 끝 마디(잎 자리) · i = skel 마디 index
+ */
+export function treeAt(skel, opts) {
+  const { age, scale = 1, lean = 0, leanAz = 0, tipR = 0.02, exp = 2.2, maxR = 1, flare = 0, flareH = 1 } = opts;
+  const out = opts.out ?? [];
+  out.length = 0;
+  const segs = skel.segs, n = segs.length;
+  const vis = new Float32Array(n), tips = new Float32Array(n), kid = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
+    vis[i] = Math.min(1, Math.max(0, (age - s.born) / s.dur));
+    if (vis[i] > 0 && s.parent >= 0) kid[s.parent] = 1;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    if (vis[i] <= 0) continue;
+    if (!kid[i]) tips[i] += 1;
+    const p = segs[i].parent;
+    if (p >= 0) tips[p] += tips[i];
+  }
+  // 휨: 높이 y에서 각 lean × (y / H)^1.4 만큼 leanAz 방향으로 (밑동 기준 회전)
+  let H = 0;
+  for (let i = 0; i < n; i++) if (vis[i] > 0) H = Math.max(H, segs[i].b[1]);
+  const ax = [-Math.sin(leanAz), 0, Math.cos(leanAz)];          // 회전축 (수평, 기우는 방향에 수직)
+  const bendP = (p) => {
+    let v = p;
+    if (lean) v = rotate(p, ax, -lean * Math.min(1, Math.max(0, p[1]) / Math.max(H, 1e-6)) ** 1.4);
+    return [v[0] * scale, v[1] * scale, v[2] * scale];
+  };
+  for (let i = 0; i < n; i++) {
+    const f = vis[i];
+    if (f <= 0) continue;
+    const s = segs[i];
+    const b = f >= 1 ? s.b : [s.a[0] + (s.b[0] - s.a[0]) * f, s.a[1] + (s.b[1] - s.a[1]) * f, s.a[2] + (s.b[2] - s.a[2]) * f];
+    let r = Math.min(maxR, tipR * tips[i] ** (1 / exp));
+    if (s.depth === 0 && flare > 0) r *= 1 + flare * Math.max(0, 1 - s.a[1] / flareH) ** 2;
+    if (f < 1) r *= 0.4 + 0.6 * f;                                // 자라는 끝은 가늘게
+    out.push({ a: bendP(s.a), b: bendP(b), r: r * scale, depth: s.depth, tips: tips[i], end: !kid[i], i });
+  }
+  return out;
+}
+
+/**
+ * 잎 뭉치 자리: 드러난 끝 마디의 끝 + (along 확률로) 가는 마디(끝 수 ≤ 3, 깊이 ≥ minDepth) 가운데.
+ * returns [{ pos:[x,y,z], dir:[x,y,z], seg }] — dir = 마디 방향 + 위 (정규화)
+ */
+export function tipSpots(segs, { rand = Math.random, minDepth = 1, along = 0 } = {}) {
+  const out = [];
+  for (const s of segs) {
+    if (s.depth < minDepth) continue;
+    const d = norm3([s.b[0] - s.a[0], s.b[1] - s.a[1] + 0.6, s.b[2] - s.a[2]]);
+    if (s.end) out.push({ pos: s.b.slice(), dir: d, seg: s });
+    else if (s.tips <= 3 && rand() < along) {
+      const k = 0.4 + rand() * 0.5;
+      out.push({ pos: [s.a[0] + (s.b[0] - s.a[0]) * k, s.a[1] + (s.b[1] - s.a[1]) * k, s.a[2] + (s.b[2] - s.a[2]) * k], dir: d, seg: s });
+    }
+  }
+  return out;
+}
+
+/** 잎 한 장 윤곽 (u 가로 0..1, v 길이 0..1): 밑동·왼쪽 둘·끝·오른쪽 둘·가운데 잎맥 둘 */
+const LEAF_UV = [[0.5, 0], [0.12, 0.28], [0.05, 0.62], [0.5, 1], [0.88, 0.28], [0.95, 0.62], [0.5, 0.28], [0.5, 0.62]];
+const LEAF_TRI = [0, 6, 1, 1, 6, 7, 1, 7, 2, 2, 7, 3, 0, 4, 6, 4, 5, 7, 4, 7, 6, 5, 3, 7];
+
+/** 잎 뭉치 하나 (반지름 ≈ 1, 원점 = 가운데) — 머리 주석 참고 */
+export function leafClumpGeometry(THREE, { leaves = 8, cols = 4, rows = 2, fold = 0.5, len = 0.95, wid = 0.55, shell = 0.55, seed = 11 } = {}) {
+  const rand = rng32(seed);
+  const pos = [], nrm = [], col = [], uv = [], idx = [], frames = [];
+  for (let j = 0; j < leaves; j++) {
+    // 피보나치 구 방향 (아래쪽은 조금 덜 — 뭉치 밑이 비지 않게 살짝만)
+    const y = 1 - 2 * (j + 0.5) / leaves;
+    const rr = Math.sqrt(Math.max(0, 1 - y * y));
+    const ph = j * GOLD + (rand() - 0.5) * 0.5;
+    const out = norm3([Math.cos(ph) * rr, y * 0.85 + 0.1, Math.sin(ph) * rr]);
+    const ref = Math.abs(out[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const t1 = norm3(cross3(out, ref)), t2 = cross3(out, t1);
+    const roll = rand() * TAU;
+    const along = norm3([t1[0] * Math.cos(roll) + t2[0] * Math.sin(roll), t1[1] * Math.cos(roll) + t2[1] * Math.sin(roll), t1[2] * Math.cos(roll) + t2[2] * Math.sin(roll)]);
+    const across = norm3(cross3(out, along));
+    const normal = norm3(cross3(along, across));               // ≈ out
+    const c = [out[0] * shell, out[1] * shell, out[2] * shell];
+    const L = len * (0.85 + rand() * 0.3), W = wid * (0.85 + rand() * 0.3);
+    const fd = fold * (0.7 + rand() * 0.6);
+    frames.push({ c, along, across, normal, len: L, wid: W, fold: fd });
+    const base = pos.length / 3;
+    const cu = j % cols, cv = Math.floor(j / cols) % rows;
+    for (const [u, v] of LEAF_UV) {
+      const e = Math.abs(u - 0.5) * W * fd;                    // 접힘: 가장자리가 바깥으로 들림
+      const p = [
+        c[0] + along[0] * (v - 0.5) * L + across[0] * (u - 0.5) * W + normal[0] * e,
+        c[1] + along[1] * (v - 0.5) * L + across[1] * (u - 0.5) * W + normal[1] * e,
+        c[2] + along[2] * (v - 0.5) * L + across[2] * (u - 0.5) * W + normal[2] * e,
+      ];
+      pos.push(...p);
+      const rad = norm3(p);                                    // 덩어리 음영: 면 법선 35 % + 뭉치 바깥 65 %
+      nrm.push(...norm3([normal[0] * 0.35 + rad[0] * 0.65, normal[1] * 0.35 + rad[1] * 0.65, normal[2] * 0.35 + rad[2] * 0.65]));
+      const r = Math.hypot(p[0], p[1], p[2]);
+      const ao = 0.5 + 0.5 * Math.min(1, Math.max(0, (r - 0.2) / 0.8)) + 0.08 * p[1];
+      col.push(ao, ao, ao);
+      uv.push((cu + u) / cols, (cv + v) / rows);
+    }
+    for (const k of LEAF_TRI) idx.push(base + k);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  g.userData.leaves = frames;
+  g.userData.grid = [cols, rows];
+  return g;
+}
+
+/** 잎 한 장 위 (u, v) → 뭉치 좌표 [x, y, z] (벌레 자리) */
+export function clumpLeafPoint(frame, u, v, lift = 0.01) {
+  const { c, along, across, normal, len, wid, fold } = frame;
+  const e = Math.abs(u - 0.5) * wid * fold + lift;
+  return [
+    c[0] + along[0] * (v - 0.5) * len + across[0] * (u - 0.5) * wid + normal[0] * e,
+    c[1] + along[1] * (v - 0.5) * len + across[1] * (u - 0.5) * wid + normal[1] * e,
+    c[2] + along[2] * (v - 0.5) * len + across[2] * (u - 0.5) * wid + normal[2] * e,
+  ];
+}
+
+/** 잎 뭉치 재질: 정점색(안쪽 어둡게) × 인스턴스 색, 양면이지만 뒷면도 바깥 법선 (덩어리로 음영). opts = MeshStandardMaterial 덮어쓰기 */
+export function clumpMaterial(THREE, cfg, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({
+    name: 'tree_clump', color: '#FFFFFF', vertexColors: true, roughness: cfg.leaf.roughness, side: THREE.DoubleSide, ...opts,
+  });
+  m.onBeforeCompile = (sh) => { patchClumpNormal(sh); };
+  m.customProgramCacheKey = () => 'tree_clump';
+  return m;
+}
+/** clumpMaterial의 법선 패치만 (다른 onBeforeCompile 안에서 부를 때) */
+export function patchClumpNormal(sh) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+    '#include <normal_fragment_begin>\n  normal = normalize( vNormal ); nonPerturbedNormal = normal;');
 }

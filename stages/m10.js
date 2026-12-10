@@ -1,3 +1,453 @@
-// 10월 무대 — 배치 5 자리표시 (배치 6에서 이 파일을 그 달 무대로 교체: design-works §2 · m10.md §C안 무대)
+// 10월 해탈 — 휴경 (배치 6 2단계 wt-b). SoT = design-works/m10.md §C안 무대 · §배치 6 구현
+// 그 달 땅(10월: 다락 단 + 그루터기 + 단풍) 한가운데 멈춘 작업대, 그 뒤로 그려지지 않은 에셋 상자(단단한 나무 테두리 +
+// 빈 캔버스 면)가 탑처럼 쌓여 감(관람 중 2.4 s마다 하나). 주인공 = 작업대와 상자 탑, 알고리즘 = Boids(#28) 하나:
+// 화면을 길게 눌러 놓아주기 게이지(3 s)가 차면 → 위 상자부터 차례로 에이전트가 되어 분리·정렬·응집(격자 버킷 이웃)으로
+// 무리 지어 밭 위를 한 바퀴 돌다 하늘로 흩어지며 작아짐(무너지지 않음) → 고요(Easing — 낙엽 바람이 잦아듦, 분위기)
+// → 작업대 위 작은 빛 하나 → 도장. 재사용 원천 = works/m10.js (Boids·격자 버킷·낙엽 셰이더) — 와이어 상자는 버림.
+// 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m10.js (ctx.config.stages[10])
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildStage } from './_stage.js';
+import { mulberry32 } from '../src/algo/noise.js';
+
 export const month = 10;
-export { load } from './_placeholder.js';
+export const assets = ['models/m10_workbench.glb'];
+
+const GAUGE_CELLS = 10;
+const clamp01 = (k) => Math.min(1, Math.max(0, k));
+const smooth01 = (k) => { const x = clamp01(k); return x * x * (3 - 2 * x); };
+const easeInOutCubic = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
+
+export async function load(ctx) {
+  const { THREE } = ctx;
+  const S = ctx.config.stages[ctx.month];
+  const BN = S.bench, T = S.tower, CR = S.crate, RL = S.release, B = S.boids, V = S.view, CA = S.calm, LT = S.light, LV = S.leaves;
+  const [bx, bz] = BN.at;
+  const [tx, tz] = T.at;
+
+  // ---------- 땅 = 공용 10월 땅 (다락 단·그루터기·단풍). 작업대·탑 자리만 그루터기 비움 ----------
+  const st = buildStage(ctx, {
+    land: { clear: [{ x: bx, z: bz, r: BN.clearR }, { x: tx, z: tz, r: T.clearR }] },
+    light: { ...S.sun },
+  });
+  const { scene, land } = st;
+  const H = land.heightAt;
+  const rand = mulberry32(1010);
+
+  // ---------- 멈춘 작업대 ----------
+  const bench = await ctx.loadGLB('models/m10_workbench.glb');
+  bench.name = 'm10_workbench';
+  bench.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  bench.scale.setScalar(BN.scale);
+  bench.position.set(bx, H(bx, bz), bz);
+  scene.add(bench);
+  bench.updateMatrixWorld(true);
+  const lightAt = new THREE.Vector3();
+  (bench.getObjectByName('m10_light') ?? bench).getWorldPosition(lightAt);
+
+  // ---------- 그려지지 않은 에셋 상자: 나무 테두리 + 빈 캔버스 면 (InstancedMesh 1개) ----------
+  const N = T.max;
+  const crateMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.85, metalness: 0,
+    emissive: new THREE.Color(CR.glow), emissiveIntensity: 0,
+  });
+  const crates = new THREE.InstancedMesh(crateGeometry(THREE, CR), crateMat, N);
+  crates.name = 'm10_crates';
+  crates.castShadow = true;
+  crates.receiveShadow = true;
+  crates.frustumCulled = false;     // 날아오르며 넓게 퍼짐
+  crates.raycast = () => {};
+  crates.count = 0;
+  scene.add(crates);
+
+  // 상자 상태 (탑에 얹힌 자리 → 놓아준 뒤 Boids 에이전트)
+  const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
+  const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
+  const restY = new Float32Array(N), dropT = new Float32Array(N), delay = new Float32Array(N);
+  const scl = new Float32Array(N * 3), sc = new Float32Array(N), quat = new Float32Array(N * 4);
+  const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3();
+  const _m = new THREE.Matrix4(), _c = new THREE.Color(), _dir = new THREE.Vector3();
+  const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
+  let count = 0;
+
+  function writeBox(i, ox = 0, oz = 0) {
+    const k = Math.max(sc[i], 1e-3);      // 0 배율은 법선이 NaN — 아주 작게
+    _p.set(px[i] + ox, py[i], pz[i] + oz);
+    _s.set(scl[i * 3] * k, scl[i * 3 + 1] * k, scl[i * 3 + 2] * k);
+    crates.setMatrixAt(i, _m.compose(_p, _q.fromArray(quat, i * 4), _s));
+  }
+
+  // 탑: 기둥마다 높이, 무게로 나눈 높이가 가장 낮은 기둥에 얹힘 → 가운데가 솟은 탑
+  const cols = T.columns.map(([dx, dz, w]) => {
+    const x = tx + dx, z = tz + dz, base = H(x, z) - 0.02;
+    return { x, z, w, base, h: base };
+  });
+  let topH = 1;
+  function addBox(animate) {
+    if (count >= N) return;
+    let col = cols[0];
+    for (const c of cols) if ((c.h - c.base) / c.w < (col.h - col.base) / col.w) col = c;
+    const s = T.size[0] + rand() * (T.size[1] - T.size[0]);
+    const i = count++;
+    scl[i * 3] = s * (0.9 + rand() * 0.2); scl[i * 3 + 1] = s * T.flat; scl[i * 3 + 2] = s * (0.9 + rand() * 0.2);
+    px[i] = col.x + (rand() * 2 - 1) * T.jitter;
+    pz[i] = col.z + (rand() * 2 - 1) * T.jitter;
+    restY[i] = col.h + scl[i * 3 + 1] / 2;
+    col.h += scl[i * 3 + 1];
+    topH = Math.max(topH, col.h);
+    _q.setFromAxisAngle(UP, (rand() * 2 - 1) * T.yaw).toArray(quat, i * 4);
+    dropT[i] = animate ? 0 : T.dropDur;
+    py[i] = restY[i] + (animate ? T.dropH : 0);
+    sc[i] = animate ? 0 : 1;
+    crates.setColorAt(i, _c.setScalar(1 + (rand() * 2 - 1) * CR.tint));
+    writeBox(i);
+    crates.count = count;
+    crates.instanceMatrix.needsUpdate = true;
+    crates.instanceColor.needsUpdate = true;
+  }
+  for (let i = 0; i < T.start; i++) addBox(false);
+
+  // ---------- 작업대 위 작은 빛 (놓아준 뒤): 발광 구 + 가산 스프라이트 + 점광 (처음부터 있음, 세기 0 → 셰이더 재컴파일 없음) ----------
+  const light = new THREE.Group();
+  light.name = 'm10_light';
+  light.position.copy(lightAt);
+  const coreMat = new THREE.MeshStandardMaterial({ color: '#000000', emissive: new THREE.Color(LT.color), emissiveIntensity: 0 });
+  const core = new THREE.Mesh(new THREE.SphereGeometry(LT.core, 16, 10), coreMat);
+  core.raycast = () => {};
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(THREE), color: LT.color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  halo.scale.setScalar(LT.glow);
+  halo.raycast = () => {};
+  const point = new THREE.PointLight(LT.color, 0, LT.pointDist, 2);
+  light.add(core, halo, point);
+  core.visible = halo.visible = false;      // 묶음은 늘 보임 — 점광이 처음부터 장면 조명 수에 들어가게
+  scene.add(light);
+  function setLight(k) {
+    coreMat.emissiveIntensity = LT.emissive * k;
+    halo.material.opacity = LT.glowOpacity * k;
+    point.intensity = LT.point * k;
+  }
+
+  // ---------- 낙엽 (분위기): 셰이더가 시간 하나로 떨어뜨림 (CPU 0). 시간 속도 = 바람 → 놓아준 뒤 Easing으로 잦아듦 ----------
+  const leaves = buildLeaves();
+  scene.add(leaves.mesh);
+  function buildLeaves() {
+    const r = mulberry32(LV.seed);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.5, 0.35, 0, 0, 0, 0, 0.5, 0, 0, -0.5, 0, 0, 0.5, -0.35, 0, 0], 3));
+    const seed = new Float32Array(LV.count * 4), ground = new Float32Array(LV.count);
+    const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });   // 역광에서도 잎 색이 보이게 (조명 없음)
+    const time = { value: 0 };
+    const f = (v) => Number(v).toFixed(3);
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uLeafT = time;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+          uniform float uLeafT;
+          attribute vec4 aLeaf;     // x, z, 위상, 속도
+          attribute float aGround;  // 땅 높이
+          mat3 rotXYZ(vec3 a) {
+            vec3 s = sin(a), c = cos(a);
+            return mat3(c.y, 0.0, -s.y, 0.0, 1.0, 0.0, s.y, 0.0, c.y)
+                 * mat3(1.0, 0.0, 0.0, 0.0, c.x, s.x, 0.0, -s.x, c.x)
+                 * mat3(c.z, s.z, 0.0, -s.z, c.z, 0.0, 0.0, 0.0, 1.0);
+          }`)
+        .replace('#include <begin_vertex>', `
+          float tt = uLeafT * aLeaf.w + aLeaf.z * 6.2832;
+          float fy = ${f(LV.top)} - mod(uLeafT * ${f(LV.fall)} * aLeaf.w + aLeaf.z * ${f(LV.top)}, ${f(LV.top)});
+          float sw = sin(tt * 1.3);
+          vec3 c0 = vec3(aLeaf.x + sw * ${f(LV.drift)}, aGround + fy + 0.03, aLeaf.y + cos(tt * 0.9) * ${f(LV.drift * 0.5)});
+          vec3 transformed = c0 + rotXYZ(vec3(sw * 1.2, tt, cos(tt * 1.7) * 0.8)) * (position * ${f(LV.size)});`);
+    };
+    mat.customProgramCacheKey = () => 'm10-leaves';
+    const mesh = new THREE.InstancedMesh(geo, mat, LV.count);
+    mesh.name = 'm10_leaves';
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {};
+    const cx = (bx + tx) / 2, cz = (bz + tz) / 2;
+    for (let i = 0; i < LV.count; i++) {
+      const [camX, , camZ] = S.camera.position;
+      let x = cx, z = cz;
+      for (let k = 0; k < 30; k++) {
+        const d = Math.sqrt(r()) * LV.r, a = r() * Math.PI * 2;
+        x = cx + Math.cos(a) * d; z = cz + Math.sin(a) * d;
+        if (Math.hypot(x - camX, z - camZ) > LV.avoidCam) break;
+      }
+      seed.set([x, z, r(), 0.7 + r() * 0.6], i * 4);
+      ground[i] = H(x, z);
+      mesh.setColorAt(i, _c.set(LV.colors[i % LV.colors.length]).offsetHSL(0, 0, (r() - 0.5) * 0.08));
+    }
+    geo.setAttribute('aLeaf', new THREE.InstancedBufferAttribute(seed, 4));
+    geo.setAttribute('aGround', new THREE.InstancedBufferAttribute(ground, 1));
+    return { mesh, time };
+  }
+
+  // ---------- Boids (#28): 격자 버킷 이웃 탐색 (works/m10.js) ----------
+  const bucket = new Map();
+  const nextIdx = new Int32Array(N);
+  const cellKey = (gx, gy, gz) => ((gx + 512) * 1024 + (gy + 512)) * 1024 + (gz + 512);
+  function buildBuckets() {
+    bucket.clear();
+    for (let i = 0; i < count; i++) {
+      if (relT < delay[i] || sc[i] <= 0) continue;
+      const k = cellKey(Math.floor(px[i] / B.viewR), Math.floor(py[i] / B.viewR), Math.floor(pz[i] / B.viewR));
+      nextIdx[i] = bucket.has(k) ? bucket.get(k) : -1;   // 버킷 = 연결 리스트
+      bucket.set(k, i);
+    }
+  }
+  const lapC = B.lap.center;
+  const target = new THREE.Vector3();
+  /** 한 바퀴 도는 목표점: 진행 k(0..1)에 ease-in-out — 천천히 출발해 돌고 천천히 위로 */
+  function lapTarget(k) {
+    const u = easeInOutCubic(clamp01(k));
+    const a = B.lap.start + u * Math.PI * 2;
+    return target.set(lapC[0] + Math.sin(a) * B.lap.rx, lapC[1] + u * B.lap.rise, lapC[2] + Math.cos(a) * B.lap.rz);
+  }
+  const steer = [0, 0, 0];
+  function limit(x, y, z, max) {
+    const l = Math.hypot(x, y, z);
+    const k = l > max ? max / l : 1;
+    steer[0] = x * k; steer[1] = y * k; steer[2] = z * k;
+  }
+  function stepBoids(dt) {
+    buildBuckets();
+    const scat = smooth01((relT - B.lap.dur) / B.scatter.ease);   // 흩어짐 0 → 1
+    const wSep = B.sep * (1 + scat * (B.scatter.sepMul - 1));
+    const wAli = B.ali * (1 - scat * 0.7);
+    const wCoh = B.coh * (1 - scat);
+    const wSeek = B.seek * (1 - scat);
+    const wUp = B.up + scat * B.scatter.up;
+    const tg = lapTarget(relT / B.lap.dur);
+    const vr2 = B.viewR * B.viewR, sr2 = B.sepR * B.sepR;
+    const maxV = B.maxSpeed * (1 + scat * 0.4);
+    let alive = false;
+    for (let i = 0; i < count; i++) {
+      if (relT < delay[i]) { alive = true; continue; }
+      if (sc[i] <= 0) continue;
+      alive = true;
+      let sx = 0, sy = 0, sz = 0, ax = 0, ay = 0, az = 0, cx = 0, cy = 0, cz = 0, nA = 0, nS = 0;
+      const gx = Math.floor(px[i] / B.viewR), gy = Math.floor(py[i] / B.viewR), gz = Math.floor(pz[i] / B.viewR);
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (let oz = -1; oz <= 1; oz++) {
+        let j = bucket.get(cellKey(gx + ox, gy + oy, gz + oz));
+        while (j !== undefined && j >= 0) {
+          if (j !== i) {
+            const dx = px[i] - px[j], dy = py[i] - py[j], dz = pz[i] - pz[j];
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < vr2) {
+              ax += vx[j]; ay += vy[j]; az += vz[j];
+              cx += px[j]; cy += py[j]; cz += pz[j];
+              nA++;
+              if (d2 < sr2 && d2 > 1e-6) { sx += dx / d2; sy += dy / d2; sz += dz / d2; nS++; }
+            }
+          }
+          j = nextIdx[j];
+        }
+      }
+      let fx = 0, fy = 0, fz = 0;
+      const reynolds = (x, y, z, w) => {   // 원하는 방향 × 최고 속도 − 지금 속도, 힘 제한
+        const l = Math.hypot(x, y, z);
+        if (l < 1e-6) return;
+        limit((x / l) * maxV - vx[i], (y / l) * maxV - vy[i], (z / l) * maxV - vz[i], B.maxForce);
+        fx += steer[0] * w; fy += steer[1] * w; fz += steer[2] * w;
+      };
+      if (nS) reynolds(sx, sy, sz, wSep);                                          // 분리
+      if (nA) reynolds(ax, ay, az, wAli);                                          // 정렬
+      if (nA) reynolds(cx / nA - px[i], cy / nA - py[i], cz / nA - pz[i], wCoh);   // 응집
+      reynolds(tg.x - px[i], tg.y - py[i], tg.z - pz[i], wSeek);                    // 밭 위 한 바퀴
+      fy += B.maxForce * wUp;                                                      // 위쪽 힘
+      if (py[i] < B.floor) fy += (B.floor - py[i]) * B.maxForce;                   // 땅·작업대에 닿지 않게
+      vx[i] += fx * dt; vy[i] += fy * dt; vz[i] += fz * dt;
+      limit(vx[i], vy[i], vz[i], maxV);
+      vx[i] = steer[0]; vy[i] = steer[1]; vz[i] = steer[2];
+      px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
+      // 나는 방향으로 상자를 돌림 (부드럽게)
+      _dir.set(vx[i], vy[i], vz[i]).normalize();
+      _q2.setFromUnitVectors(FWD, _dir);
+      _q.fromArray(quat, i * 4).slerp(_q2, Math.min(1, dt * B.turn)).toArray(quat, i * 4);
+      // 흩어지는 동안 작아지며 사라짐 (먼저 떠난 상자가 먼저)
+      sc[i] = py[i] > B.ceiling ? 0 : 1 - smooth01((relT - B.lap.dur - (delay[i] / RL.stagger) * B.scatter.spread) / B.scatter.fade);
+      writeBox(i);
+    }
+    crates.instanceMatrix.needsUpdate = true;
+    return alive;
+  }
+
+  // ---------- 상태 ----------
+  let phase = 'tower';          // tower → flock → quiet
+  let addT = 0, gauge = 0, shownCells = -1, holding = false, trembled = false;
+  let relT = 0, quietT = 0, wind = 1, lightOn = false, stamped = false;
+  let viewTok = 0, alive = true, viewChain = Promise.resolve();
+
+  /** ctx.view를 차례로 (이동이 겹치면 순간이동) — 이탈하면 남은 이동은 버림 */
+  function go(opts) {
+    const tok = viewTok;
+    viewChain = viewChain.then(() => (tok === viewTok && alive ? ctx.view(opts) : null));
+    return viewChain.then(() => tok === viewTok && alive);
+  }
+
+  function showGauge() {
+    const n = Math.min(GAUGE_CELLS, Math.floor(gauge * GAUGE_CELLS));   // 내림 — 10칸 = 정말 참(놓아주기 시작과 같은 기준). 반올림이면 95 %에서 떼도 가득으로 보임
+    if (n === shownCells) return;
+    shownCells = n;
+    if (n === 0 && !holding) { ctx.ui.setHint(ctx.info.hint); return; }   // 다 빠지면 처음 안내로
+    ctx.ui.setHint(`놓아주기 ${'■'.repeat(n)}${'□'.repeat(GAUGE_CELLS - n)}`);
+  }
+
+  function startRelease() {
+    phase = 'flock';
+    relT = 0;
+    holding = false;
+    crateMat.emissiveIntensity = CR.glowMax;
+    for (let i = 0; i < count; i++) {
+      py[i] = restY[i];
+      sc[i] = 1;
+      // 위에서부터 차례로 떠남. 처음 속도 = 위로 + 탑에서 바깥으로 조금
+      delay[i] = (1 - (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1)) * RL.stagger + rand() * 0.3;
+      const a = Math.atan2(pz[i] - tz, px[i] - tx) + (rand() - 0.5) * 0.8;
+      vx[i] = Math.cos(a) * RL.launchOut;
+      vz[i] = Math.sin(a) * RL.launchOut;
+      vy[i] = RL.launchUp * (0.7 + rand() * 0.6);
+      writeBox(i);
+    }
+    crates.instanceMatrix.needsUpdate = true;
+    ctx.orbit(false);            // 하늘을 올려다보는 시점은 궤도 극각 제한 밖 — 빛에 다가간 뒤 켬
+    go({ target: [...V.sky.target], distance: V.sky.distance, height: V.sky.height, dur: V.sky.dur });
+  }
+
+  function enterQuiet() {
+    phase = 'quiet';
+    quietT = 0;
+    crates.visible = false;
+    core.visible = halo.visible = true;
+    go({ target: [lightAt.x, lightAt.y, lightAt.z], distance: V.light.distance, height: V.light.height, dur: V.light.dur })
+      .then((ok) => { if (ok) ctx.orbit(true); });
+  }
+
+  return {
+    scene,
+    camera: {
+      pose: { position: [...S.camera.position], target: [...S.camera.target] },
+      orbit: { ...S.camera.orbit },
+    },
+    update(dt, t) {
+      const end = ctx.perf.time('m10');
+      leaves.time.value += dt * wind;
+      if (phase === 'tower') {
+        let dirty = false;
+        addT += dt;
+        if (addT >= T.addEvery && count < N) { addT = 0; addBox(true); }
+        for (let i = 0; i < count; i++) {
+          if (dropT[i] >= T.dropDur) continue;
+          dropT[i] = Math.min(T.dropDur, dropT[i] + dt);
+          const k = dropT[i] / T.dropDur;
+          py[i] = restY[i] + T.dropH * (1 - k * k);       // 떨어지듯 (가속)
+          sc[i] = smooth01(k / 0.3);
+          writeBox(i);
+          dirty = true;
+        }
+        // 놓아주기 게이지: 누르는 동안 참, 떼면 2배로 빠짐. 찰수록 탑이 떨리고(위일수록 크게) 상자가 금빛으로
+        gauge = holding ? gauge + dt / RL.hold : Math.max(0, gauge - (dt / RL.hold) * RL.drain);
+        if (holding || gauge > 0 || shownCells > 0) showGauge();
+        crateMat.emissiveIntensity = CR.glowMax * Math.min(1, gauge);
+        if (gauge > 0 || trembled) {
+          const amp = T.tremble * gauge * gauge;
+          for (let i = 0; i < count; i++) {
+            if (dropT[i] < T.dropDur) continue;
+            const h = (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1);
+            writeBox(i, (rand() * 2 - 1) * amp * h, (rand() * 2 - 1) * amp * h);
+          }
+          trembled = gauge > 0;
+          dirty = true;
+        }
+        if (dirty) crates.instanceMatrix.needsUpdate = true;
+        if (gauge >= 1 - 1e-6) { gauge = 1; showGauge(); startRelease(); }   // 같은 프레임에 10칸 + 시작
+      } else if (phase === 'flock') {
+        relT += dt;
+        crateMat.emissiveIntensity = CR.glowMax * (1 - smooth01(relT / 2));   // 금빛 → 본래 나무색
+        if (!stepBoids(Math.min(dt, 0.05))) enterQuiet();
+      } else {
+        // 고요 (Easing): 낙엽 바람이 smoothstep으로 floor까지 → 빛이 켜짐 → 도장
+        quietT += dt;
+        wind = 1 + (CA.floor - 1) * smooth01(quietT / CA.dur);
+        const lk = smooth01((quietT - CA.lightAt) / CA.lightIn);
+        if (!lightOn) {
+          setLight(lk);
+          if (lk >= 1) {
+            lightOn = true;
+            ctx.ui.setHint('놓아주었습니다.');
+            if (alive && !stamped) { stamped = true; ctx.ui.stamp(); }
+          }
+        } else {
+          halo.material.opacity = LT.glowOpacity * (0.85 + 0.15 * Math.sin(t * 1.4));   // 아주 약한 숨
+        }
+      }
+      end();
+    },
+    onExit() {
+      alive = false;            // 이탈: 시점 약속·도장 무시 — 장면은 hide()에서 dispose (다시 오면 처음부터)
+      ++viewTok;
+      holding = false;
+    },
+    onPointer(ev) {
+      if (phase !== 'tower' || ev.button !== 0) return;
+      if (ev.type === 'down') {
+        holding = true;
+        ctx.orbit(false);       // 누르고 있는 동안 궤도 카메라가 끌려가지 않게
+      } else if (ev.type === 'up' && holding) {
+        holding = false;
+        ctx.orbit(true);
+      }
+    },
+    render: (renderer, camera) => st.post.render(renderer, camera),
+    resize: (w, h) => st.post.resize(w, h),
+    dispose() {
+      alive = false;
+      bucket.clear();
+      st.dispose();
+    },
+  };
+}
+
+/**
+ * 그려지지 않은 에셋 상자 (한 변 1, 가운데 원점): 나무 각재 테두리 12개 + 안쪽 빈 캔버스 상자 1개 → 정점색 한 지오메트리
+ * (테두리가 캔버스 면보다 frame×0.45만큼 나옴). 13 상자 = 156 삼각형
+ */
+function crateGeometry(THREE, CR) {
+  const t = CR.frame, h = 0.5 - t / 2, inner = 1 - 2 * t;
+  const wood = new THREE.Color(CR.wood), canvas = new THREE.Color(CR.canvas);
+  const parts = [];
+  const add = (sx, sy, sz, x, y, z, col) => {
+    const g = new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
+    const n = g.attributes.position.count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.toArray(c, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    parts.push(g);
+  };
+  for (const a of [-h, h]) {
+    for (const b of [-h, h]) {
+      add(1, t, t, 0, a, b, wood);          // x 방향 각재
+      add(t, inner, t, a, 0, b, wood);      // 세로 각재
+      add(t, t, inner, a, b, 0, wood);      // z 방향 각재
+    }
+  }
+  const s = 1 - t * 0.9;
+  add(s, s, s, 0, 0, 0, canvas);            // 빈 캔버스 면
+  const geo = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  return geo;
+}
+
+function glowTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.3, 'rgba(255,255,255,0.5)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

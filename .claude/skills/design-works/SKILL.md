@@ -53,7 +53,8 @@ description: >-
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 폐기 · 6월 톱니 기계안 폐기(2026-12-03)
 
 ## 5. 코드 위치
-- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) · **4·5·6월 = 교체됨**(배치 6 wt-a: `stages/m04~m06.js`, 수치 `src/config/stages/m04~m06.js` — 각 mXX.md §배치 6 구현. 1학기 한 그루 = `CONFIG.stages[4].oneTree` 골격 하나를 `_tree.js treeSkeleton`·`treeAt`이 나이만 다르게 — 4월 2.45 · 5월 3.4 · 6월 4.0 + Space Colonization) · **9·10월 = 교체됨**(배치 6 2단계 wt-b: `stages/m09.js`·`m10.js`, 수치 `src/config/stages/m09.js`·`m10.js` — `m09.md`·`m10.md` §배치 6 구현) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+  - **11·12월 = 교체됨**(배치 6 2단계 wt-c: `stages/m11.js`·`stages/m12.js`, 수치 `src/config/stages/m11.js`·`m12.js` — 각 `m11.md`·`m12.md` §배치 6 구현). 12월 Gray-Scott = GPU 핑퐁 렌더 타깃(무대 안, `works/m12.js` CPU 격자는 그대로)
 - `_tree.js` = **`stages/_tree.js`**(배치 5 이동, 소유 wt-a)
 
 ### C안 이전 `works/` (main이 로드하지 않음 — 배치 6에서 `stages/`로 옮길 재사용 원천)
@@ -68,6 +69,9 @@ description: >-
 - 가는 것(5월 덩굴)은 레이캐스트로 맞히기 어려움 → 광선 ↔ 점 근접 고르기 (`m05.js` pick). C안 5월은 덩굴을 굵은 튜브로
 - `_tree.createLeaves().setAt`은 부를 때마다 색 흔들림을 새로 뽑음 → 매 프레임 다시 쓰는 잎은 `mesh.setMatrixAt`·`setColorAt`을 직접 (5·6월)
 - Differential Growth는 촘촘한 곳에서 반발 → 마디 늘어남 → 쪼개기 되먹임으로 폭증함 → 점 예산·활성 구간 필요 (`m05.md`)
+- R8 `DataTexture` 아틀라스 칸은 정수 px로 — 칸 크기를 64 / 3처럼 나누면 소수 index 쓰기가 무시돼 마스크가 0(4월 잎이 다 뚫려 보였음). `stages/m04.js`는 잎 칸 = round(tile / cols) × round(tile / rows)
+- 땅에 붙이는 판(4월 균열)은 `heightAt`으로 새 격자를 만들면 땅 격자 사이 굴곡에 묻힘·감는 방향을 틀리면 위에서 안 보임 → 땅 메시 삼각형을 복사해 + 몇 cm (`stages/m04.js`)
+- `ctx.view` 이동이 끝나면 camera.js가 이동 **시작 때** 궤도 상태로 되돌림 → 이동 중 누르기 시작했으면 `then`에서 `ctx.orbit(!holding)` 다시 (`stages/m06.js`)
 - InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 — 뒤집기 대신 회전으로 변화
 - 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침 → `__yof.ready` 타임아웃. 다시 돌리면 됨
 - `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`. C안 `dispose()`에서 공유 재질·캐시 glb를 지우면 다음 로드가 깨짐 → 무대가 만든 것만 해제

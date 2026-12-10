@@ -1,5 +1,54 @@
 // 6월 무대 수치 (stages/m06.js 전용 — 배치 6, 사용자 2026-12-09 "달별 수치 파일 분리" ★ 승인).
 // CONFIG.stages[6]로 읽음 (ctx.config.stages[ctx.month]). 땅 손질은 CONFIG.land.months[6] 위에 createLand opts로 덮어씀.
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
+// SoT = design-works/m06.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽. [초안] = 사용자 눈 확인 전
 export default {
+  // 대표 구도 (착지): 낮은 눈높이에서 올려다봄 — 한여름 나무(≈11 m)가 화면 높이 ≈ 0.6, 하늘엔 빛 점(커밋)이 가득
+  //   (초록 평면 가운데 작은 나무 금지 → 땅은 아래 띠만)
+  camera: {
+    position: [2.2, 3.8, 21.5], target: [2.2, 8.9, 0],
+    orbit: { minDistance: 12, maxDistance: 40, minPolar: 1.2, maxPolar: 1.95, azimuth: 0.55 },
+  },
+  // 같은 나무 = ctx.config.stages[4].oneTree 골격의 나이 4.0 × 1.05 → 키 ≈ 11 m (싱싱한 잎 뭉치 가득)
+  tree: { age: 4.0, scale: 1.05, lean: 0.05, leanAz: 0.15, sink: 0.15, bark: 'fresh', growDepth: 2 },   // growDepth = 이 깊이 이상 마디부터 새 가지가 남
+  // 파이프 모델 (골격 + 새 가지 한 그래프): 굵기 = tipR × 끝 수^(1/exp) — 가지가 늘수록 줄기도 굵어짐
+  pipe: { tipR: 0.06, exp: 2.0, maxR: 2.4, flare: 0.7, flareH: 1.8 },
+  clumps: {
+    leaves: 8, fold: 0.4,
+    base: { size: [0.6, 0.9], along: 0.6 },                 // 처음 나무 뭉치 (tipSpots)
+    sc: { size: [0.75, 1.15], maxTips: 2, max: 2600 },      // 새 가지 끝(끝 수 ≤ maxTips) 마디마다 뭉치
+    tint: [0.0, 0.14],                                      // 0 싱싱 (한여름)
+    droop: { y: 0.35, squash: 0.3 },                        // 밤에 처짐 (뭉치 크기 배 · 납작)
+  },
+  // Space Colonization (#13): 유인점(= 커밋 1000) 세 덩어리 — 가지가 가장 가까운 유인점들 평균 방향으로 한 마디씩 뻗고,
+  //   닿은(kill) 유인점은 사라짐 = 커밋 하나. 덩어리 = [가운데, 반지름, 수]
+  sc: {
+    lobes: [
+      { c: [-7, 21, 1], r: [8, 10, 7], n: 340 },
+      { c: [8, 23, -1], r: [8, 11, 7], n: 360 },
+      { c: [0, 31, 0], r: [9, 7, 7], n: 300 },
+    ],
+    step: 0.8, influence: 9, kill: 1.6, jitter: 0.12,
+    stuckGrow: 1.25, influenceMax: 30,                      // 한 세대에 아무 가지도 안 나면 끄는 거리 × (남은 먼 유인점도 닿게)
+    rate: 4.5,                                              // 누르는 동안 초당 세대
+    maxNodes: 7000,
+  },
+  goal: 970,                                                // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
+  attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25 },
+  // 열기·짧은 밤 (1.5시간 = nightDur s)
+  heatTime: 6, coolTime: 5, nightDur: 4,
+  night: {
+    top: '#0A1230', mid: '#16204A', hor: '#24304E',
+    dawnTop: '#4A5A92', dawnMid: '#9A7FA0', dawnHor: '#F3A574',
+    key: 0.06, hemi: 0.3, rim: 0.35,                         // 밤 빛 배율
+  },
+  heatSky: { color: '#FFFFFF', weight: 0.4, key: 0.25 },    // 뜨거울수록 하늘이 하얗게 · 해 빛 +
+  // 불티·꽃가루 (효과 — 알고리즘으로 세지 않음): 새로 돋은 가지 끝에서
+  sparks: { count: 500, perNode: 0.35, life: 1.6, speed: 2.2, lift: 1.2, drag: 0.8, size: 0.35, color: '#FFE08A' },
+  // 물러나는 카메라: 나무 키 H가 보이는 위쪽의 fill만큼 차면 → 보이는 높이 = H × ahead / fill, 시선 높이 = H × ahead × 0.48
+  retreat: { fill: 0.88, ahead: 1.3, finalAhead: 1.08, look: 0.5, height: -0.1, sideK: 0.095, dur: 2.2, finalDur: 2.6 },   // height = 카메라 높이 − 시선 높이 (거리 배, 음수 = 올려다봄)
+  pick: { trunk: 2.5, crownK: 0.5 },                         // 누르기 판정: 줄기 선 (m) · 수관 구 반지름 = 키 × crownK
+  light: { radius: 30 },                                    // 그림자·조명 거리 (큰 나무)
+  clear: { r: 3.5 },
+  hintEvery: 0.2,
 };
