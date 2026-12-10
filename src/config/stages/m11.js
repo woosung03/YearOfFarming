@@ -70,4 +70,30 @@ export default {
   dust: { perM: 9, y: 0.25, spread: 0.2, up: 1.4, side: 1.0, back: 0.8, drag: 1.8, fall: 0.3, life: 1.4, size: 0.09, color: '#9C8670', opacity: 0.5 },
   // MAY 서리 반짝임 (옛 밭 위 — 그 칸이 정해지면 꺼짐)
   frost: { count: 1400, size: 0.05, color: '#DCE8FF', opacity: 0.5, speed: 1.6, sharp: 14 },
+  // 피드백 2라운드 (사용자 2026-12-10 ★): 착지 = 10월 끝(상자 더미 놓인 밭·오후 햇빛) → onEnter 뒤 dur초(buildStage intro)에 이 달.
+  //   하늘·안개 색·땅색 = 공용 intro가 섞음, 나머지(빛·안개 거리·작물·상자·서리 반짝임·달·쟁기·먼 나무 단풍)는 무대가 intro.k로.
+  //   변화 중 클릭은 무시 (★ 4A), 안내 = hint → 끝나면 카드 안내
+  intro: {
+    from: 10, dur: 5,
+    hint: '서리가 내립니다…',               // [초안 — 톤은 design-ui]
+    light: { sunAzimuth: -2.25 },          // 10월 무대 해 방위 (stages/m10 createLights opts와 같게 — 노을빛이 왼쪽 앞에서)
+    // 10월 밭 땅색 (tintFrom): 11월 옛 이랑 결 위에 10월 흙(이랑 골 어둡게 shade) + 이랑 꼭대기 그루터기 빛 stubble
+    field: { soil: '#6B5640', straw: '#C8A868', shade: 0.25, stubble: 0.45, mix: 0.9 },
+    // 옛 작물: 착지 = 덜 시든 황금빛(부품 재질 이름별 색과 amt만큼 섞음)·조금 크고(tall) 꼿꼿(upright, 이삭 쪽 숙임을 m만큼 폄) → k wither 구간에 시듦
+    crops: { colors: { m11_stalk: '#C2A35C', m11_leaf: '#9A8E4A', m11_ear: '#D2A848' }, amt: 0.7, tall: 0.12, upright: 0.16, wither: [0.15, 0.8] },
+    // 10월 상자 더미 대역 (10월 상자와 같은 생김 — 나무 테두리 frame + 빈 캔버스 면): 옛 이랑 사이 골에 boxes개씩 count더미.
+    //   k gone 구간에 관람자 쪽부터 차례로, 한 상자 dur(k) 동안 서리빛(frost, frostAmt)이 번지며 위에서부터 바스러지듯 사라짐 (★ 1A)
+    crates: {
+      count: 60, seed: 1017, boxes: [1, 3], size: [0.38, 0.56], flat: 0.82, minDist: 1.7, avoidCam: 6,
+      frame: 0.11, wood: '#7A5232', canvas: '#ECE4D2', tint: 0.08,
+      gone: [0.08, 0.55], dur: 0.28, jitter: 0.06,
+      frost: '#DCE8FF', frostAmt: 0.55, edge: 0.07, edgeGlow: 0.6, noise: 3.2,
+    },
+    frost: [0.35, 1.0],                    // 서리 반짝임 켜짐 (k 구간)
+    moon: [0.5, 1.0], moonRise: 0.03,      // 달 나타남 (k 구간) · 떠오르는 높이 (거리 비율)
+    // 쟁기 등장 (★ 2A): 변화 raw ≥ at부터 화면 왼쪽 밖 직선 run m → 반지름 r 사분원으로 돌아 출발 자리(첫 줄 관람자 쪽 끝)에, 등불 켜짐
+    plow: { at: 0.5, r: 1.5, run: 6 },
+    // MAY 먼 앙상한 나무 위 10월 단풍 덮개 (땅 나무 인스턴스 자리 — 덮개 반지름 = 키 × size, 가지 밑동에서 키 × up 위) → k fall 구간에 잎 지듯
+    leaves: { colors: ['#D2642A', '#B8432A', '#E09A3A', '#A8552A'], size: 0.36, up: 0.25, fall: [0.05, 0.45], spread: 0.35 },
+  },
 };
