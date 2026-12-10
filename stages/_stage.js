@@ -13,8 +13,8 @@
 //   skyColors(ctx, opts?)                        → { top, mid, horizon } THREE.Color — 그 달 하늘 3색 + 파스텔 분위기(mood.pastel)
 //   createMood(ctx, opts?)                       → Group  (떠다니는 빛 입자 + 먼 하늘 떠 있는 바위 실루엣 — 기획서 v3 §10 결정 2)
 //   buildStage(ctx, opts?)                       → { scene, land, lights, post, tracker, intro } — 위를 한 번에 (자리표시·달 무대 출발점)
-//   opts.intro = { from?, dur?, delay?, tintFrom? } | 없음 — 이전 달 → 이 달 (배치 6 피드백 2라운드, 사용자 2026-12-10)
-//       착지 때는 이전 달 모습(땅색·하늘·안개 = from 달, 기본 = 8달 순서의 앞 달)이고 intro.start() 뒤 dur 초에 이 달로.
+//   opts.intro = { from?, dur?, delay?, tintFrom?, lights?, crowns? } | 없음 (crowns: true = 먼 나무 수관 색도 이전 달 → 이 달 · lights: true = 빛도 이전 달 → 이 달 — 무대가 빛을 직접 바꾸면 끔, 바꾼 뒤엔 intro.relight()) — 이전 달 → 이 달 (배치 6 피드백 2라운드, 사용자 2026-12-10)
+//       착지 때는 이전 달 모습(땅색·먼 나무 수관 색·하늘·안개·빛 세기·색·해 위치 = from 달, 기본 = 8달 순서의 앞 달)이고 intro.start() 뒤 dur 초에 이 달로.
 //       st.intro = { k, raw, done, start(), update(dt), skip(), onDone(fn) } — k = 0 이전 달 → 1 이 달 (smoothstep).
 //       무대는 onEnter에서 start(), update에서 update(dt)를 부르고, 자기 오브젝트 변화는 intro.k로 직접. 무대 load()가 돌려주는 객체에
 //       intro: st.intro를 넣으면 tools/shot field 촬영이 변화가 끝난 뒤를 찍는다 (__yof.introK).
@@ -258,7 +258,7 @@ export function createMood(ctx, opts = {}) {
 export function createLights(ctx, scene, opts = {}) {
   const S = ctx.config.stage;
   const L = { ...S.light, ...(opts.light || {}) };
-  const p = ctx.sky.palette;
+  const p = opts.palette ?? ctx.sky.palette;
   const radius = opts.radius ?? S.radius;
   const elev = THREE.MathUtils.degToRad(Math.max(opts.sunElev ?? p.sunElev, ctx.config.sky.lightMinElev));
   const az = opts.sunAzimuth ?? -0.7;              // 관람자 기준 왼쪽 뒤에서 (반역광 그림자가 앞으로)
@@ -283,6 +283,7 @@ export function createLights(ctx, scene, opts = {}) {
   sc.updateProjectionMatrix();
   const rim = new THREE.DirectionalLight(horC.clone().lerp(new THREE.Color(0xffffff), 0.3), L.rim);
   rim.position.set(-Math.sin(az) * dist, dist * 0.4, Math.cos(az) * dist * -1);
+  if (opts.dry) return { hemi, key, rim };   // 값만 (intro가 이전 달 빛을 읽으려고 — scene에 안 넣음)
   scene.add(hemi, key, key.target, rim);
   return { hemi, key, rim };
 }
@@ -354,12 +355,12 @@ export function buildStage(ctx, opts = {}) {
   const introFrom = opts.intro ? (opts.intro.from ?? monthOfIndex(indexOfMonth(ctx.month) - 1)) : null;
   const land = opts.land === false ? null : createLand(ctx, {
     ...(opts.land || {}),
-    ...(introFrom != null ? { from: introFrom, tintFrom: opts.intro.tintFrom } : {}),
+    ...(introFrom != null ? { from: introFrom, tintFrom: opts.intro.tintFrom, fromCrowns: !!opts.intro.crowns } : {}),
   });
   if (land) scene.add(land.group);
   const lights = createLights(ctx, scene, { radius: land?.fieldR, ground: land?.state.grass, ...(opts.light || {}) });
   const post = opts.post === false ? null : createPost(ctx, scene, opts.post || {});
-  const intro = opts.intro ? createIntro(ctx, scene, land, { ...opts.intro, sky: opts.sky, fog: opts.fog, pastel }) : null;
+  const intro = opts.intro ? createIntro(ctx, scene, land, { ...opts.intro, sky: opts.sky, fog: opts.fog, pastel, lights: opts.intro.lights ? lights : null, lightOpts: { radius: land?.fieldR, ground: land?.state.grass, ...(opts.light || {}) } }) : null;
   return {
     scene, land, lights, post, tracker, intro,
     /** 무대 전체 해제: scene 안 전부 + 후처리 */
@@ -382,6 +383,19 @@ function createIntro(ctx, scene, land, o) {
   const dome = scene.getObjectByName('stage_sky');
   const U = dome?.material.uniforms;
   const hor = new THREE.Color();
+  // 빛: 이전 달 팔레트로 같은 식을 한 번 더 (scene에 안 넣고 값만) — 키 세기·색·해 위치·하늘 반사광·림
+  const LT = o.lights;
+  let L0 = null, L1 = null, snapNow = null;
+  if (LT) {
+    const fromLight = ctx.config.stages?.[from]?.light;
+    const d = createLights(ctx, scene, { ...o.lightOpts, ...(fromLight?.sunElev != null ? { sunElev: fromLight.sunElev } : {}), palette: skyPalette(from), dry: true });
+    const snap = (l) => ({
+      hs: l.hemi.color.clone(), hg: l.hemi.groundColor.clone(), hi: l.hemi.intensity,
+      kc: l.key.color.clone(), ki: l.key.intensity, kp: l.key.position.clone(), rc: l.rim.color.clone(), ri: l.rim.intensity,
+    });
+    L0 = snap(d); L1 = snap(LT); snapNow = () => snap(LT);
+    for (const l of [d.hemi, d.key, d.rim]) l.dispose?.();
+  }
   const done = [];
   let t = -delay, started = false;
   const I = {
@@ -398,7 +412,16 @@ function createIntro(ctx, scene, land, o) {
       scene.fog?.color.copy(hor);
       if (scene.background?.isColor) scene.background.copy(hor);
       land?.setFrom?.(1 - k);
+      if (L0) {
+        LT.hemi.color.copy(L0.hs).lerp(L1.hs, k); LT.hemi.groundColor.copy(L0.hg).lerp(L1.hg, k);
+        LT.hemi.intensity = L0.hi + (L1.hi - L0.hi) * k;
+        LT.key.color.copy(L0.kc).lerp(L1.kc, k); LT.key.intensity = L0.ki + (L1.ki - L0.ki) * k;
+        LT.key.position.copy(L0.kp).lerp(L1.kp, k);
+        LT.rim.color.copy(L0.rc).lerp(L1.rc, k); LT.rim.intensity = L0.ri + (L1.ri - L0.ri) * k;
+      }
     },
+    /** 무대가 build 뒤 빛을 바꿨으면 그 값을 '이 달' 목표로 다시 잡음 */
+    relight() { if (L1) { L1 = snapNow(); I.apply(); } },
     start() { started = true; },
     update(dt) {
       if (!started || I.done) return;
