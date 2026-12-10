@@ -1,10 +1,10 @@
-// 11월 쇄신 — 갈아엎기 무대 (배치 6 2단계 wt-c). SoT = design-works/m11.md §C안 무대 · §배치 6 구현
-// 밤·서리. 그 달 땅(단단한 골·서리·앙상한 나무)의 밭 관람자 쪽 절반 = 시든 옛 밭(land.height/tint + 옛 작물 줄),
-// 먼 쪽 절반 = 서리 낀 빈 흙(깊은 이랑을 낮춤). 밭 클릭 → 쟁기(등불)가 옛 밭 칸 줄을 왕복 →
+// 11월 쇄신 — 갈아엎기 무대 (배치 6 2단계 wt-c). SoT = design-works/m11.md §C안 무대 · §배치 6 구현 · §피드백 1라운드
+// 밤·서리. 그 달 땅(단단한 골·서리·앙상한 나무)의 밭 전체 = 시든 옛 밭(land.height/tint + 옛 이랑 위 옛 작물 줄 — 땅 풀 층은 숨김).
+// 밭 클릭 → 쟁기(등불)가 관람자 쪽 가운데 WFC 칸 열을 왕복 →
 // 주인공 = 쟁기와 새 고랑, 알고리즘 = Wave Function Collapse(#42) 하나: 칸마다 타일 후보(빈 칸·직선·굽은 고랑·교차)를
 // 이웃 변 고랑 유무가 맞게 줄여 가며(AC-3), 쟁기가 지나간 칸 중 엔트로피가 가장 낮은 칸부터 결정 → 쟁기가 끝나면 나머지 칸도
 // 엔트로피 낮은 순서로. 결정된 칸 = 입체 흙 둔덕 타일이 솟음(격자 선 없음 — 능선이 변 가운데로 이어지고, 아직 안 정해진 이웃 쪽
-// 능선 끝은 둥글게 줄었다가 이웃이 정해지면 이어짐). 옛 작물은 쟁기 줄에서 퍼지는 시각에 Voronoi 조각으로 갈라져 흙으로(효과),
+// 능선 끝은 둥글게 줄었다가 이웃이 정해지면 이어짐). 옛 작물은 쟁기 줄에서 밭 전체로 퍼지는 시각에 Voronoi 조각으로 갈라져 흙으로(효과),
 // 일부 조각은 끝내 남아 반짝이다 사라짐 → 도장. 시드 고정으로 로드 때 한 번 풀고, 모든 모습 = 타임라인 tau 하나의 함수(GPU).
 // 재사용 원천 = works/m11.js (solveWFC · shardGeometries · shardMaterial — 옮겨 씀, 원본은 그대로).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m11.js (ctx.config.stages[11])
@@ -28,44 +28,48 @@ export async function load(ctx) {
   const S = ctx.config.stages[ctx.month];
   const A = S.area, O = S.old, TL = S.tile, P = S.plow, CR = S.crops;
   const COLS = A.cols, ROWS = A.rows, CELL = A.cell, NCELL = COLS * ROWS;
-  const AX0 = A.x0, AX1 = A.x0 + COLS * CELL, AZ0 = A.z0, AZ1 = A.z0 + ROWS * CELL;
+  const AX0 = A.x0, AZ0 = A.z0, AZ1 = A.z0 + ROWS * CELL;
   const rowZ = (j) => AZ0 + (j + 0.5) * CELL;
   const fieldR = ctx.config.land.fieldR;
 
-  // ---------- 땅: 관람자 쪽 칸 영역 = 시든 옛 밭, 밭 안 나머지 = 이랑 낮춘 빈 흙 ----------
+  // ---------- 땅: 밭 전체 = 시든 옛 밭 (피드백 1라운드 사용자 2026-12-10 — 땅 이랑을 걷고 옛 이랑 + 짚·서리 색), 둘레는 그대로 ----------
   const N = createNoise(1101);
-  function areaK(x, z) {
-    const dx = Math.max(AX0 - x, 0, x - AX1), dz = Math.max(AZ0 - z, 0, z - AZ1);
-    return 1 - smooth(0, A.feather, Math.hypot(dx, dz));
-  }
-  const fieldK = (x, z) => 1 - smooth(fieldR - 2.5, fieldR + 2.5, Math.hypot(x, z));
+  const LC = ctx.config.land, FU = LC.months[ctx.month].furrow;
+  const NJ = createNoise(ctx.month * 7919 + 13);       // 땅(_land.js fieldMask)과 같은 가장자리 들쭉날쭉 — 옛 밭이 땅의 밭 경계와 맞게
+  const fieldK = (x, z) => {
+    const a = Math.atan2(z, x);
+    const jag = 1 + LC.edgeJag * NJ.noise2(Math.cos(a) * 1.4 + 5, Math.sin(a) * 1.4 - 3);
+    return 1 - smooth(fieldR - LC.edgeSoft, fieldR + LC.edgeSoft, Math.hypot(x, z) / jag);
+  };
+  const landRidge = (x, z) => Math.pow(0.5 + 0.5 * Math.cos((2 * Math.PI * (x * Math.cos(FU.angle) + z * Math.sin(FU.angle))) / FU.spacing), FU.sharp);
   const oldRidge = (z) => O.ridgeAmp * (0.5 + 0.5 * Math.cos((2 * Math.PI * (z - rowZ(0))) / O.ridgeSpacing));
   const cSoil = new THREE.Color(O.soil), cStraw = new THREE.Color(O.straw), cFrost = new THREE.Color(O.frost), cTmp = new THREE.Color();
-  const clear = [];
-  for (let z = AZ0 - 0.4; z <= AZ1 + 0.4; z += 0.9) for (let x = AX0 - 0.4; x <= AX1 + 0.4; x += 0.9) clear.push({ x, z, r: 0.95 });
   const st = buildStage(ctx, {
     sky: S.sky,
     fog: S.fog,
     mood: S.mood,
     light: S.light,
     land: {
+      // 땅 높이 h = 높낮이 + 땅 이랑 × 밭 마스크 → 밭 안에서 땅 이랑을 빼고 옛 이랑(z 줄 — 새 고랑과 결이 다름)을 넣음
       height: (x, z, h) => {
-        const flat = lerp(h, h * O.farScale, fieldK(x, z));
-        return lerp(flat, oldRidge(z) + 0.03 * N.noise2(x * 0.7, z * 0.7), areaK(x, z));
+        const k = fieldK(x, z);
+        if (k <= 0.0001) return h;
+        return h + k * (oldRidge(z) + 0.03 * N.noise2(x * 0.7, z * 0.7) - FU.amp * (landRidge(x, z) - 0.5));
       },
       tint: (x, z, c) => {
-        const k = areaK(x, z);
+        const k = fieldK(x, z);
         if (k <= 0.001) return;
         const ridge = oldRidge(z) / O.ridgeAmp;
         cTmp.copy(cSoil).lerp(cStraw, 0.25 + 0.5 * ridge * (0.6 + 0.4 * N.noise2(x * 0.4 + 9, z * 0.4)));
         cTmp.lerp(cFrost, O.frostAmt * smooth(-0.3, 0.7, N.noise2(x * 1.7 - 3, z * 1.7 + 5) + 0.3 * ridge));
         c.lerp(cTmp, k * O.mix);
       },
-      clear,
     },
   });
   const { scene, land } = st;
   st.lights.key.color.set(S.keyColor);
+  // 땅 풀 무더기 층(stage_tufts_*)은 숨김 — 밭 전체 옛 이랑 위 옛 작물이 그 자리를 채움 (3월 "밭 새싹"과 같은 방식, _land.js 그대로)
+  scene.traverse((o) => { if (o.name.startsWith('stage_tufts_')) o.visible = false; });
   land.mesh.raycast = () => {};            // 이동마다 하는 무대 레이캐스트에서 큰 땅 메시 제외 (클릭은 광선 ↔ 평면으로 직접)
   scene.traverse((o) => { if (o.isInstancedMesh) o.raycast = () => {}; });
 
@@ -115,12 +119,18 @@ export async function load(ctx) {
   scene.add(tiles);
   const TU = tiles.material.userData.u;
 
-  // ---------- 옛 작물: 칸 영역에 줄지어 (작물 하나 = 3D Voronoi 조각들, GPU에서 tau로 갈라져 가라앉음) ----------
+  // ---------- 옛 작물: 밭 전체 옛 이랑 꼭대기에 줄지어 (작물 하나 = 3D Voronoi 조각들, GPU에서 tau로 갈라져 가라앉음) ----------
+  //   갈라짐 시각 = 가장 먼저 닿는 쟁기 줄에서 crackSpeed로 퍼짐 → 칸 밖 옛 작물도 모두 흙으로 (사용자 2026-12-10 ★ 1A)
   const rand = mulberry32(1111);
   const crops = [];
-  for (let z = AZ0 + CR.rowGap * 0.5; z < AZ1; z += CR.rowGap) {
-    for (let x = AX0 + CR.gap * 0.5; x < AX1; x += CR.gap) {
+  const span = fieldR + LC.edgeSoft;
+  const zStart = rowZ(0) - Math.ceil((rowZ(0) + span) / CR.rowGap) * CR.rowGap;
+  const xStart = AX0 + CR.gap * 0.5 - Math.ceil((AX0 + span) / CR.gap) * CR.gap;
+  for (let z = zStart; z <= span; z += CR.rowGap) {
+    for (let x = xStart; x <= span; x += CR.gap) {
       const cx = x + (rand() * 2 - 1) * CR.jitter, cz = z + (rand() * 2 - 1) * CR.jitter;
+      const k = fieldK(cx, cz);
+      if (k < CR.edge || rand() > lerp(CR.edgeKeep, 1, smooth(CR.edge, 1, k))) continue;   // 밭 가장자리는 듬성듬성
       crops.push({
         x: cx, z: cz, y: land.heightAt(cx, cz) - 0.03,
         s: lerp(CR.scale[0], CR.scale[1], rand()), yaw: rand() * Math.PI * 2, lean: (rand() * 2 - 1) * CR.lean,
@@ -379,12 +389,19 @@ function buildPath(P, AZ0, AZ1, colX) {
       const x = sg.cx + sg.hx * Math.cos(th), z = sg.cz + sg.s * sg.r * Math.sin(th);
       return [x, z, Math.atan2(-sg.s * sg.r * Math.cos(th), -sg.hx * Math.sin(th))];
     },
-    /** 땅 (x, z)가 갈라지는 시각: 가장 가까운 줄을 쟁기가 그 z에서 지나는 시각 + 줄에서 떨어진 거리 / 빠르기 */
+    /**
+     * 땅 (x, z)가 갈라지는 시각 = 쟁기 줄마다 (그 줄의 가장 가까운 점을 쟁기가 지나는 시각 + 거기서 떨어진 거리 / 빠르기)의 최솟값
+     * — 갈라짐이 쟁기 뒤에서 밭 전체로 번짐 (칸 밖 먼 쪽은 줄 끝에서 퍼짐)
+     */
     crackAt(x, z, speed) {
-      let best = null;
-      for (const sg of segs) if (sg.pass && (!best || Math.abs(x - sg.x) < Math.abs(x - best.x))) best = sg;
-      const u = clamp01((z - best.za) / (best.zb - best.za));
-      return lerp(best.t0, best.t1, u) + Math.abs(x - best.x) / speed;
+      let best = Infinity;
+      for (const sg of segs) {
+        if (!sg.pass) continue;
+        const cz = Math.min(Math.max(z, Math.min(sg.za, sg.zb)), Math.max(sg.za, sg.zb));
+        const t = lerp(sg.t0, sg.t1, (cz - sg.za) / (sg.zb - sg.za)) + Math.hypot(x - sg.x, z - cz) / speed;
+        if (t < best) best = t;
+      }
+      return best;
     },
   };
 }

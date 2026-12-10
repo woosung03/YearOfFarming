@@ -38,6 +38,18 @@
 //   patchClumpNormal(shader)            → clumpMaterial 법선 패치만 (다른 onBeforeCompile 안에서)
 //   createBranches(…, { radial, open }) — 원통 둘레 분할·뚜껑 없음 덮어쓰기 (기본 = cfg.branch.radial · 뚜껑 있음)
 //   createBranches(…).writeAt(i, seg) · .commit(n) — 범위만 다시 쓰기 (경계 구 계산 없음 — 자라는 나무는 frustumCulled = false)
+//
+// 피드백 1라운드 추가 (사용자 2026-12-10 "3월처럼 밭 이랑 새싹 자리에도 그 달 주인공" — 4·5·6월 밭의 작은 나무들, 위 계약은 그대로):
+//   fieldSpots(land, { count, seed, rMin, rMax, minDist, maskMin, avoid, view })
+//       → [{ x, y, z, k }]  그 달 땅 이랑 꼭대기 자리 (시드 고정). view = { from:[x,z], to:[x,z], half, pad, near } 대표 구도
+//         카메라 → 주인공 사이 부채꼴과 카메라 둘레는 비움 · k = 0..1 무작위 (크기 등)
+//   fieldMatrices(THREE, spots, { scale:[a,b], tilt:[a,b], sink, seed }) → Matrix4[]  밑동 = 자리, 방위 무작위, 기울기·배율 조금씩
+//   mergeBranches(THREE, segs, { radial | radial(seg), minR, extend, grow(seg) → [born, dur, r0/r] })
+//       → BufferGeometry  가지 마디(treeAt 결과)를 뚜껑 없는 원통 하나로 — 작은 나무 템플릿(InstancedMesh 하나로 수십 그루).
+//         grow가 있으면 aSegA·aSegB(vec3) · aGrow(vec4: 고리 t, born, dur, r0/r) — 셰이더가 나이만큼 드러냄 (6월)
+//   mergeClumps(THREE, clumpGeo, items) → BufferGeometry  잎 뭉치 여럿을 하나로 (정점색 = 뭉치 정점색 × item.color).
+//         items = [{ pos, rot:[x,y,z], scale:[x,y,z], color, size, track? }] · track = { pts:[4 × [x,y,z]], born, dur }이 하나라도 있으면
+//         aT0..aT3(vec3) · aLeafG(vec4: born, dur, size, 0) — 셰이더가 자라는 가지 끝을 따라 뭉치를 옮기고 키움 (6월)
 const STATES = ['fresh', 'dry', 'dead'];
 
 function pickState(state) {
@@ -530,4 +542,156 @@ export function clumpMaterial(THREE, cfg, opts = {}) {
 export function patchClumpNormal(sh) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
     '#include <normal_fragment_begin>\n  normal = normalize( vNormal ); nonPerturbedNormal = normal;');
+}
+
+// ---------- 피드백 1라운드 (사용자 2026-12-10): 밭 이랑 자리의 작은 나무들 — 4·5·6월 ----------
+// 한 그루 골격을 줄인 템플릿 하나(가지 geometry + 잎 뭉치 geometry)를 InstancedMesh로 수십 그루. 자리 = 그 달 땅 이랑 꼭대기.
+
+/** 머리 주석 참고. land = createLand 결과 (state.furrow · fieldMask · heightAt · fieldR) */
+export function fieldSpots(land, opts) {
+  const { count, seed = 1, rMin = 0, rMax = land.fieldR, minDist = 2, maskMin = 0.7, avoid = [], view = null } = opts;
+  const F = land.state.furrow;
+  const fc = Math.cos(F.angle), fs = Math.sin(F.angle);
+  const rand = rng32(seed);
+  const out = [];
+  let vx = 0, vz = 0, vd = 1;
+  if (view) {
+    vx = view.to[0] - view.from[0]; vz = view.to[1] - view.from[1];
+    vd = Math.hypot(vx, vz) || 1; vx /= vd; vz /= vd;
+  }
+  const cosHalf = view ? Math.cos(view.half) : 1;
+  for (let t = 0; out.length < count && t < count * 120; t++) {
+    const rr = Math.sqrt(rMin * rMin + rand() * (rMax * rMax - rMin * rMin));
+    const a = rand() * TAU;
+    let x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    const u = x * fc + z * fs, w = -x * fs + z * fc;          // 이랑 꼭대기로 (_land.js rows·sprouts와 같은 식)
+    const u2 = Math.round(u / F.spacing) * F.spacing;
+    x = u2 * fc - w * fs; z = u2 * fs + w * fc;
+    const r = Math.hypot(x, z);
+    if (r < rMin || r > rMax || land.fieldMask(x, z) < maskMin) continue;
+    if (avoid.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r)) continue;
+    if (view) {
+      const px = x - view.from[0], pz = z - view.from[1], pl = Math.hypot(px, pz) || 1;
+      const along = px * vx + pz * vz;
+      if (pl < (view.near ?? 0)) continue;
+      if (along > 0 && along < vd + (view.pad ?? 0) && along / pl > cosHalf) continue;
+    }
+    if (out.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < minDist * minDist)) continue;
+    out.push({ x, y: land.heightAt(x, z), z, k: rand() });
+  }
+  return out;
+}
+
+/** 작은 나무 인스턴스 행렬 (spots 순서): 밑동 = 자리 − sink (m), 방위 무작위, 무작위 수평축으로 tilt (rad), 배율 = scale 보간 */
+export function fieldMatrices(THREE, spots, { scale = [1, 1], tilt = [0, 0], sink = 0, seed = 7 } = {}) {
+  const rand = rng32(seed);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qt = new THREE.Quaternion();
+  const p = new THREE.Vector3(), s = new THREE.Vector3(), ax = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  return spots.map((sp) => {
+    const sc = scale[0] + (scale[1] - scale[0]) * (0.6 * sp.k + 0.4 * rand());
+    const ta = rand() * TAU;
+    q.setFromAxisAngle(up, rand() * TAU);
+    qt.setFromAxisAngle(ax.set(Math.cos(ta), 0, Math.sin(ta)), tilt[0] + rand() * (tilt[1] - tilt[0]));
+    q.premultiply(qt);
+    return m.compose(p.set(sp.x, sp.y - sink, sp.z), q, s.setScalar(sc)).clone();
+  });
+}
+
+/** 머리 주석 참고. 원통 = 마디 a → b, 반지름 max(minR, seg.r), 양 끝을 반지름 × extend만큼 늘림 (꺾인 곳 틈) */
+export function mergeBranches(THREE, segs, { radial = 5, minR = 0, extend = 0, grow = null } = {}) {
+  const radOf = typeof radial === 'function' ? radial : () => radial;    // 마디마다 둘레 분할 (가는 가지는 적게)
+  const rads = segs.map((s) => radOf(s));
+  const nv = rads.reduce((k, R) => k + R * 2, 0);
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3);
+  const sa = grow ? new Float32Array(nv * 3) : null, sb = grow ? new Float32Array(nv * 3) : null, ga = grow ? new Float32Array(nv * 4) : null;
+  const idx = new Uint32Array(nv * 3);
+  let v = 0, ii = 0;
+  for (const [si, s] of segs.entries()) {
+    const radial = rads[si];
+    let d = [s.b[0] - s.a[0], s.b[1] - s.a[1], s.b[2] - s.a[2]];
+    const len = Math.hypot(d[0], d[1], d[2]);
+    d = len > 1e-6 ? [d[0] / len, d[1] / len, d[2] / len] : [0, 1, 0];
+    const r = Math.max(minR, s.r), e = r * extend;
+    const A = [s.a[0] - d[0] * e, s.a[1] - d[1] * e, s.a[2] - d[2] * e];
+    const B = [s.b[0] + d[0] * e, s.b[1] + d[1] * e, s.b[2] + d[2] * e];
+    const ref = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const u = norm3(cross3(d, ref)), w = cross3(d, u);
+    const g = grow ? grow(s) : null;
+    const v0 = v;
+    for (let ring = 0; ring < 2; ring++) {
+      const P = ring ? B : A;
+      for (let j = 0; j < radial; j++) {
+        const th = (j / radial) * TAU, c = Math.cos(th), sn = Math.sin(th);
+        const nx = u[0] * c + w[0] * sn, ny = u[1] * c + w[1] * sn, nz = u[2] * c + w[2] * sn;
+        pos[v * 3] = P[0] + nx * r; pos[v * 3 + 1] = P[1] + ny * r; pos[v * 3 + 2] = P[2] + nz * r;
+        nrm[v * 3] = nx; nrm[v * 3 + 1] = ny; nrm[v * 3 + 2] = nz;
+        if (g) {
+          sa.set(A, v * 3); sb.set(B, v * 3);
+          ga[v * 4] = ring; ga[v * 4 + 1] = g[0]; ga[v * 4 + 2] = g[1]; ga[v * 4 + 3] = g[2];
+        }
+        v++;
+      }
+    }
+    for (let j = 0; j < radial; j++) {                          // 바깥에서 볼 때 반시계 (w × d = u)
+      const j1 = (j + 1) % radial;
+      const a0 = v0 + j, a1 = v0 + j1, b0 = v0 + radial + j, b1 = v0 + radial + j1;
+      idx[ii++] = a0; idx[ii++] = a1; idx[ii++] = b1;
+      idx[ii++] = a0; idx[ii++] = b1; idx[ii++] = b0;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  if (grow) {
+    geo.setAttribute('aSegA', new THREE.BufferAttribute(sa, 3));
+    geo.setAttribute('aSegB', new THREE.BufferAttribute(sb, 3));
+    geo.setAttribute('aGrow', new THREE.BufferAttribute(ga, 4));
+  }
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** 머리 주석 참고. clumpGeo = leafClumpGeometry 결과 (position · normal · color · uv · index) */
+export function mergeClumps(THREE, clumpGeo, items) {
+  const P = clumpGeo.attributes.position.array, N = clumpGeo.attributes.normal.array;
+  const CC = clumpGeo.attributes.color.array, UV = clumpGeo.attributes.uv.array, I = clumpGeo.index.array;
+  const nv = P.length / 3, ni = I.length, n = items.length;
+  const pos = new Float32Array(n * nv * 3), nrm = new Float32Array(n * nv * 3), col = new Float32Array(n * nv * 3);
+  const uv = new Float32Array(n * nv * 2), idx = new Uint32Array(n * ni);
+  const track = items.some((it) => it.track);
+  const T = track ? [0, 1, 2, 3].map(() => new Float32Array(n * nv * 3)) : null;
+  const G = track ? new Float32Array(n * nv * 4) : null;
+  const m = new THREE.Matrix4(), nm = new THREE.Matrix3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const p = new THREE.Vector3(), s = new THREE.Vector3(), v = new THREE.Vector3();
+  items.forEach((it, k) => {
+    m.compose(p.fromArray(it.pos), q.setFromEuler(e.set(it.rot[0], it.rot[1], it.rot[2])), s.fromArray(it.scale));
+    nm.getNormalMatrix(m);
+    const o = k * nv, c = it.color;
+    for (let i = 0; i < nv; i++) {
+      const j = o + i;
+      v.fromArray(P, i * 3).applyMatrix4(m).toArray(pos, j * 3);
+      v.fromArray(N, i * 3).applyMatrix3(nm).normalize().toArray(nrm, j * 3);
+      col[j * 3] = CC[i * 3] * c.r; col[j * 3 + 1] = CC[i * 3 + 1] * c.g; col[j * 3 + 2] = CC[i * 3 + 2] * c.b;
+      uv[j * 2] = UV[i * 2]; uv[j * 2 + 1] = UV[i * 2 + 1];
+      if (track) {
+        const tr = it.track;
+        for (let t = 0; t < 4; t++) T[t].set(tr ? tr.pts[t] : it.pos, j * 3);
+        G[j * 4] = tr ? tr.born : -100; G[j * 4 + 1] = tr ? tr.dur : 1; G[j * 4 + 2] = it.size ?? 1; G[j * 4 + 3] = 0;
+      }
+    }
+    for (let i = 0; i < ni; i++) idx[k * ni + i] = I[i] + o;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (track) {
+    T.forEach((a, t) => geo.setAttribute(`aT${t}`, new THREE.BufferAttribute(a, 3)));
+    geo.setAttribute('aLeafG', new THREE.BufferAttribute(G, 4));
+  }
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  return geo;
 }

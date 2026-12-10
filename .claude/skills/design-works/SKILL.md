@@ -34,8 +34,8 @@ description: >-
 | 6 열의 | 폭발 성장하는 나무 | Space Colonization | 한여름 땡볕, 누르는 동안 나무가 빛나는 유인점(= 커밋) 쪽으로 폭발하듯 뻗어 밭을 넘어 하늘로 | 누르고 있기 = 성장, 열이 차면 짧은 밤(1.5시간) → 새벽에 다시. 안내 "커밋 n / 1000", ≈970에서 도장. 나무가 무대를 넘으면 카메라가 물러남 | m06 Space Colonization, 배치 4 세계수 크기 사다리 |
 | 9 고뇌 | 끝없는 대지 위 허수아비 하나 | TSP Art | 황혼, 밭 너머로 끝없이 출렁이는 대지(9월 땅 = waves), 바람결 선(분위기), 허수아비에서 지평선으로 이어지는 가는 한붓 고랑 | 클릭마다 한붓 고랑이 한 구간씩, "고랑 n m / 끝없음", 10구간 도장, 카메라가 천천히 물러남 | m09 거의 전부(가장 나음) |
 | 10 해탈 | 멈춘 작업대와 쌓인 상자 탑 | Boids | 보라 노을, 작업대 뒤로 그려지지 않은 에셋 상자(단단한 나무 상자 + 빈 캔버스 면)가 탑처럼 쌓임 — 점 노이즈 금지 | 길게 눌러 놓아주기 → 상자들이 새 떼처럼 무리 지어 하늘로, 남는 건 작업대 위 작은 빛 → 도장 | m10 Boids(상자 모델 교체) |
-| 11 쇄신 | 쟁기와 새 고랑 | Wave Function Collapse | 밤·서리, 밭 절반은 시든 옛 밭, 쟁기가 지나간 뒤로 입체 고랑 타일이 칸칸이 맞물려 새 밭이 결정됨 | 클릭 = 쟁기 출발, 지나간 칸부터 WFC 타일이 솟아 결정(타일은 입체 흙 둔덕, 격자 선 금지), 옛 작물은 조각나 흙으로(분위기 효과), 일부 조각은 끝내 남아 반짝이다 사라짐 → 도장 | m11 WFC 풀이기·Voronoi 조각(효과로 강등) |
-| 12 여명 | 작은 새 헛간과 작은 밭 | Reaction-Diffusion | 눈 덮인 작은 밭, 해가 오를수록 눈 표면에 반응확산 무늬가 번지며 녹고 그 자리에 새싹, 뒤에 작은 새 헛간, 지평선 남색 → 분홍 → 금빛 | 마우스를 올릴수록 해가 뜸 = 녹는 속도 ↑ → 일정 비율 녹으면 새싹 빛이 모여 3월 씨앗 모양으로 심김(한 해 순환) → 도장 | m12 Gray-Scott → **GPU 핑퐁 렌더 타깃**으로 교체(무늬 해상도 ↑), 씨앗 Shape Morphing(효과) |
+| 11 쇄신 | 쟁기와 새 고랑 | Wave Function Collapse | 밤·서리, 밭 전체가 시든 옛 밭(피드백 1라운드 2026-12-10), 쟁기가 지나간 뒤로 입체 고랑 타일이 칸칸이 맞물려 새 밭이 결정됨 | 클릭 = 쟁기 출발, 지나간 칸부터 WFC 타일이 솟아 결정(타일은 입체 흙 둔덕, 격자 선 금지), 옛 작물은 쟁기 줄에서 밭 전체로 번지며 조각나 흙으로(분위기 효과), 일부 조각은 끝내 남아 반짝이다 사라짐 → 도장 | m11 WFC 풀이기·Voronoi 조각(효과로 강등) |
+| 12 여명 | 작은 새 헛간과 작은 밭 | Reaction-Diffusion | (피드백 1라운드 2026-12-10 기획 변경) 폭설 — 어두운 하늘·짙은 안개·굵고 빠르게 비스듬히 내리는 눈, 쌓여 가는 눈 속 작은 밭, 뒤에 작은 새 헛간 실루엣 → 녹은 한 뙈기의 미로 무늬와 3월 새싹, 눈이 잦아든 분홍 새벽빛 | 눈 속 한 곳 클릭 → 그 자리에서 반응확산 무늬가 번지며 녹음 → 3월 새싹이 튀어나옴(녹은 칸마다 작은 새싹도) → 일정 비율 녹으면 눈이 잦아들고 빛 → 도장 | m12 Gray-Scott → **GPU 핑퐁 렌더 타깃**으로 교체(무늬 해상도 ↑), 씨앗 Shape Morphing(효과) |
 
 - 진단(배포판 2026-12-09)에서 나온 금지: 4월 종이 같은 잎·갈라진 바닥 타일 / 5월 실 같은 덩굴 / 10월 화면 덮는 점 노이즈·와이어 상자 / 11월 파란 격자 선 / 12월 검은 구멍 원형 배치 / 모든 달 빈 평면이 화면 절반 이상
 - 6월 허브 부채꼴 나무만 크게(1학기 세계수가 농장 위로 — 배치 4 의도). 6월 무대 크기 사다리·커밋 1000 = `m06.md` §배치 4 재기획을 무대 스케일로 다시 잡음
@@ -53,7 +53,7 @@ description: >-
 - v1 작품 설계(밭길 전시대·모래시계 단독 등) 폐기 · 6월 톱니 기계안 폐기(2026-12-03)
 
 ## 5. 코드 위치
-- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) · **4·5·6월 = 교체됨**(배치 6 wt-a: `stages/m04~m06.js`, 수치 `src/config/stages/m04~m06.js` — 각 mXX.md §배치 6 구현. 1학기 한 그루 = `CONFIG.stages[4].oneTree` 골격 하나를 `_tree.js treeSkeleton`·`treeAt`이 나이만 다르게 — 4월 2.45 · 5월 3.4 · 6월 4.0 + Space Colonization) · **9·10월 = 교체됨**(배치 6 2단계 wt-b: `stages/m09.js`·`m10.js`, 수치 `src/config/stages/m09.js`·`m10.js` — `m09.md`·`m10.md` §배치 6 구현) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+- **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) · **4·5·6월 = 교체됨**(배치 6 wt-a: `stages/m04~m06.js`, 수치 `src/config/stages/m04~m06.js` — 각 mXX.md §배치 6 구현. 1학기 한 그루 = `CONFIG.stages[4].oneTree` 골격 하나를 `_tree.js treeSkeleton`·`treeAt`이 나이만 다르게 — 4월 2.45 · 5월 3.4 · 6월 4.0 + Space Colonization. 피드백 1라운드(2026-12-10): 밭 이랑 자리에 같은 골격을 줄인 작은 나무 InstancedMesh — `_tree.js fieldSpots`·`fieldMatrices`·`mergeBranches`·`mergeClumps`, 4월 64그루(등불 드러남 공유) · 5월 56그루(덩굴 감김, 미리 만든 나선) · 6월 48그루(커밋과 함께 자람, 셰이더 uniform) — 각 mXX.md §피드백 1라운드) · **9·10월 = 교체됨**(배치 6 2단계 wt-b: `stages/m09.js`·`m10.js`, 수치 `src/config/stages/m09.js`·`m10.js` — `m09.md`·`m10.md` §배치 6 구현) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
   - **11·12월 = 교체됨**(배치 6 2단계 wt-c: `stages/m11.js`·`stages/m12.js`, 수치 `src/config/stages/m11.js`·`m12.js` — 각 `m11.md`·`m12.md` §배치 6 구현). 12월 Gray-Scott = GPU 핑퐁 렌더 타깃(무대 안, `works/m12.js` CPU 격자는 그대로)
 - `_tree.js` = **`stages/_tree.js`**(배치 5 이동, 소유 wt-a)
 
@@ -72,6 +72,8 @@ description: >-
 - R8 `DataTexture` 아틀라스 칸은 정수 px로 — 칸 크기를 64 / 3처럼 나누면 소수 index 쓰기가 무시돼 마스크가 0(4월 잎이 다 뚫려 보였음). `stages/m04.js`는 잎 칸 = round(tile / cols) × round(tile / rows)
 - 땅에 붙이는 판(4월 균열)은 `heightAt`으로 새 격자를 만들면 땅 격자 사이 굴곡에 묻힘·감는 방향을 틀리면 위에서 안 보임 → 땅 메시 삼각형을 복사해 + 몇 cm (`stages/m04.js`)
 - `ctx.view` 이동이 끝나면 camera.js가 이동 **시작 때** 궤도 상태로 되돌림 → 이동 중 누르기 시작했으면 `then`에서 `ctx.orbit(!holding)` 다시 (`stages/m06.js`)
+- `--perf`의 tri는 그림자 패스까지 셈(renderer.info) → 밭에 수십 그루 InstancedMesh는 그림자 드리우면 tri × 2. 잎 수·잔가지 둘레를 줄이거나 붙은 것(5월 밭 덩굴)은 그림자 끔 (피드백 1라운드)
+- 정점을 셰이더(`onBeforeCompile` begin_vertex)로 옮기는 InstancedMesh는 그림자도 `customDepthMaterial`에 같은 패치(장면 추적기가 못 봄 → dispose 직접) + 경계 구가 틀림 → `frustumCulled = false` (`stages/m06.js` 밭 나무)
 - InstancedMesh 인스턴스에 음수 배율(x 뒤집기)을 넣으면 그 인스턴스만 안팎이 뒤집혀 검게 보임 — 뒤집기 대신 회전으로 변화
 - 헤드리스 `shot.py` 로컬 서버가 가끔 glb 요청을 `ERR_CONNECTION_REFUSED`로 놓침 → `__yof.ready` 타임아웃. 다시 돌리면 됨
 - `loadGLB`는 clone(true) → 같은 glb를 두 번 쓰면 재질이 공유됨. 색을 따로 바꾸려면 `_lib_d.ownMaterials`. C안 `dispose()`에서 공유 재질·캐시 glb를 지우면 다음 로드가 깨짐 → 무대가 만든 것만 해제
@@ -83,4 +85,4 @@ description: >-
 | `blender-model` | [B] 주인공·미리보기 소품 생성 |
 | `design-ui` | 카드 텍스트·도장 |
 
-<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-10 (배치 6 1단계: 3월 무대) -->
+<!-- provenance: 기획서_v3_C안.md §4 (YearOfFarming-wt) · reference/기획서_v2.md §5 / synced_date: 2026-12-10 (배치 6 피드백 1라운드: 4·5·6월 밭 작은 나무 · 9·10월 · 11·12월) -->

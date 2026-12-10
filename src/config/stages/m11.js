@@ -17,11 +17,10 @@ export default {
   keyColor: '#B9CCFF',                      // 달빛 (차가운 푸른 흰빛)
   moon: { dir: [0.139, 0.056, -0.989], dist: 600, size: 26, color: '#E8EEFF', halo: 130, haloColor: '#8FA6E0', haloOpacity: 0.32 },
   // WFC 칸 (주인공 자리 = 밭의 관람자 쪽 절반 가운데). 칸 = 정사각 cell m, 열 x0 + i·cell, 줄 z0 + j·cell (j 0 = 먼 쪽)
-  area: { cols: 10, rows: 7, cell: 1.3, x0: -6.8, z0: 0.5, feather: 0.8 },
-  // 옛 밭 (땅 height/tint 손질): 관람자 쪽 절반 = 시든 옛 밭 · 먼 쪽 절반 = 서리 낀 빈 흙 (깊은 이랑을 낮춤)
+  area: { cols: 10, rows: 7, cell: 1.3, x0: -6.8, z0: 0.5 },
+  // 옛 밭 (땅 height/tint 손질): 밭 전체 = 시든 옛 밭 (피드백 1라운드 사용자 2026-12-10 — 땅 이랑을 걷고 옛 이랑, 가장자리는 땅 밭 경계와 같게)
   old: {
     ridgeAmp: 0.07, ridgeSpacing: 1.3,      // 옛 이랑 (z 방향 줄 — 새 고랑과 결이 다름)
-    farScale: 0.3,                          // 밭 안 나머지 이랑 높이 배율 (빈 흙)
     soil: '#4A3F31', straw: '#857150', frost: '#C9D4E2', mix: 0.82, frostAmt: 0.42,
   },
   // 주 Wave Function Collapse (#42) — works/m11.js solveWFC 그대로 (타일 8개: 빈 칸·직선 2·굽은 4·교차, 변 고랑 비트 인접 제약 + AC-3)
@@ -55,9 +54,11 @@ export default {
     lamp: { color: '#FFC27A', intensity: 7, distance: 11, decay: 1.6, y: 2.1, back: -0.4 },   // 쟁기 손잡이 쪽 등불 (밤의 초점)
     glow: { color: '#FFCF8A', size: 1.1, opacity: 0.32 },
   },
-  // 옛 작물 (m11_oldcrop.glb 높이 1.13 m) — 칸 영역에 줄지어 = 옛 프로젝트의 정돈된 줄. 보조 Voronoi 조각 = 효과
+  // 옛 작물 (m11_oldcrop.glb 높이 1.13 m) — 밭 전체 옛 이랑 꼭대기에 줄지어 = 옛 프로젝트의 정돈된 줄. 보조 Voronoi 조각 = 효과
+  //   갈라짐 = 가장 먼저 닿는 쟁기 줄에서 crackSpeed로 밭 전체에 퍼짐 → 칸 밖 옛 작물도 모두 흙으로 (사용자 2026-12-10 ★ 1A)
   crops: {
     rowGap: 1.3, gap: 0.85, jitter: 0.14,  // z 줄 간격 (= 칸, 옛 이랑 꼭대기) · 줄 안 간격 (m) · 흔들림
+    edge: 0.3, edgeKeep: 0.35,              // 밭 마스크 이 값 아래는 안 심음 · 가장자리(마스크 edge → 1)에서 남기는 비율 edgeKeep → 1
     scale: [0.6, 0.82], lean: 0.2,          // 낮게 — 앞줄이 뒤 칸을 가리지 않게
     shards: 6, breakDur: 1.3, jitterAt: 0.25,
     leftCrops: 0.22, leftShards: 0.5,       // 남는 조각을 가진 작물 비율 · 그 작물에서 끝내 남는 조각 비율 (아깝지만 버림)
