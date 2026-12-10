@@ -54,6 +54,7 @@ description: >-
 
 ## 5. 코드 위치
 - **C안 무대 (배치 5)**: `stages/m03~m12.js` = 자리표시 한 줄(`export { load } from './_placeholder.js'`) — 배치 6에서 이 파일을 그 달 무대로 교체. **3월 = 교체됨**(배치 6 1단계: `stages/m03.js` + `stages/m03/fx.js`, 수치 `src/config/stages/m03.js` — `m03.md` §배치 6 구현, 구도 기준 = `design-overview` §2-0) · **4·5·6월 = 교체됨**(배치 6 wt-a: `stages/m04~m06.js`, 수치 `src/config/stages/m04~m06.js` — 각 mXX.md §배치 6 구현. 1학기 한 그루 = `CONFIG.stages[4].oneTree` 골격 하나를 `_tree.js treeSkeleton`·`treeAt`이 나이만 다르게 — 4월 2.45 · 5월 3.4 · 6월 4.0 + Space Colonization) · **9·10월 = 교체됨**(배치 6 2단계 wt-b: `stages/m09.js`·`m10.js`, 수치 `src/config/stages/m09.js`·`m10.js` — `m09.md`·`m10.md` §배치 6 구현) 공용 = `stages/_stage.js`(`buildStage` 등, `design-overview` §5), 계약 = `src/stage-ctx.js` 머리 주석. 허브 미리보기 소품 = `src/hub/previews.js` + `CONFIG.previews`(배치 6에서 glb로). 텍스트 = `src/months.js`(배치 6 wt는 안 건드림)
+  - **11·12월 = 교체됨**(배치 6 2단계 wt-c: `stages/m11.js`·`stages/m12.js`, 수치 `src/config/stages/m11.js`·`m12.js` — 각 `m11.md`·`m12.md` §배치 6 구현). 12월 Gray-Scott = GPU 핑퐁 렌더 타깃(무대 안, `works/m12.js` CPU 격자는 그대로)
 - `_tree.js` = **`stages/_tree.js`**(배치 5 이동, 소유 wt-a)
 
 ### C안 이전 `works/` (main이 로드하지 않음 — 배치 6에서 `stages/`로 옮길 재사용 원천)
