@@ -103,11 +103,14 @@ export async function load(ctx) {
   const plan = furrowPlan(S);
   const { path, tDec } = plan;
   const PLOW_END = path.end;
+  // 배치 7 b2: 착지 화면에 쟁기 둘레 칸이 이미 정해져 있게 — 착지 변화 끝 구간(stages.plowPre)에 타임라인이 0 → T_PRE (쟁기가 첫 줄 pre칸까지)
+  const T_PRE = plan.tPre;
   const decSorted = Array.from(tDec).sort((a, b) => a - b);
   const WFC_END = decSorted[NCELL - 1];
 
   // ---------- 고랑 타일 = 입체 흙 둔덕 (메시 1개, 칸마다 그 타일 능선을 정점에 새겨 둠) ----------
   const tiles = furrowTiles(THREE, S, land, plan, N);
+  st.tracker.track(tiles.customDepthMaterial);     // 그림자 깊이 재질 (장면 추적기가 못 봄)
   scene.add(tiles);
   const TL = S.tile;
   const TU = tiles.material.userData.u;
@@ -158,27 +161,36 @@ export async function load(ctx) {
   };
   const cropRoot = await ctx.loadGLB('models/m11_oldcrop.glb');
   const shardParts = shardGeometries(THREE, cropRoot, CR.shards, mulberry32(77));
-  const aAt = Float32Array.from(crops, (c) => c.at), aSeed = Float32Array.from(crops, (c) => c.seed), aLeft = Float32Array.from(crops, (c) => c.left);
+  // 배치 7 b2: 카메라 가까운 작물(시선에서 shadowR m 안)만 그림자 (깊이 재질 = 같은 정점 코드) — 뒤 줄은 그림자 없이 (tri 예산)
+  //   두 무리 = 부품마다 InstancedMesh 2개 (draw +부품 수). 작물 순서·난수는 그대로, 나누기만
+  const CC = S.camera.target;
+  const nearCrop = (c) => Math.hypot(c.x - CC[0], c.z - CC[2]) < CR.shadowR;
+  const groups = [{ list: crops.filter(nearCrop), shadow: true, tag: '' }, { list: crops.filter((c) => !nearCrop(c)), shadow: false, tag: '_far' }];
   {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3();
     for (const part of shardParts) {
-      const geo = part.geo;
-      geo.setAttribute('aAt', new THREE.InstancedBufferAttribute(aAt, 1));
-      geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(aSeed, 1));
-      geo.setAttribute('aLeft', new THREE.InstancedBufferAttribute(aLeft, 1));
       const fresh = IN.crops.colors[part.material.name] ?? IN.crops.colors.m11_stalk;
-      const im = new THREE.InstancedMesh(geo, shardMaterial(part.material, U, new THREE.Color(fresh), IN.crops.amt), crops.length);
-      im.name = `m11_${part.name || 'oldcrop'}`;
-      im.castShadow = false;
-      im.receiveShadow = true;
-      im.frustumCulled = false;
-      im.raycast = () => {};
-      crops.forEach((c, i) => {
-        e.set(0, c.yaw, c.lean, 'YXZ');
-        im.setMatrixAt(i, m4.compose(p3.set(c.x, c.y, c.z), q.setFromEuler(e), s3.setScalar(c.s)));
+      groups.forEach((gr, gi) => {
+        if (!gr.list.length) return;
+        const geo = gi === 0 ? part.geo : part.geo.clone();
+        geo.setAttribute('aAt', new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.at), 1));
+        geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.seed), 1));
+        geo.setAttribute('aLeft', new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.left), 1));
+        const depth = gr.shadow ? st.tracker.track(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })) : null;
+        const im = new THREE.InstancedMesh(geo, shardMaterial(part.material, U, new THREE.Color(fresh), IN.crops.amt, depth), gr.list.length);
+        im.name = `m11_${part.name || 'oldcrop'}${gr.tag}`;
+        if (depth) im.customDepthMaterial = depth;
+        im.castShadow = gr.shadow;
+        im.receiveShadow = true;
+        im.frustumCulled = false;
+        im.raycast = () => {};
+        gr.list.forEach((c, i) => {
+          e.set(0, c.yaw, c.lean, 'YXZ');
+          im.setMatrixAt(i, m4.compose(p3.set(c.x, c.y, c.z), q.setFromEuler(e), s3.setScalar(c.s)));
+        });
+        im.instanceMatrix.needsUpdate = true;
+        scene.add(im);
       });
-      im.instanceMatrix.needsUpdate = true;
-      scene.add(im);
     }
   }
 
@@ -198,6 +210,7 @@ export async function load(ctx) {
 
   // ---------- 흙먼지: 쟁기 날이 지나는 시각에 튀어 흐려짐 (GPU) ----------
   const DU = S.dust;
+  let dustPts = null;
   {
     const pos = [], a = [], b = [], vel = [];
     const r = mulberry32(2211);
@@ -224,6 +237,7 @@ export async function load(ctx) {
         sz *= 0.6 + 1.4 * clamp(k, 0.0, 1.0);`,
     });
     dust.name = 'm11_dust';
+    dustPts = dust;
     dust.renderOrder = 2;
     scene.add(dust);
   }
@@ -439,19 +453,30 @@ export async function load(ctx) {
     bench.visible = dk < 1;
     for (const o of benchMeshes) o.castShadow = dk < 0.6;
     // ⑥ 쟁기가 왼쪽 밖에서 들어와 돌아섬 → 등불
+    //    → (배치 7 b2) 그대로 첫 줄을 pre칸 갈아 들어감: 타임라인 0 → T_PRE (칸이 솟고 흙먼지·작물 갈라짐도 같은 타임라인)
     if (I.done) for (const o of plowMeshes) o.frustumCulled = true;
     else {
-      const u = sk(ST.plow, raw);
-      const [x, z, yaw] = plowEnterPose(1 - (1 - u) ** 3);
-      plow.position.set(x, land.heightAt(x, z) + (u > 0 && u < 1 ? Math.abs(Math.sin(raw * DUR * 9)) * P.bob : 0), z);
-      plow.rotation.y = yaw;
-      applied = -1;                                // 변화가 끝나면 타임라인 자세(= 출발 자리)로 다시
+      const v = sk(ST.plowPre, raw);
+      if (v > 0) {
+        const tt = v * T_PRE;
+        const [x, z, yaw] = path.poseAt(tt);
+        plow.position.set(x, land.heightAt(x, z) + Math.abs(Math.sin(tt * 11)) * P.bob, z);
+        plow.rotation.y = yaw;
+        TU.uTau.value = tt;
+      } else {
+        const u = sk(ST.plow, raw);
+        const [x, z, yaw] = plowEnterPose(1 - (1 - u) ** 3);
+        plow.position.set(x, land.heightAt(x, z) + (u > 0 && u < 1 ? Math.abs(Math.sin(raw * DUR * 9)) * P.bob : 0), z);
+        plow.rotation.y = yaw;
+        TU.uTau.value = 0;
+      }
+      applied = -1;                                // 변화가 끝나면 타임라인 자세(= T_PRE 자리)로 다시
     }
     lampK = sk(ST.lamp, raw);
   }
 
   // ---------- 타임라인 ----------
-  let tau = 0, running = false, applied = -1, alive = true, shownK = -1, shownPhase = '';
+  let tau = T_PRE, running = false, started = false, applied = -1, alive = true, shownK = -1, shownPhase = '';
   let down = null;
   function apply(t) {
     TU.uTau.value = t;
@@ -461,7 +486,7 @@ export async function load(ctx) {
     plow.rotation.y = yaw;
     applied = t;
   }
-  apply(0);
+  apply(0);                                  // 착지 변화 동안은 applyIntro가 자세·타임라인을 정함 (끝나면 apply(T_PRE))
   applyIntro();                              // 착지 모습 (k 0 = 10월 끝) — DROP으로 내려오는 동안에도
 
   function decidedAt(t) {   // 결정된 칸 수 (이진 탐색)
@@ -470,7 +495,7 @@ export async function load(ctx) {
     return lo;
   }
   function hint() {
-    if (!running && tau === 0) return;
+    if (!started) return;
     const k = decidedAt(tau);
     const ph = tau >= TOTAL ? 'done' : k >= NCELL ? 'left' : 'run';
     if (k === shownK && ph === shownPhase) return;
@@ -480,10 +505,11 @@ export async function load(ctx) {
     else ctx.ui.setHint(`새 밭이 정해졌습니다. (${NCELL} / ${NCELL})`);
   }
   function start() {
-    tau = 0;
+    tau = T_PRE;                 // 착지에서 이미 간 만큼부터 이어 감 (다 끝난 뒤 다시 = 같은 자리부터)
     running = true;
+    started = true;
     shownK = -1; shownPhase = '';
-    apply(0);
+    apply(tau);
     hint();
   }
 
@@ -508,10 +534,12 @@ export async function load(ctx) {
         if (tau >= TOTAL) {
           running = false;
           hint();
-          if (alive) ctx.ui.stamp();
+          // 도장 = 'yof:stamp' → 공용 stampBeat. 이미 도장 있는 재방문이면 이벤트가 안 나가니 장면 보상만 직접
+          if (alive && !ctx.ui.stamp()) st.post?.beat();
         } else hint();
       }
       if (st.intro.done && tau !== applied) apply(tau);
+      dustPts.visible = running || !st.intro.done;   // 착지(T_PRE)에서 멈춘 채 공중에 뜬 흙먼지는 숨김 — 쟁기가 다시 가면 이어 보임
       lamp.intensity = P.lamp.intensity * lampK * (0.92 + 0.08 * Math.sin(t * 7.3) * Math.sin(t * 3.1));
       lampGlow.material.opacity = P.glow.opacity * lampK;
       end();
@@ -519,7 +547,7 @@ export async function load(ctx) {
     onEnter() {
       st.intro.start();                    // 착지 = 10월 끝 → 9 s에 단계로 이 달 (변화 중 클릭 = skip, 안내는 변화 문구 → 카드 안내)
       ctx.ui.setHint(IN.hint);
-      st.intro.onDone(() => { if (alive && !running && tau === 0) ctx.ui.setHint(ctx.info.hint); });
+      st.intro.onDone(() => { if (alive && !started) ctx.ui.setHint(ctx.info.hint); });
     },
     onExit() {
       alive = false;             // 이탈: 도장 무시 — 장면은 hide()에서 dispose, 다시 오면 처음부터
@@ -626,7 +654,9 @@ export function furrowPlan(S) {
   const W = S.wfc;
   const wfc = solveWFC({ cols: COLS, rows: ROWS, weights: W.weights, touch, plowEnd: path.end, stepDt: W.stepDt, spreadDur: W.spreadDur, seed: W.seed });
   const tDec = Float32Array.from(wfc.tDecide, (t) => Math.max(t, 0.02));
-  return { path, wfc, tDec, colX };
+  // 착지 미리 갈기 (배치 7 b2): 첫 줄을 pre칸까지 간 시각 (출발 park + 칸 밖 margin + pre × 칸) — 11월 착지 = 이 타임라인 자리
+  const tPre = Math.min(path.end, (S.plow.park + S.plow.margin + (S.plow.pre ?? 0) * CELL) / S.plow.speed);
+  return { path, wfc, tDec, colX, tPre };
 }
 
 /** 고랑 타일 메시 (입체 흙 둔덕 1개). 재질 유니폼 = mesh.material.userData.u (uTau = 타임라인, uSnow = 12월 착지 눈 덮임 0 → 1) */
@@ -637,7 +667,9 @@ export function furrowTiles(THREE, S, land, plan, N = createNoise(1101)) {
   }), tileMaterial(THREE, S.tile));
   tiles.name = 'm11_furrow_tiles';
   tiles.receiveShadow = true;
-  tiles.castShadow = false;                 // 정점 변형이 그림자 패스에 없음
+  // 배치 7 b2: 그림자 = 같은 정점 코드의 깊이 재질 (솟는 능선이 달빛 그림자를 드리움). 장면 추적기가 못 봄 → 무대가 st.tracker.track
+  tiles.customDepthMaterial = tiles.material.userData.depth;
+  tiles.castShadow = true;
   tiles.frustumCulled = false;
   tiles.raycast = () => {};
   return tiles;
@@ -982,15 +1014,15 @@ function tileMaterial(THREE, TL) {
     uSnow: { value: 0 }, uSnowCol: { value: new THREE.Color('#FFFFFF') }, uSnowGlow: { value: new THREE.Color(0x000000) },
   };
   mat.userData.u = u;
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = /* glsl */`
+  // 정점 코드 = 본 재질 + 그림자 깊이 재질(배치 7 b2 — 타일이 그림자를 드리움)이 같이 씀
+  const vHead = /* glsl */`
       attribute float aBase; attribute float aRidge; attribute float aClod;
       attribute vec2 aUV; attribute vec2 aCell; attribute vec4 aNb;
       uniform float uTau, uRise, uLift, uCap, uSnow;
       varying vec2 vUV; varying vec2 vXZ; varying float vSince; varying float vRidgeK; varying vec4 vDEdge;
       flat varying vec4 vOpen;
-    ` + sh.vertexShader.replace('#include <begin_vertex>', /* glsl */`
+    `;
+  const vBody = /* glsl */`
         #include <begin_vertex>
         float since = uTau - aCell.x;
         float kr = clamp(since / uRise, 0.0, 1.0);
@@ -1002,7 +1034,17 @@ function tileMaterial(THREE, TL) {
         float capK = cap.x * cap.y * cap.z * cap.w;
         transformed.y = since < 0.0 ? aBase - 1.0 : aBase + uLift + (aClod + aRidge * capK) * rise;
         transformed.y = mix(transformed.y, aBase - 0.04, smoothstep(0.35, 1.0, uSnow));
-        vUV = aUV; vXZ = position.xz; vSince = since; vRidgeK = aRidge * capK * min(rise, 1.0); vDEdge = dEdge; vOpen = open;`);
+        vUV = aUV; vXZ = position.xz; vSince = since; vRidgeK = aRidge * capK * min(rise, 1.0); vDEdge = dEdge; vOpen = open;`;
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  depth.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = vHead + sh.vertexShader.replace('#include <begin_vertex>', vBody);
+  };
+  depth.customProgramCacheKey = () => 'm11-tiles-depth';
+  mat.userData.depth = depth;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = vHead + sh.vertexShader.replace('#include <begin_vertex>', vBody);
     sh.fragmentShader = /* glsl */`
       uniform float uRag, uHeight, uFlashDur, uFlashAmt, uSnow;
       uniform vec3 uSoil, uRidgeCol, uEmis, uFlash, uSnowCol, uSnowGlow;
@@ -1080,21 +1122,19 @@ function shardGeometries(THREE, root, K, rand) {
 }
 
 /** freshCol·freshAmt = 착지(10월 끝) 덜 시든 색과 섞는 양 — U.uFresh 1 → 0으로 시듦 (+ 조금 크고 꼿꼿 → 고개 숙임) */
-function shardMaterial(src, U, freshCol, freshAmt) {
+function shardMaterial(src, U, freshCol, freshAmt, depth = null) {
   const mat = src.clone();
   const own = { uFreshCol: { value: freshCol }, uFreshAmt: { value: freshAmt } };
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, U, own);
-    shader.vertexShader = /* glsl */`
+  // 정점 코드 = 본 재질 + 그림자 깊이 재질(배치 7 b2)이 같이 씀. 깊이 재질엔 beginnormal이 없어서 변수(sv)는 begin_vertex 앞에서
+  const sHead = /* glsl */`
       attribute float aShard; attribute vec3 aShardC; attribute float aAt; attribute float aSeed; attribute float aLeft;
       uniform float uTau, uTime, uBreak, uLeftShare, uFadeAt, uFadeDur, uFresh, uTall, uUpright;
       uniform vec2 uToss;
       varying float vGlow;
       float m11h(float n) { return fract(sin(n) * 43758.5453123); }
       vec3 m11rot(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
-    ` + shader.vertexShader
-      .replace('#include <beginnormal_vertex>', /* glsl */`
-        #include <beginnormal_vertex>
+    `;
+  const sv = /* glsl */`
         float m11_sid = aSeed * 131.0 + aShard * 17.3;
         float m11_keep = aLeft * step(m11h(m11_sid + 0.7), uLeftShare);
         float m11_su = clamp((uTau - aAt - m11h(m11_sid + 5.3) * 0.18) / uBreak, 0.0, 1.0);
@@ -1109,17 +1149,31 @@ function shardMaterial(src, U, freshCol, freshAmt) {
         float m11_sScale = (1.0 - 0.55 * m11_sink) * (1.0 - m11_fade);
         vec3 m11_sOff = m11_outDir * m11_se * mix(0.25 * uToss.y, 0.6, m11_keep) + vec3(0.0, sin(m11_se * 3.14159) * uToss.x * (0.6 + 0.8 * m11h(m11_sid + 6.2)), 0.0)
                   - vec3(0.0, m11_sink * (aShardC.y + 0.6) + m11_keep * m11_se * max(aShardC.y - 0.06, 0.0) + m11_fade * 0.15, 0.0);
-        objectNormal = m11rot(objectNormal, m11_sAxis, m11_sAng);
         float m11_settled = smoothstep(uBreak, uBreak + 0.6, uTau - aAt);
         float m11_sFlash = step(0.0001, m11_su) * (1.0 - smoothstep(0.0, 0.3, m11_su));
         float m11_tw = 0.5 + 0.5 * sin(uTime * (2.0 + m11h(m11_sid + 8.0) * 2.5) + m11_sid);
-        vGlow = m11_sFlash * 0.6 + m11_keep * m11_settled * (0.1 + 0.35 * m11_tw) * (1.0 - m11_fade);`)
-      .replace('#include <begin_vertex>', /* glsl */`
-        #include <begin_vertex>
+        vGlow = m11_sFlash * 0.6 + m11_keep * m11_settled * (0.1 + 0.35 * m11_tw) * (1.0 - m11_fade);`;
+  const sp = /* glsl */`
         float m11_fh = clamp(transformed.y / 1.13, 0.0, 1.0);                 // 시들기 전 = 덜 숙이고 조금 큼
         transformed.x -= uFresh * uUpright * m11_fh * m11_fh;
         transformed.y *= 1.0 + uFresh * uTall;
-        transformed = m11rot(transformed - aShardC, m11_sAxis, m11_sAng) * m11_sScale + aShardC + m11_sOff;`);
+        transformed = m11rot(transformed - aShardC, m11_sAxis, m11_sAng) * m11_sScale + aShardC + m11_sOff;`;
+  if (depth) {
+    depth.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, U);
+      shader.vertexShader = sHead + shader.vertexShader.replace('#include <begin_vertex>', `${sv}
+        #include <begin_vertex>${sp}`);
+    };
+    depth.customProgramCacheKey = () => 'm11-shard-depth';
+  }
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, U, own);
+    shader.vertexShader = sHead + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', `
+        #include <beginnormal_vertex>${sv}
+        objectNormal = m11rot(objectNormal, m11_sAxis, m11_sAng);`)
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>${sp}`);
     shader.fragmentShader = /* glsl */`
       varying float vGlow;
       uniform vec3 uGlowCol;

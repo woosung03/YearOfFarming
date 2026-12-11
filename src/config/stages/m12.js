@@ -43,7 +43,9 @@ export default {
   },
   // 작은 새 헛간 = 허브 헛간 glb(barn.glb 본체)를 작게 (사용자 2026-12-10 ★ 승인). 앞 박공(문)이 관람자 쪽(+Z) — 폭설 속 실루엣
   barn: {
-    x: 3.6, z: -5.4, yaw: 3.0, scale: 0.4,
+    // 배치 7 b3: 폭설 속에서 읽히게 (안개는 그대로, 구도로 택함) — 3.6, −5.4, 0.4 → 조금 앞·왼쪽(카드에서 멀리)·크게.
+    //   앞면이 밭 판자 틀 뒤 ≈ 0.7 m. 잦아든 뒤 해(뒤쪽)가 지붕 그림자를 밭 오른쪽 뒤로 드리움 (이전에도 끝이 닿았음)
+    x: 3.0, z: -4.8, yaw: 3.0, scale: 0.5,
     hide: ['barn_crates', 'barn_lock', 'barn_leaves', 'barn_planks_loose', 'barn_blueprint', 'barn_new'],
     red: '#A8322A',
     window: '#FFD08A', windowGlow: [0.0, 1.5],   // 창 불빛 (잦아듦 진행 0 → 1)

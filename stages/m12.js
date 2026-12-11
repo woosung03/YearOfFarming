@@ -162,15 +162,14 @@ export async function load(ctx) {
 
   // ---------- 작은 새 헛간 = 허브 헛간 glb를 작게 (재질은 복제 — 허브 헛간과 공유하지 않음). 폭설 속 실루엣 ----------
   //   피드백 3라운드 (★ 1A): 착지부터 어두운 실루엣으로 서 있음(밝기 × dark) → ④ 윗면부터 눈이 쌓여 흰 윤곽 → 잦아들 때 붉은 헛간
-  const barn = await ctx.loadGLB('models/barn.glb');
-  barn.name = 'm12_new_barn';
-  for (const n of BA.hide) { const o = barn.getObjectByName(n); if (o) o.visible = false; }
+  const barnSrc = await ctx.loadGLB('models/barn.glb');
+  for (const n of BA.hide) { const o = barnSrc.getObjectByName(n); if (o) o.visible = false; }
   const barnWindows = [];
   const winColor = new THREE.Color(BA.window);
   const barnU = {
     uDark: { value: BA.dark }, uHaze: { value: BA.haze }, uHazeShade: { value: BA.hazeShade }, uSnow: { value: 0 }, uSnowCol: { value: new THREE.Color(BA.snow) }, uSnowNoise: { value: BA.snowNoise },
   };
-  barn.traverse((o) => {
+  barnSrc.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
@@ -182,11 +181,18 @@ export async function load(ctx) {
     }
   });
   for (let n = 0; n < 8; n++) {
-    barn.getObjectByName(`barn_window_${n}`)?.traverse((o) => {
+    barnSrc.getObjectByName(`barn_window_${n}`)?.traverse((o) => {
       if (!o.isMesh) return;
-      for (const m of [o.material].flat()) { m.emissive = winColor.clone(); barnWindows.push(m); }
+      for (const m of [o.material].flat()) m.emissive = winColor.clone();
     });
   }
+  // 배치 7 b3: 재질별로 합침 (glb 29 재질·보이는 메시 21개 → 6 draw). 창 8개 = 같은 색 → 재질 하나 (창 불빛은 그 재질 하나로)
+  const barn = mergeByMaterial(THREE, barnSrc, (o) => {
+    for (let p = o; p && p !== barnSrc; p = p.parent) if (/^barn_window_\d+$/.test(p.name)) return 'window';
+    return null;
+  });
+  barn.name = 'm12_new_barn';
+  barn.traverse((o) => { if (o.isMesh && o.userData.mergeKey === 'window') barnWindows.push(o.material); });
   barn.scale.setScalar(BA.scale);
   barn.rotation.y = BA.yaw;
   barn.position.set(BA.x, land.heightAt(BA.x, BA.z) - 0.02, BA.z);
@@ -509,6 +515,7 @@ export async function load(ctx) {
   // =====================================================================================
   // 11월 새 고랑 = 11월 무대와 같은 WFC 풀이·타일 (시드 고정 → 11월 끝과 같은 무늬), 다 솟은 뒤 모습 → 골부터 눈, 능선이 묻힘
   const tiles = furrowTiles(THREE, S11, land, furrowPlan(S11));
+  st.tracker.track(tiles.customDepthMaterial);     // 11월 고랑 그림자 깊이 재질 (배치 7 b2 — 장면 추적기가 못 봄)
   const TU = tiles.material.userData.u;
   TU.uTau.value = 1e4;
   TU.uSnowCol.value.set(SN.color);
@@ -679,7 +686,8 @@ export async function load(ctx) {
           if (calmT >= S.calm.dur) {
             phase = 'done';
             calmK = 1;
-            if (alive) ctx.ui.stamp();
+            // 도장 = 'yof:stamp' → 공용 stampBeat. 이미 도장 있는 재방문이면 이벤트가 안 나가니 장면 보상만 직접
+            if (alive && !ctx.ui.stamp()) st.post?.beat();
           }
         } else if (phase === 'done') {
           doneT += dt;
@@ -810,6 +818,48 @@ function patchBarnSnow(mat, U, roof = false) {
   mat.customProgramCacheKey = () => prevKey() + '|m12-barn-snow';
 }
 
+/**
+ * 재질별로 합친 새 Group (배치 7 b3 — draw 줄이기): root 아래 보이는 메시를 root 좌표로 굳혀 같은 재질(또는 keyOf(o)가 준 열쇠)끼리
+ * mergeGeometries. 재질 = 그 무리 첫 메시 재질 (이미 복제·고리 달린 것). 그림자 설정도 첫 메시 것. 원본 지오메트리는 건드리지 않음 (glb 캐시 공유 가능)
+ * 속성이 다르면 공통 속성만 남기고, 색인 유무가 섞이면 모두 색인 없이
+ */
+function mergeByMaterial(THREE, root, keyOf = () => null) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const shown = (o) => { for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return false; return root.visible; };
+  const groups = new Map();
+  const out = new THREE.Group();
+  root.traverse((o) => {
+    if (!o.isMesh || !shown(o)) return;
+    if (Array.isArray(o.material)) {                    // 여러 재질 메시는 그대로 (glb는 프리미티브마다 메시라 보통 없음)
+      const c = o.clone();
+      c.matrix.multiplyMatrices(inv, o.matrixWorld).decompose(c.position, c.quaternion, c.scale);
+      out.add(c);
+      return;
+    }
+    const key = keyOf(o) ?? o.material.name ?? o.material.uuid;
+    if (!groups.has(key)) groups.set(key, { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, geos: [] });
+    groups.get(key).geos.push(o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
+  });
+  for (const [key, g] of groups) {
+    let geos = g.geos;
+    const names = Object.keys(geos[0].attributes).filter((n) => geos.every((x) => x.attributes[n] && x.attributes[n].itemSize === geos[0].attributes[n].itemSize));
+    for (const x of geos) for (const n of Object.keys(x.attributes)) if (!names.includes(n)) x.deleteAttribute(n);
+    for (const x of geos) x.morphAttributes = {};
+    if (geos.some((x) => x.index) && geos.some((x) => !x.index)) geos = geos.map((x) => (x.index ? x.toNonIndexed() : x));
+    const merged = geos.length > 1 ? mergeGeometries(geos) : geos[0];
+    if (!merged) throw new Error(`m12 barn merge failed: ${key}`);
+    if (merged !== geos[0]) geos.forEach((x) => x.dispose());
+    const m = new THREE.Mesh(merged, g.mat);
+    m.name = `m12_barn_${key}`;
+    m.userData.mergeKey = key;
+    m.castShadow = g.cast;
+    m.receiveShadow = g.recv;
+    out.add(m);
+  }
+  return out;
+}
+
 /** 밭 둘레 판자 + 모서리 말뚝 + 그 위 눈 모자 — 메시 1개 (정점색). 눈 모자는 밑(aBot)에서 위로 uCap배 두꺼워짐 (쌓임) */
 function boardFrame(THREE, PL, X0, X1, Z0, Z1, land) {
   const B = PL.board;
@@ -822,7 +872,13 @@ function boardFrame(THREE, PL, X0, X1, Z0, Z1, land) {
     g.translate(x, y, z);
     const n = g.attributes.position.count;
     const c = new Float32Array(n * 3);
-    for (let i = 0; i < c.length; i += 3) { const s = 0.9 + 0.2 * Math.random(); c[i] = col.r * s; c[i + 1] = col.g * s; c[i + 2] = col.b * s; }
+    // 면마다 밝기 = 고정 해시 (배치 7 b3: Math.random → 늘 같은 판자 — 정점 6개 = 면 하나, 판자 번호 + 면 번호로)
+    const pid = parts.length;
+    for (let i = 0; i < c.length; i += 3) {
+      const hx = Math.sin((pid * 7 + Math.floor(i / 18)) * 12.9898 + 4.1414) * 43758.5453;
+      const s = 0.9 + 0.2 * (hx - Math.floor(hx));
+      c[i] = col.r * s; c[i + 1] = col.g * s; c[i + 2] = col.b * s;
+    }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     g.setAttribute('aBot', new THREE.BufferAttribute(new Float32Array(n).fill(cap ? y - h / 2 : 0), 1));
     g.setAttribute('aCap', new THREE.BufferAttribute(new Float32Array(n).fill(cap ? 1 : 0), 1));

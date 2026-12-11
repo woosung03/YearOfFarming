@@ -7,9 +7,11 @@ export default {
   grade: { sat: 0.8, con: 1.04, lift: 0.025, gain: 1.03, shadow: '#2A3A6A', highlight: '#C8D8F0', split: 0.14 },
   // 대표 구도 — 옛 밭 절반(관람자 쪽) 위 WFC 칸이 화면 가운데~왼쪽, 지평선 ≈ 화면 위 1/5 (design-overview §2-0 기준에서 높이만 올림:
   //   고랑 타일 무늬는 조금 내려다봐야 읽힘). 카메라 x = 시선 x
+  //   배치 7 b2: 19 m → 13 m로 다가감 (고랑 타일·쟁기가 주인공 크기), 내려다봄 ≈ 16° 그대로 → 지평선·달 유지.
+  //   x 1.4 = 칸(x −6.8..6.2)이 카드(오른쪽 31 %) 왼쪽에 들어오게
   camera: {
-    position: [0.2, 5.9, 19.2], target: [0.2, 0.6, 1.0],
-    orbit: { minDistance: 11, maxDistance: 30, minPolar: 0.85, maxPolar: 1.36, azimuth: 0.55 },
+    position: [1.4, 4.0, 17.3], target: [1.4, 0.4, 4.8],
+    orbit: { minDistance: 8, maxDistance: 26, minPolar: 0.85, maxPolar: 1.36, azimuth: 0.55 },
   },
   // 밤 하늘 (그 달 팔레트 남색보다 지평선을 조금 밝게 — 앙상한 나무 실루엣이 읽히게) · 달빛 = 키 빛
   sky: { top: '#060B1C', mid: '#132042', horizon: '#34436A' },
@@ -51,6 +53,7 @@ export default {
     margin: 0.8,                            // 칸 밖으로 나갔다 도는 거리 (m)
     speed: 4.2, turnSpeed: 3.0,             // 갈아엎을 때 · 돌 때 (m/s, 타임랩스)
     park: 0.0,                              // 출발 전 첫 줄 시작보다 이만큼 앞(관람자 쪽) (m) — 0 = 화면 안 왼쪽 아래
+    pre: 5.5,                               // 배치 7 b2: 착지 변화 끝(stages.plowPre)에 첫 줄을 이 칸 수만큼 미리 갈아 둠 → 착지 화면에 정해진 칸 6 (솟음 끝 4)
     turn: 0.3,                              // 모서리 방향 섞기 반폭 (s)
     bob: 0.02,
     lamp: { color: '#FFC27A', intensity: 7, distance: 11, decay: 1.6, y: 2.1, back: -0.4 },   // 쟁기 손잡이 쪽 등불 (밤의 초점)
@@ -67,6 +70,7 @@ export default {
     night: '#2A3550', nightGlow: 0.22, glow: '#FFCF94',
     toss: 0.4, tossOut: 1.8,
     crackSpeed: 4.0,                        // 쟁기 줄에서 갈라짐이 퍼지는 빠르기 (m/s)
+    shadowR: 11,                            // 배치 7 b2: 시선(camera.target)에서 이 반지름(m) 안 작물만 그림자 (뒤 줄은 그림자 없이 — tri 예산)
   },
   sparkle: { size: 0.22, color: '#FFE6BE', opacity: 0.5, hold: 2.4, fade: 1.6 },
   dust: { perM: 9, y: 0.25, spread: 0.2, up: 1.4, side: 1.0, back: 0.8, drag: 1.8, fall: 0.3, life: 1.4, size: 0.09, color: '#9C8670', opacity: 0.5 },
@@ -94,7 +98,8 @@ export default {
       moon: [0.34, 0.56],                   //    달이 언덕 뒤에서 떠오름
       frost: [0.5, 0.68],                   // ④ 서리: 땅색(10월 → 11월 서리 낀 옛 밭)·작물 시듦·서리 반짝임·작업대 하얗게·떨어진 잎 덮임
       sink: [0.68, 0.79],                   // ⑤ 작업대가 땅속으로 가라앉음 (걷어 냄)
-      plow: [0.76, 1.0],                    // ⑥ 쟁기가 왼쪽 밖에서 들어와 돌아섬
+      plow: [0.76, 0.9],                    // ⑥ 쟁기가 왼쪽 밖에서 들어와 돌아섬
+      plowPre: [0.9, 1.0],                  //    그대로 첫 줄을 plow.pre칸 갈아 들어감 (배치 7 b2 — 착지 화면에 정해진 칸)
       lamp: [0.88, 1.0],                    //    등불이 켜짐
     },
     moonRise: 0.09,                        // 달이 떠오르는 높이 (거리 비율 — 언덕 뒤에서 시작)
