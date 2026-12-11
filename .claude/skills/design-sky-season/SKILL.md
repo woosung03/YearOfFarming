@@ -28,6 +28,9 @@ description: >-
 - 12월 해 뜨는 쪽 = **12월 밭 너머 지평선**(heading 315°)이 #FFD98A, 그 위 #F2A6A0, 천정 #1B2A55 (3색 원본 복원, 배치 1)
 - 하늘 = **방향 파노라마**: 돔의 각 방향에 그 방향 달의 [천정·가운데·지평선] 3색, 달 사이 smoothstep 보간 → 회전하면 하늘이 같이 돌고 옆 달 하늘이 화면 끝에 미리 보인다. 조명·안개·태양은 바라보는 방향으로 같은 보간 (배치 1)
 - **하늘 섬 (사용자 2026-12-09)**: 바깥 땅·풀·울타리 삭제 → SELECT 위쪽 = 구름 바다(`src/hub/island.js`, 밝은 면 = 지평선색 → 흰빛 55%, 그늘 = 가운데색 × 0.58, 260~900 m에서 `BACKDROP`색으로). 그림자 = 원점 고정·반폭 46(섬 전체). 날씨는 섬 위 부채꼴(15~38) 안
+  - **배치 7 d4**: 구름 바다 색 출처 = 달 표 직접 보간이 아니라 **sky.js가 이번 프레임 실제로 쓴 허브 하늘색** `sky.colors` { hor, mid }(바라보는 쪽 3색 보간 → `override`(엔딩 금빛) 반영 → INTRO 중립 새벽색 #3A4660 쪽으로 introMix만큼). 그래서 INTRO 부감에선 구름도 중립색, 엔딩에선 금빛. `island.update(dt, sky.colors)`
+  - **배치 7 d6 부채꼴 고랑**: 허브 부채꼴 지면 셰이더(재질·draw 그대로, onBeforeCompile — 11월 서리 주입 뒤에 이어 붙임)에 달별 고랑 줄무늬 + fbm 4옥타브 얼룩. 줄 = 중심선과 나란한 줄(ring 0) 또는 동심 호(ring 1, 11월), 마당 쪽 안쪽 호에서 3 m에 걸쳐 나타남, 멀리서는 `fwidth`로 평균(깜박임 방지). 달별 gap·depth·ring·stain·stainScale = `CONFIG.hubUi.furrow`(3 고른 이랑 · 4 흐림+얼룩 · 5 마른 얼룩 · 6 짙은 이랑 · 9 옅음+마름 · 10 거의 지워짐 · 11 새로 판 동심 고랑 · 12 눈 밑 희미). 코드 `src/world.js applyFurrow`
+  - **엔딩 금빛 새벽 (배치 7 d3)**: `sky.override({ top #F2C99A, bottom #FFD98A, sunElev 22, sunIntensity 1.7, weather 0, weight })`, weight 0 → 1을 엔딩 3.6 s부터 5 s(`CONFIG.ending.sky`·`rise`, `hubUi.ending.dawnAt`) — 전체 순서 `design-ui` 엔딩 줄
 - (옛) SELECT 부감은 화면 위쪽이 하늘이 아니라 바깥 땅 → 바깥 땅이 반지름 따라 안개색 → 하늘 가운데색으로 번져 하늘 그라디언트를 대신한다 (배치 1)
 - **무대 하늘 파스텔 (v3 §10 결정 2, 사용자 2026-12-10)**: 무대 돔·안개 3색 = 그 달 색을 `CONFIG.stage.mood.pastel`(천정 #C7B9E6 · 가운데 #E4D6EE · 지평선 #F5E9D8) 쪽으로 0.22 (`stages/_stage.js` `skyColors`). 조명 색은 그 달 원색 그대로. 허브 하늘은 안 바뀜
 - 밤 쪽(10·11·12) 하늘에 별 (FIELD에서 보임)
@@ -72,6 +75,7 @@ description: >-
 - `src/weather.js` — `createWeather(scene)` → `update(f, intro, camY, mult)`. 시스템 하나 = `THREE.Points` 하나(종류 = 셰이더 define: rain·mist·dust·haze·straw·leaf·frost·snow), 움직임은 전부 정점 셰이더(시간 uniform) → CPU 갱신 없음. 위치 = 밭 부채꼴 극좌표(결정적 난수라 스크린샷 고정), 점 크기 하한 `minPx`. 11월 서리 자람(`updateFrost`)·성에 반짝이도 여기서
 - `src/frost.js` (배치 2) — 11월 서리 DLA: `runDLA` 제너레이터를 `sliceMs`씩 setTimeout으로 나눠 계산(로드·화면 안 막음) → 텍스처(R 성에, G 붙은 순서) + 월드→uv 행렬. `applyFrost(재질)` = world.js 11월 부채꼴 MeshStandardMaterial onBeforeCompile(색 섞기 + 막 붙은 끝 발광), `createFrostSparkles()`, `updateFrost(f, intro, dt)`
 - (하늘 섬 이후) `src/world.js` = 흰 돌 마당·부채꼴·경계 돌 줄눈만, 섬 나머지 = `src/hub/island.js`. 아래는 옛 구성: `src/world.js` — 마당·부채꼴(정점 색 노이즈, 11월은 `applyFrost`)·흙길(polygonOffset)·바깥 땅 고리(밭과 안 겹침, 반지름 따라 안개색 → `BACKDROP`색, 9월 쐐기는 계절색이 바깥으로 이어짐)·풀(`poissonDisk` 포기 → InstancedMesh, project_vertex에 바람 주입)·울타리(기둥·가로대 InstancedMesh). `BACKDROP` uniform은 sky.js가 매 프레임 채움
+- 배치 7: `sky.colors` = 마지막 `setBlend`의 { hor, mid }(읽기 전용 THREE.Color — 구름 바다용). 무대 쪽 지평선색(덮개·문빛)은 `src/hub/doors.js` `stageHorizonColor`가 `stages/_stage.js skyColors`와 같은 식으로 계산(`design-camera` 덮개 색 줄)
 - 값 = `src/config.js` `sky`(colors 3색·stars·fogNear/Far·fogHeightGain·fogScale·sunElev·sunIntensity·lightMinElev·intro*·backdropY·shadow{follow·extent·dist·depth})·`ground`·`lights`·`weather`(systems·minPx·frost{DLA·자람·반짝이})·`world2`(바깥 땅·풀{yard·path·tuft·sparse·maxBlades}·울타리)
 
 ## 6. 알려진 함정
@@ -90,4 +94,4 @@ description: >-
 | `design-camera` | 보간 트리거 |
 | `design-works` | 밭 안 효과와 겹치지 않게 |
 
-<!-- provenance: 기획서_v3_C안.md §2·§5 · reference/기획서_v2.md §4 / synced_date: 2026-12-09 (배치 5: 허브 날씨 정면만·그림자 1024·무대 조명 프리셋) -->
+<!-- provenance: 기획서_v3_C안.md §2·§5 · reference/기획서_v2.md §4 / synced_date: 2026-12-11 (배치 8 hub: 배치 7 d4 구름 바다 = sky.colors·d6 부채꼴 고랑·엔딩 금빛 새벽 따라잡기) -->

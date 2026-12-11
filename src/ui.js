@@ -141,12 +141,20 @@ export function createUI() {
   $('gate-retry').textContent = LOADING.retry;
   function gateProgress(k) { gate.bar.style.width = `${Math.round(Math.min(1, Math.max(0, k)) * 100)}%`; }
   function gateFail() { gate.el.classList.add('fail'); }
+  // 배치 8: 막을 바로 걷지 않고 허브를 holdFrames번 더 그린 뒤 걷음 — 방금 붙은 glb 재질의 첫 컴파일(메인 스레드 멈춤)이
+  // 막이 다 덮은 동안 끝나서, 막이 옅어지는 동안 캔버스가 멈추거나 덜 그린 화면이 비치지 않게. (rAF 순서: 이 콜백은 같은 프레임의 렌더 루프 뒤)
+  const GT = CONFIG.hubUi.gate;
   function gateDone(instant = false) {
     window.__yofBooted = true;
     gateProgress(1);
     if (instant) { gate.el.classList.add('gone'); return; }
-    gate.el.classList.remove('show');
-    setTimeout(() => gate.el.classList.add('gone'), 700);
+    let n = GT.holdFrames;
+    const lift = () => {
+      if (n-- > 0) { requestAnimationFrame(lift); return; }
+      gate.el.classList.remove('show');
+      setTimeout(() => gate.el.classList.add('gone'), 700);
+    };
+    lift();
   }
 
   function showEntry() { el.entry.classList.remove('hidden', 'fading'); }
