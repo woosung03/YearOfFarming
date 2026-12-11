@@ -32,4 +32,5 @@ def build_sign():
 
 
 run_generator("barn_sign", build_sign, expected_dims=(BOARD_W, 0.18, POST_H), max_tris=200,
-              empties=[("barn_sign_face", (0.0, -BOARD_T / 2, BOARD_Z))])
+              empties=[("barn_sign_face", (0.0, -BOARD_T / 2, BOARD_Z))],
+              required_nodes=["barn_sign", "barn_sign_face"])   # src/signs.js

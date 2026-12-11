@@ -22,7 +22,7 @@ from mathutils import Vector
 from .export import REPO_ROOT
 
 THUMB_DIR = REPO_ROOT / "tools" / "Blender" / "out" / "thumbs"
-SIZE = 320
+SIZE = int(os.environ.get("YEAROFFARMING_THUMB_SIZE", "320"))
 ATTR = "ThumbCol"
 
 
@@ -100,6 +100,15 @@ def render(obj_names, stem):
 
     for o in meshes:
         _paint(o)
+        keys = o.data.shape_keys.key_blocks if o.data.shape_keys else []
+        if len(keys) > 1:                 # Shape Key parts (sprout): show the last, grown shape
+            keys[-1].value = 1.0
+    bpy.context.view_layer.update()
+    pts = [o.matrix_world @ v.co for o in meshes for v in o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    center = (lo + hi) * 0.5
+    radius = max((hi - lo).length * 0.5, 1e-3)
 
     cam_data = bpy.data.cameras.new("thumb_cam")
     cam_data.type = 'ORTHO'
@@ -118,6 +127,7 @@ def render(obj_names, stem):
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = 'PNG'
     scene.render.image_settings.color_mode = 'RGBA'
+    scene.render.image_settings.compression = 100
     scene.view_settings.view_transform = 'Standard'
 
     if engine == "WORKBENCH":
@@ -132,8 +142,8 @@ def render(obj_names, stem):
     else:
         scene.render.engine = 'CYCLES'
         scene.cycles.device = 'CPU'
-        scene.cycles.samples = 12
-        scene.cycles.use_denoising = False
+        scene.cycles.samples = 16
+        scene.cycles.use_denoising = True      # OIDN (CPU) - clean flat colours, small PNG
         scene.cycles.max_bounces = 2
         mat = _cycles_material()
         for o in meshes:

@@ -90,4 +90,5 @@ def build_door():
 
 
 run_generator("door", build_door, expected_dims=(W_ALL, 0.6, TOP + CAP_H), max_tris=300,
-              export_names=["door_frame", "door_leaf", "door_glow"])
+              export_names=["door_frame", "door_leaf", "door_glow"],
+              required_nodes=["door_frame", "door_leaf", "door_glow"])   # src/hub/doors.js (no AO: hub merges by material)

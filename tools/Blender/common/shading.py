@@ -67,6 +67,20 @@ def smooth_by_angle(obj, angle_deg=SMOOTH_ANGLE):
     return n_sharp
 
 
+def mark_sharp(obj, vertex_pairs):
+    """Mark the edges between these vertex index pairs sharp (after smooth_by_angle)."""
+    mesh = obj.data
+    want = {tuple(sorted(p)) for p in vertex_pairs}
+    attr = mesh.attributes.get("sharp_edge") or mesh.attributes.new("sharp_edge", 'BOOLEAN', 'EDGE')
+    n = 0
+    for e in mesh.edges:
+        if tuple(sorted(e.vertices)) in want:
+            attr.data[e.index].value = True
+            n += 1
+    mesh.update()
+    return n
+
+
 # ---------------------------------------------------------------- AO bake --
 
 def _hemisphere(n_rays):

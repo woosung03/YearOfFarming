@@ -101,7 +101,8 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
                   export_names=None, empties=None, vertex_tint=False,
                   smooth_angle=shading_mod.SMOOTH_ANGLE, ao=False, ao_opts=None,
                   required_nodes=(), required_materials=(), max_materials=None,
-                  shape_keys=None, max_total_tris=None, morph_normals=False):
+                  shape_keys=None, max_total_tris=None, morph_normals=False,
+                  smooth_overrides=None):
     """Standard single-object generator pipeline.
 
     build_fn(): builds geometry and returns the finished object (typically the
@@ -125,6 +126,8 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
         "Tint" attribute). Not exported any more - use ao_opts={"tint": a} (one "Col").
     --- batch 7 wt-c (common/shading.py, validate.validate_export, common/thumbs.py) ---
     smooth_angle: smooth-by-angle on every exported mesh (None = flat as before).
+    smooth_overrides: {object name: angle or fn(obj) -> sharp edge count} for single parts
+        (m03_sprout: round stem + sharp leaf midrib).
     ao: bake "Col" (AO + ground contact [+ tint]) on every exported mesh -> glb COLOR_0
         -> Three.js material.vertexColors. ao_opts = shading.bake_vertex_color kwargs
         (optional=[part names that never occlude others], ground, strength, tint ...).
@@ -175,7 +178,10 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
     objs = [bpy.data.objects[n] for n in names if bpy.data.objects.get(n) is not None]
     meshes = [o for o in objs if o.type == 'MESH']
     if smooth_angle is not None:
-        sharp = sum(shading_mod.smooth_by_angle(o, smooth_angle) for o in meshes)
+        sharp = 0
+        for o in meshes:
+            ov = (smooth_overrides or {}).get(o.name, smooth_angle)
+            sharp += ov(o) if callable(ov) else shading_mod.smooth_by_angle(o, ov)
         print(f"[validate] smooth by angle {smooth_angle:g} deg: {len(meshes)} meshes, {sharp} sharp edges")
     if ao:
         stats = shading_mod.bake_vertex_color(meshes, **(ao_opts or {}))
