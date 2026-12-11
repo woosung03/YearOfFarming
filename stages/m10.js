@@ -64,7 +64,7 @@ export async function load(ctx) {
   //   한붓 균열 = 9월과 같은 TSP 경로 전체(stages/m09/fx.js, 9월 수치·9월 끝 폭) — 끝에서부터 밭 가운데로 아물어 닫힘
   //   (닫히는 끝 = 긴 가늘어짐 crackTip m → 지퍼처럼 좁아지며 닫힘, 폭 전체가 한 번에 줄지 않음)
   const crackW = { value: 1 };
-  const { mesh: crack, openU: crackOpen, total: crackTotal } = buildCrack(THREE, { H, fieldR: land.fieldR, CK: { ...S9.crack, tipLen: IN.crackTip }, widthU: crackW, name: 'm10_crack9' });
+  const { mesh: crack, openU: crackOpen, total: crackTotal } = buildCrack(THREE, { H, fieldR: land.fieldR, CK: { ...S9.crack, tipLen: IN.crackTip }, widthU: crackW, sun: st.lights.key.position, name: 'm10_crack9' });
   scene.add(crack);
   //   그루터기(땅 rows 층 stage_tufts_0)가 솟음 · 먼 나무 왕관 9월 황금 → 단풍
   const riseU = { value: 0 }, fromU = { value: 1 };
@@ -115,6 +115,30 @@ export async function load(ctx) {
     vertexColors: true, roughness: 0.85, metalness: 0,
     emissive: new THREE.Color(CR.glow), emissiveIntensity: 0,
   });
+  // 놓아주기 진행 (배치 7 b4): 금빛이 아래에서 위로 차오름 — 월드 높이 uFill 아래만 emissive, 차오르는 선은 조금 더 밝게.
+  //   uFill = 게이지에 따라 탑 바닥 → 꼭대기 (놓아준 뒤 = 아주 높이 → 전체)
+  const fillU = { value: 1e4 };
+  const FL = CR.fill;
+  crateMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFill = fillU;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        varying float vM10Y;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vM10Y = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;
+        #else
+          vM10Y = (modelMatrix * vec4(transformed, 1.0)).y;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uFill;
+        varying float vM10Y;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float m10b = uFill - vM10Y;                                   // 차오른 선 아래 깊이 (m)
+        totalEmissiveRadiance *= smoothstep(0.0, ${(FL.band * 0.35).toFixed(4)}, m10b) * (1.0 + ${FL.rim.toFixed(4)} * (1.0 - smoothstep(0.0, ${FL.band.toFixed(4)}, m10b)));`);
+  };
+  crateMat.customProgramCacheKey = () => 'm10-crates-fill';
   const crates = new THREE.InstancedMesh(crateGeometry(THREE, CR), crateMat, N);
   crates.name = 'm10_crates';
   crates.castShadow = true;
@@ -147,6 +171,7 @@ export async function load(ctx) {
     return { x, z, w, base, h: base };
   });
   let topH = 1;
+  const fillBase = Math.min(...cols.map((c) => c.base)) - 0.2;   // 차오르는 금빛 시작 높이 (이랑 더미 ≈ 땅)
   function addBox(animate) {
     if (count >= N) return;
     let col = cols[0];
@@ -453,6 +478,7 @@ export async function load(ctx) {
     relT = 0;
     holding = false;
     crateMat.emissiveIntensity = CR.glowMax;
+    fillU.value = 1e4;           // 놓아준 뒤 = 전체가 금빛 (그다음 흐려짐은 그대로)
     for (let i = 0; i < count; i++) {
       py[i] = restY[i];
       sc[i] = 1;
@@ -513,13 +539,17 @@ export async function load(ctx) {
         // 놓아주기 게이지: 누르는 동안 참, 떼면 2배로 빠짐. 찰수록 탑이 떨리고(위일수록 크게) 상자가 금빛으로
         gauge = holding ? gauge + dt / RL.hold : Math.max(0, gauge - (dt / RL.hold) * RL.drain);
         if (holding || gauge > 0 || shownCells > 0) showGauge();
-        crateMat.emissiveIntensity = CR.glowMax * Math.min(1, gauge);
+        // 차오르는 금빛 (배치 7 b4): 바닥(이랑 더미 높이) → 탑 꼭대기. 세기는 처음부터 floor배라 차오르는 선이 보임
+        const g1 = Math.min(1, gauge);
+        crateMat.emissiveIntensity = g1 > 0 ? CR.glowMax * (FL.floor + (1 - FL.floor) * g1) : 0;
+        fillU.value = fillBase - FL.band + g1 * (topH + FL.band - (fillBase - FL.band));
         if (gauge > 0 || trembled) {
           const amp = T.tremble * gauge * gauge;
           for (let i = 0; i < count; i++) {
             if (dropT[i] < T.dropDur) continue;
             const h = i < P ? 0.3 : (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1);   // 이랑 더미는 조금만
-            writeBox(i, (rand() * 2 - 1) * amp * h, (rand() * 2 - 1) * amp * h);
+            // 떨림 = 상자마다 위상이 다른 사인 (배치 7 b4: rand()를 안 씀 → 쌓기·놓아주기 난수 차례가 누르는 시간에 안 흔들림)
+            writeBox(i, Math.sin(t * T.trembleHz * 6.2832 + i * 1.73) * amp * h, Math.sin(t * T.trembleHz * 7.1 + i * 2.39 + 1.1) * amp * h);
           }
           trembled = gauge > 0;
           dirty = true;
@@ -540,7 +570,8 @@ export async function load(ctx) {
           if (lk >= 1) {
             lightOn = true;
             ctx.ui.setHint('놓아주었습니다.');
-            if (alive && !stamped) { stamped = true; ctx.ui.stamp(); }
+            // 도장 = 'yof:stamp' → 공용 stampBeat. 이미 도장 있는 재방문이면 이벤트가 안 나가니 장면 보상만 직접
+            if (alive && !stamped) { stamped = true; if (!ctx.ui.stamp()) st.post?.beat(); }
           }
         } else {
           halo.material.opacity = LT.glowOpacity * (0.85 + 0.15 * Math.sin(t * 1.4));   // 아주 약한 숨
@@ -579,16 +610,25 @@ export async function load(ctx) {
 
 /**
  * 그려지지 않은 에셋 상자 (한 변 1, 가운데 원점): 나무 각재 테두리 12개 + 안쪽 빈 캔버스 상자 1개 → 정점색 한 지오메트리
- * (테두리가 캔버스 면보다 frame×0.45만큼 나옴). 13 상자 = 156 삼각형
+ * (테두리가 캔버스 면보다 frame×0.45만큼 나옴). 배치 7 b4: 캔버스 면 = 3×3 칸(안쪽 정점을 가장자리 쪽 edgeW로 당김) →
+ * 면 가장자리(각재 옆)만 edge배로 어둡게 · 면마다 faceTint 흔들림 · 각재마다 faceTint 흔들림 + 아래 각재일수록 woodAO배.
+ * 12 각재 144 + 캔버스 108 = 252 삼각형
  */
 function crateGeometry(THREE, CR) {
   const t = CR.frame, h = 0.5 - t / 2, inner = 1 - 2 * t;
   const wood = new THREE.Color(CR.wood), canvas = new THREE.Color(CR.canvas);
+  const edge = CR.edge ?? 1, edgeW = CR.edgeW ?? 1 / 3, faceTint = CR.faceTint ?? 0, woodAO = CR.woodAO ?? 1;
+  // 면마다 밝기 = 고정 해시 (레이아웃 난수를 안 씀 — 같은 상자 모양이 늘 같음)
+  const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
   const parts = [];
+  const tmp = new THREE.Color();
+  let bar = 0;
   const add = (sx, sy, sz, x, y, z, col) => {
     const g = new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
     const n = g.attributes.position.count, c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) col.toArray(c, i * 3);
+    const ao = 1 - (1 - woodAO) * (y < -1e-4 ? 1 : y > 1e-4 ? 0 : 0.5);   // 아래 각재 = woodAO배, 세로 각재 = 반쯤, 위 = 1
+    tmp.copy(col).multiplyScalar((1 + faceTint * hash(++bar)) * ao);
+    for (let i = 0; i < n; i++) tmp.toArray(c, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     parts.push(g);
   };
@@ -599,8 +639,28 @@ function crateGeometry(THREE, CR) {
       add(t, t, inner, a, b, 0, wood);      // z 방향 각재
     }
   }
-  const s = 1 - t * 0.9;
-  add(s, s, s, 0, 0, 0, canvas);            // 빈 캔버스 면
+  // 빈 캔버스 면: 3×3 칸 → 안쪽 줄을 ±(half − edgeW·s)로 옮겨 가장자리 띠만 어둡게 (가운데 넓은 면은 밝은 캔버스 그대로)
+  const s = 1 - t * 0.9, half = s / 2;
+  const cg = new THREE.BoxGeometry(s, s, s, 3, 3, 3);
+  const pos = cg.attributes.position, nor = cg.attributes.normal, n = pos.count;
+  const cc = new Float32Array(n * 3);
+  const inPos = half - edgeW * s, eps = 1e-4;
+  for (let i = 0; i < n; i++) {
+    const v = [pos.getX(i), pos.getY(i), pos.getZ(i)], nv = [nor.getX(i), nor.getY(i), nor.getZ(i)];
+    const ax = Math.abs(nv[0]) > 0.5 ? 0 : Math.abs(nv[1]) > 0.5 ? 1 : 2;
+    let border = false;
+    for (let d = 0; d < 3; d++) {
+      if (d === ax) continue;
+      if (Math.abs(Math.abs(v[d]) - half) < eps) border = true;
+      else v[d] = Math.sign(v[d]) * inPos;                      // ±s/6 → 가장자리 쪽
+    }
+    pos.setXYZ(i, v[0], v[1], v[2]);
+    const face = ax * 2 + (nv[ax] > 0 ? 1 : 0);
+    tmp.copy(canvas).multiplyScalar((1 + faceTint * hash(100 + face)) * (border ? edge : 1));
+    tmp.toArray(cc, i * 3);
+  }
+  cg.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+  parts.push(cg);
   const geo = mergeGeometries(parts);
   parts.forEach((g) => g.dispose());
   return geo;
