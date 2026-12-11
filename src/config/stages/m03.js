@@ -38,7 +38,7 @@ export default {
     ridges: [-1, 0, 1],                                      // 심을 수 있는 이랑 x (클릭 x에 가장 가까운 것)
     fallDur: 1.6, arc: 1.2,                                  // 떨어지는 시간 (s) · 포물선 높이 (m)
     pulsePeriod: 1.3, glowBase: 0.45, glowAmp: 1.3,          // 심장 박동 (공중)
-    plantedGlow: [0.2, 0.55],                                // 묻힌 뒤 emissive (흙 속에서 하얗게 타지 않게)
+    plantedGlow: [0.1, 0.3],                                // 묻힌 뒤 emissive (흙 속에서 하얗게 타지 않게)
     halo: { color: '#FFD9A0', size: 2.6, opacity: 0.5, pulse: 0.25, planted: 1.4, plantedOpacity: 0.22 },   // 빛 스프라이트 (묻힌 뒤 크기·세기)
   },
   // L-System (#09) 뿌리 — m03.md §배치 3 결정의 문법 그대로, 크기만 무대 스케일로 (4세대 깊이 ≈ 2 m · 폭 ≈ 3.3 m, 2,045마디)
@@ -50,7 +50,7 @@ export default {
     tipR: 0.0055, exp: 2.4, maxR: 0.045, minR: 0.005,   // 파이프 모델 굵기 (끝 · 지수 · 상한 · 최소, m)
     zLift: 0.04, zAmp: 0.06,                 // 단면 앞으로 튀어나온 정도 (m)
     color: '#E9D8BC', oldColor: '#B89470',   // 끝(가는 뿌리) · 굵은 뿌리
-    emissive: '#FFC98A', emissiveIntensity: 0.28, doneEmissive: 0.5, doneDur: 1.6,   // 다 자란 순간 빛이 따뜻해짐
+    emissive: '#FFC98A', emissiveIntensity: 0.12, doneEmissive: 0.3, doneDur: 1.6,   // 다 자란 순간 빛이 따뜻해짐
   },
   // 자라는 뿌리 끝 빛 (분위기)
   tips: { size: 0.045, color: '#FFE0A8', opacity: 0.45, fade: 0.12 },   // 자라는 끝만 · fade = 끝이 멈춘 뒤 빛이 줄어드는 경로 거리 (m)

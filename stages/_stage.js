@@ -367,6 +367,9 @@ const Grade = {
       c = (c - 0.5) * uCon + 0.5;
       L = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
       c += (uShadow - 0.5) * uSplit * (1.0 - L) + (uHigh - 0.5) * uSplit * L;
+      // 밝은 곳 보호: 원래 0.85 넘던 픽셀은 원래 값 쪽으로 (gain·contrast가 안개·하늘을 흰색으로 날리지 않게, 2단계 PC 확인 6월)
+      float pk = max(max(t.r, t.g), t.b);
+      c = mix(c, t.rgb, smoothstep(0.85, 1.0, pk));
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), t.a);
     }`,
 };
