@@ -250,7 +250,12 @@ export function createCameraDirector({ camera, controls, hooks }) {
     waiting = true;
     waitT = 0;
     veil = 1;
-    stagePromise.then((cam) => {
+    // 배치 7 A11: 무대 로드 시간 제한 — 넘으면 실패와 같게 (안내 후 SELECT 복귀, 늦게 끝난 무대는 stage-host token이 버림)
+    const limit = (SM.loadTimeout ?? 15) * 1000;
+    let timer = 0;
+    const timed = Promise.race([stagePromise, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`stage load timeout ${limit / 1000}s`)), limit); })]);
+    timed.finally(() => clearTimeout(timer)).catch(() => {});
+    timed.then((cam) => {
       if (my !== token) return;
       waiting = false;
       stageCam = cam;
@@ -270,6 +275,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
       if (my !== token) return;
       console.error('[stage] load failed', err);
       waiting = false;
+      hooks.onLoadFail?.(index, err);
       hubUp();
     });
   }
@@ -414,7 +420,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
     push({
       to: selectPose(h), dur, ease: C.rotateEase,
       start: () => hooks.onState?.(STATE.SELECT, index),
-      end: () => { pose.h = normH(h); if (thenDrop) drop(); else hooks.onState?.(STATE.SELECT, index); },
+      end: () => { pose.h = normH(h); if (thenDrop) drop(true); else hooks.onState?.(STATE.SELECT, index); },
     });
   }
 
@@ -436,8 +442,9 @@ export function createCameraDirector({ camera, controls, hooks }) {
   }
 
   /** SELECT → 무대: 무대 load 시작 + 허브 곡선 하강(후반에 덮개) → 대기 → 미끄러져 착지 */
-  function drop() {
-    if (state !== STATE.SELECT) return;
+  function drop(chained = false) {
+    // 배치 7 A9: 회전·드래그 중 Enter → 문 사이로 하강하던 버그. 회전 끝에서 이어 부를 때(chained)만 busy를 건너뜀
+    if (state !== STATE.SELECT || (!chained && busy())) return;
     setState(STATE.DROP);
     startLoad();
     const h = pose.h;

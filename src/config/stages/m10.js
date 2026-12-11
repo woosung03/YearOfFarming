@@ -4,6 +4,8 @@
 // SoT = design-works/m10.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽.
 // 재사용 원천 = works/m10.js (config.w10) — Boids 격자 버킷·Easing·낙엽 셰이더. 와이어 상자 → 단단한 나무 상자 + 빈 캔버스 면.
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 0.92, con: 1.04, lift: 0.01, gain: 1.02, shadow: '#4A3A6E', highlight: '#F0A878', split: 0.14 },
   // 대표 구도 (착지) — 구도 기준(design-overview §2-0)에서 출발: 작업대 + 상자 탑 ≈ 화면 높이 1/2, 가운데~왼쪽
   camera: {
     position: [1.0, 3.9, 12.2], target: [1.0, 2.5, -1.2],

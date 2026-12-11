@@ -3,6 +3,8 @@
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
 // SoT = design-works/m05.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽. [초안] = 사용자 눈 확인 전
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 0.9, con: 1.06, lift: 0, gain: 1.0, shadow: '#7A5A3A', highlight: '#F2C27A', split: 0.12 },
   // 대표 구도 (착지) — 나무(≈9 m)가 화면 높이 ≈ 0.6, 땅을 기는 덩굴이 앞쪽에 굵게 (넓은 밭에 작은 나무 금지)
   camera: {
     position: [1.2, 5.4, 17.5], target: [1.2, 4.1, 0],

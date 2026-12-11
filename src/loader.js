@@ -12,7 +12,7 @@ export function loadGLB(path) {
         if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
       });
       return gltf;
-    }));
+    }).catch((e) => { cache.delete(path); throw e; }));   // 배치 7 A11: 실패한 Promise를 캐시에 남기지 않음 (다음에 다시 받음)
   }
   return cache.get(path).then((gltf) => gltf.scene.clone(true));
 }

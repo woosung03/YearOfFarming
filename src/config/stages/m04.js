@@ -3,6 +3,8 @@
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
 // SoT = design-works/m04.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽. [초안] = 사용자 눈 확인 전
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 0.78, con: 0.95, lift: 0.02, gain: 1.0, shadow: '#9AA4AE', highlight: '#D8D6CC', split: 0.08 },
   // 1학기 한 그루 골격 (stages/_tree.js treeSkeleton) — 4·5·6월이 이 값 하나를 읽고 나이(age)·배율(scale)만 다르게 → 같은 나무가 자람.
   //   5·6월 무대도 ctx.config.stages[4].oneTree를 읽는다 (같은 시드 = 같은 나무). 배율 1 = 다 자란 크기 (나이 4 ≈ 10.5 m)
   oneTree: {

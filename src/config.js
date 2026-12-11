@@ -802,6 +802,7 @@ export const CONFIG = Object.freeze({
   }),
   // 허브 ↔ 무대 전환 카메라. 포즈 = camera.js { h, s, y, ls, ly } (heading 방향 직선 위 카메라·시선)
   stageMove: Object.freeze({
+    loadTimeout: 15,        // 배치 7 A11: 무대 로드가 이 초를 넘으면 안내 후 SELECT로 (camera.js awaitStage)
     // 문 진입 (사용자 2026-12-09 "달마다 빛나는 문"): 허브 곡선이 그 달 문 앞(눈높이)에서 멈추고,
     // 문이 열리며 카메라가 문간을 지나 문빛(덮개)에 잠긴 뒤 무대로. 포즈 = 문 앞 doorFront · 문 너머 doorThrough (camera.js)
     drop: Object.freeze({ dur: 2.4, c1: Object.freeze({ y: 14, s: 26 }), c2: Object.freeze({ y: -8, s: 16 }) }),   // SELECT → 문 앞 (헛간 위 ≥ 18 m 지나감 — 하늘 섬 SELECT 기준)
@@ -847,12 +848,21 @@ export const CONFIG = Object.freeze({
     radius: 17,             // 가꾸는 밭 반지름 (m) — 그림자 맵·조명 거리 기준 (= land.fieldR)
     skyRadius: 900,
     fogNear: 40, fogFar: 260,
-    intro: Object.freeze({ dur: 5, delay: 0.6 }),   // 이전 달 → 이 달 변화 (s) — 착지(onEnter) 뒤 delay 기다렸다 dur 동안 (배치 6 피드백 2라운드)
+    intro: Object.freeze({ dur: 5, delay: 0.6, skipIfStamped: true }),   // skipIfStamped = 배치 7 A8 (도장 있는 달 재방문 = 바로) · 이전 달 → 이 달 변화 (s) — 착지(onEnter) 뒤 delay 기다렸다 dur 동안 (배치 6 피드백 2라운드)
     shadow: Object.freeze({ mapSize: 2048, margin: 1.25, bias: -0.0004, normalBias: 0.03 }),
-    light: Object.freeze({ hemi: 0.9, key: 2.2, rim: 0.9 }),
+    // keyAz = 키 방위 (rad, 0 = 관람자 반대쪽 −Z, π = 관람자 쪽 +Z) — 배치 7 A2: 카메라 쪽 3/4 앞. 림은 뒤 (rimAz)
+    light: Object.freeze({ hemi: 0.9, key: 2.2, rim: 0.9, keyAz: 2.45, rimAz: -0.7 }),
+    // 배치 7 A4: 툰 밴딩 (ShaderChunk YOF_TOON — 무대 재질만, 허브 제외). 달 config toon: false = 끔. ?toon=off
+    toon: Object.freeze({ bands: 3, soft: 0.06, keep: 0.15 }),
+    // 배치 7 A5: 깊이 Sobel 윤곽선. px = 두께, ink = 잉크색, edge = 상대 깊이차 smoothstep, fade = 이 거리(m)부터 사라짐. 달 config outline: false = 끔. ?outline=off
+    outline: Object.freeze({ px: 1, ink: '#2a1e16', strength: 0.85, edge: [0.06, 0.16], fade: [30, 70] }),
+    // 배치 7 A3: 색보정 공용값 (항등). 달별 값 = src/config/stages/mXX.js grade. ?grade=off
+    grade: Object.freeze({ sat: 1, con: 1, lift: 0, gain: 1, split: 0 }),
     orbit: Object.freeze({ minDistance: 10, maxDistance: 42, minPolar: 0.55, maxPolar: 1.45, azimuth: 0.9 }),
     viewDur: 1.2,           // ctx.view 기본 이동 시간 (s)
     post: Object.freeze({
+      msaa: 4,              // 배치 7 A1: 무대 composer 렌더 타깃 samples (0 = 끔). ?msaa=0
+      beat: Object.freeze({ peak: 1.2, dur: 1.2, vignette: 0.6 }),   // 배치 7 A7: 도장 순간 블룸 세기 꼭짓점 · 길이(s) · 비네트 남는 비율
       bloom: Object.freeze({ strength: 0.55, radius: 0.4, threshold: 0.9 }),   // 빛나는 것만 (밝기 문턱)
       vignette: Object.freeze({ amount: 0.38, start: 0.45 }),   // 가장자리 곱셈 어둡게: 화면 가운데에서 start(대각 비율)부터 amount까지
     }),

@@ -5,6 +5,11 @@ import * as THREE from 'three';
 import { monthOfIndex } from './layout.js';
 import { loadGLB } from './loader.js';
 import { createStageCtx } from './stage-ctx.js';
+import { CONFIG } from './config.js';
+import { applyToon } from '../stages/_toon.js';
+
+const QS = new URLSearchParams(location.search);
+const SHOT = QS.has('shot');
 
 const pad = (m) => String(m).padStart(2, '0');
 const importStage = (m) => import(`../stages/m${pad(m)}.js`);
@@ -31,11 +36,41 @@ export function createStageHost({ renderer, camera, controls, ui, perf, director
     const month = monthOfIndex(index);
     const mod = await importStage(month);
     const ctx = createStageCtx({ month, renderer, camera, ui, perf, controls, director: director() });
+    if (SHOT && Number(QS.get('failstage')) === month) throw new Error(`failstage test m${month}`);   // A11 검사용 (?shot&failstage=9)
     const stage = await mod.load(ctx);
     check(stage, month);
     if (my !== token) { stage.dispose(); throw new Error('stale'); }
+    toon(stage, month);
+    // 배치 7 A6: 덮개가 가린 동안 셰이더 예열 — 착지 첫 프레임·intro 시작의 컴파일 끊김을 줄임.
+    //   무대는 composer 타깃(선형·톤매핑 없음)에 그리므로 같은 조건의 작은 타깃을 걸고 컴파일해야 같은 프로그램이 나온다
+    await warm(stage);
+    if (my !== token) { stage.dispose(); throw new Error('stale'); }
     pending = { index, month, stage, ctx };
     return stage.camera;
+  }
+
+  /** 배치 7 A4: 무대 재질에 툰 define (CONFIG.stage.toon, 달 config toon: false·?toon=off = 끔) */
+  function toon(stage, month) {
+    const T = CONFIG.stage.toon;
+    if (!T || QS.get('toon') === 'off' || CONFIG.stages?.[month]?.toon === false || stage.toon === false) return;
+    applyToon(stage.scene, { ...T, ...(CONFIG.stages?.[month]?.toon || {}) });
+  }
+
+  async function warm(stage) {
+    if (!renderer.compileAsync) return;
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const prev = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(rt);
+      const job = renderer.compileAsync(stage.scene, camera);   // compile 자체는 여기서 동기로 끝나고(타깃 조건 반영), 링크 완료만 기다림
+      renderer.setRenderTarget(prev);
+      await Promise.race([job, new Promise((r) => setTimeout(r, 4000))]);
+    } catch (e) {
+      console.warn('[stage] warm skipped', e);
+    } finally {
+      renderer.setRenderTarget(prev);
+      rt.dispose();
+    }
   }
 
   function drop(s) {
@@ -49,6 +84,7 @@ export function createStageHost({ renderer, camera, controls, ui, perf, director
     active = pending;
     pending = null;
     active.stage.resize?.(window.innerWidth, window.innerHeight);
+    toon(active.stage, active.month);   // load 뒤에 생긴 재질도 (이미 붙은 재질은 건너뜀)
   }
 
   /** 덮개가 가장 짙을 때: 무대 해제, 허브로 */

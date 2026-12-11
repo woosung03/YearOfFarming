@@ -45,7 +45,7 @@ body {
 }
 #loading {
   position: fixed; left: 50%; top: 50%; margin: 0; transform: translate(-50%, -50%);
-  font-size: 2.4rem; letter-spacing: 0.3em; color: rgba(255, 255, 255, 0.8); text-shadow: 0 0 12px rgba(0, 0, 0, 0.25);
+  font-size: 2.4rem; letter-spacing: 0.3em; color: rgba(42, 30, 22, 0.88); text-shadow: 0 0 10px rgba(255, 246, 226, 0.9), 0 0 2px rgba(255, 246, 226, 0.9);   /* 배치 7 A11: 흰 덮개(6·12월)에서도 보이게 잉크색 + 밝은 번짐 */
   opacity: 0; pointer-events: none; transition: opacity 0.4s var(--ease);
 }
 #loading.show { opacity: 1; animation: ui-blink 1.6s ease-in-out infinite; }
@@ -225,3 +225,13 @@ button:hover { background: rgba(255, 255, 255, 0.1); }
 }
 .ui-ending-line { margin: 0; word-break: keep-all; font-size: clamp(1.1rem, 2.2vw, 1.5rem); line-height: 1.7; letter-spacing: 0.06em; }
 #ending-restart { border-color: var(--gold-line); letter-spacing: 0.12em; }
+
+/* 배치 7 A11: 짧은 안내 (무대 로드 실패) — 어두운 판 + 금테 (흰 덮개 위에서도 보이게) */
+.ui-toast {
+  position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 8px);
+  margin: 0; padding: 10px 18px; border-radius: 6px;
+  background: rgba(20, 17, 14, 0.86); color: #f3e9d6; border: 1px solid rgba(217, 180, 90, 0.85);
+  font-size: 15px; letter-spacing: 0.02em; pointer-events: none;
+  opacity: 0; transition: opacity 0.3s ease, transform 0.3s ease; z-index: 60;
+}
+.ui-toast.show { opacity: 1; transform: translate(-50%, 0); }

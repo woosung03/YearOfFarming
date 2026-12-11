@@ -3,6 +3,8 @@
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
 // SoT = design-works/m11.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽.
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 0.8, con: 1.04, lift: 0.025, gain: 1.03, shadow: '#2A3A6A', highlight: '#C8D8F0', split: 0.14 },
   // 대표 구도 — 옛 밭 절반(관람자 쪽) 위 WFC 칸이 화면 가운데~왼쪽, 지평선 ≈ 화면 위 1/5 (design-overview §2-0 기준에서 높이만 올림:
   //   고랑 타일 무늬는 조금 내려다봐야 읽힘). 카메라 x = 시선 x
   camera: {

@@ -87,7 +87,9 @@ def snap(page, name):
 
 def attach_log(page, errors):
     def on_console(msg):
-        if msg.type == "error":
+        if msg.type == "error" and "failstage test" in msg.text:
+            print("   ", "(의도된 실패) " + msg.text.splitlines()[0])
+        elif msg.type == "error":
             errors.append(f"console: {msg.text}")
         elif msg.type == "warning" and ("THREE.WebGLProgram" in msg.text or "shader" in msg.text.lower()):
             errors.append(f"console warn: {msg.text.splitlines()[0]}")   # 셰이더 경고도 오류로 (H6)
@@ -188,6 +190,11 @@ def run_flow(page, base, errors):
     wait_state(page, "SELECT")
     page.screenshot(path=str(OUT / "flow_2_select_m03.png"))
     page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")          # 배치 7 A9: 회전 중 Enter는 무시돼야 (문 사이로 하강하던 버그)
+    st = page.evaluate("window.__yof.state")
+    print(f"  flow: 회전 중 Enter 뒤 state = {st} (expect SELECT)")
+    if st != "SELECT":
+        errors.append(f"flow: Enter during rotation → state {st}, expected SELECT")
     page.wait_for_function("!window.__yof.busy", timeout=120000)
     settle(page, 300)
     page.screenshot(path=str(OUT / "flow_3_select_m04.png"))
@@ -325,6 +332,20 @@ def run_perf(page, base, months, errors, secs=5.0, cycles=10):
     (OUT / "perf.json").write_text(json.dumps({"rows": rows, "leak": leak, "base": base_mem, "after": after}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def run_failstage(page, base, errors, month=9):
+    """배치 7 A11: 무대 로드 실패 → 안내(토스트) 후 SELECT 복귀"""
+    page.goto(f"{base}/index.html?shot&failstage={month}")
+    page.wait_for_function("window.__yof && window.__yof.ready", timeout=90000)
+    page.evaluate(f"window.__yof.goto('SELECT', {month})")
+    settle(page, 300)
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector('.ui-toast.show')", timeout=120000)
+    snap(page, "failstage_toast")
+    page.wait_for_function("window.__yof.state === 'SELECT' && !window.__yof.busy", timeout=120000)
+    snap(page, "failstage_back")
+    print(f"  failstage m{month}: 안내 뒤 SELECT 복귀")
+
+
 def run_calibration(page, base, errors):
     page.goto(f"{base}/tools/shot/calibration.html")
     page.wait_for_function("window.__cal !== undefined", timeout=30000)
@@ -444,7 +465,7 @@ def compare(dirpath, thresh=8):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", choices=["intro", "select", "field", "door", "calibration", "ending"])
+    ap.add_argument("--only", choices=["intro", "select", "field", "door", "calibration", "ending", "failstage"])
     ap.add_argument("--months", type=int, nargs="*", default=MONTHS)
     ap.add_argument("--flow", action="store_true")
     ap.add_argument("--perf", action="store_true")
@@ -486,6 +507,8 @@ def main():
                         run_calibration(page, base, errors)
                     if a.only in (None, "ending"):
                         run_ending(page, base, errors)
+                    if a.only in (None, "failstage"):
+                        run_failstage(page, base, errors)
             except Exception as e:  # noqa: BLE001 - report timeout together with the console errors that caused it
                 errors.append(f"aborted: {type(e).__name__}: {str(e).splitlines()[0]}")
             browser.close()

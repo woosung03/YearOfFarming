@@ -261,7 +261,9 @@ export function createLights(ctx, scene, opts = {}) {
   const p = opts.palette ?? ctx.sky.palette;
   const radius = opts.radius ?? S.radius;
   const elev = THREE.MathUtils.degToRad(Math.max(opts.sunElev ?? p.sunElev, ctx.config.sky.lightMinElev));
-  const az = opts.sunAzimuth ?? -0.7;              // 관람자 기준 왼쪽 뒤에서 (반역광 그림자가 앞으로)
+  // 키 = 카메라 쪽 3/4 앞 (배치 7 A2 — 주인공 정면이 밝게, 그림자는 화면 안쪽으로). 림 = 뒤 (rimAz)
+  const az = opts.sunAzimuth ?? L.keyAz ?? -0.7;
+  const rimAz = opts.rimAzimuth ?? (opts.sunAzimuth != null ? opts.sunAzimuth : (L.rimAz ?? -0.7));   // 해 방위를 달이 정했으면 림은 예전처럼 그 반대편
   const inten = Math.max(opts.intensity ?? p.sunIntensity, 0.08);
   const horC = new THREE.Color(p.horizon);
   const topC = new THREE.Color(p.top).lerp(new THREE.Color(p.mid), 0.5);
@@ -282,7 +284,7 @@ export function createLights(ctx, scene, opts = {}) {
   sc.near = dist - radius * 2; sc.far = dist + radius * 2;
   sc.updateProjectionMatrix();
   const rim = new THREE.DirectionalLight(horC.clone().lerp(new THREE.Color(0xffffff), 0.3), L.rim);
-  rim.position.set(-Math.sin(az) * dist, dist * 0.4, Math.cos(az) * dist * -1);
+  rim.position.set(-Math.sin(rimAz) * dist, dist * 0.4, Math.cos(rimAz) * dist * -1);
   if (opts.dry) return { hemi, key, rim };   // 값만 (intro가 이전 달 빛을 읽으려고 — scene에 안 넣음)
   scene.add(hemi, key, key.target, rim);
   return { hemi, key, rim };
@@ -305,15 +307,109 @@ const VignetteMul = {
       gl_FragColor = c;
     }`,
 };
+// 윤곽선 (배치 7 A5): 깊이 Sobel. 상대 깊이차가 크면 잉크색으로 (draw·tri 증가 0). 블룸 앞, 선형 공간
+const OutlineDepth = {
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null },
+    uTexel: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1 },
+    uNear: { value: 0.1 }, uFar: { value: 1000 },
+    uInk: { value: new THREE.Color() }, uStrength: { value: 0.85 },
+    uEdge: { value: new THREE.Vector2(0.06, 0.16) }, uFade: { value: new THREE.Vector2(30, 70) },
+  },
+  vertexShader: VignetteMul.vertexShader,
+  fragmentShader: /* glsl */`
+    #include <packing>
+    uniform sampler2D tDiffuse; uniform sampler2D tDepth;
+    uniform vec2 uTexel; uniform float uPx; uniform float uNear; uniform float uFar;
+    uniform vec3 uInk; uniform float uStrength; uniform vec2 uEdge; uniform vec2 uFade;
+    varying vec2 vUv;
+    float viewD(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 o = uTexel * uPx;
+      float d00 = viewD(vUv + vec2(-o.x, -o.y)), d10 = viewD(vUv + vec2(0.0, -o.y)), d20 = viewD(vUv + vec2(o.x, -o.y));
+      float d01 = viewD(vUv + vec2(-o.x, 0.0)),  d11 = viewD(vUv),                    d21 = viewD(vUv + vec2(o.x, 0.0));
+      float d02 = viewD(vUv + vec2(-o.x, o.y)),  d12 = viewD(vUv + vec2(0.0, o.y)),  d22 = viewD(vUv + vec2(o.x, o.y));
+      float gx = (d20 + 2.0 * d21 + d22) - (d00 + 2.0 * d01 + d02);
+      float gy = (d02 + 2.0 * d12 + d22) - (d00 + 2.0 * d10 + d20);
+      float near = min(d11, min(min(d01, d21), min(d10, d12)));
+      float e = smoothstep(uEdge.x, uEdge.y, length(vec2(gx, gy)) / max(near, 1e-3));
+      e *= 1.0 - smoothstep(uFade.x, uFade.y, near);
+      c.rgb = mix(c.rgb, uInk, e * uStrength);
+      gl_FragColor = c;
+    }`,
+};
+class OutlinePass extends ShaderPass {
+  render(renderer, writeBuffer, readBuffer, dt, mask) {
+    this.uniforms.tDepth.value = readBuffer.depthTexture;   // RenderPass가 막 그린 타깃의 깊이
+    super.render(renderer, writeBuffer, readBuffer, dt, mask);
+  }
+}
+
+// 색보정 (배치 7 A3): OutputPass 뒤 디스플레이(sRGB) 공간. gain·lift → 채도 → 대비 → split-tone. 기본값 = 항등
+const Grade = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSat: { value: 1 }, uCon: { value: 1 }, uLift: { value: 0 }, uGain: { value: 1 },
+    uShadow: { value: new THREE.Vector3(0.5, 0.5, 0.5) }, uHigh: { value: new THREE.Vector3(0.5, 0.5, 0.5) }, uSplit: { value: 0 },
+  },
+  vertexShader: VignetteMul.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float uSat; uniform float uCon; uniform float uLift; uniform float uGain;
+    uniform vec3 uShadow; uniform vec3 uHigh; uniform float uSplit;
+    varying vec2 vUv;
+    void main() {
+      vec4 t = texture2D(tDiffuse, vUv);
+      vec3 c = t.rgb * uGain + uLift;
+      float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(L), c, uSat);
+      c = (c - 0.5) * uCon + 0.5;
+      L = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+      c += (uShadow - 0.5) * uSplit * (1.0 - L) + (uHigh - 0.5) * uSplit * L;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), t.a);
+    }`,
+};
+const _srgb = (hex, out) => { const c = new THREE.Color(hex); const o = {}; c.getRGB(o, THREE.SRGBColorSpace); return out.set(o.r, o.g, o.b); };
+/** grade 값 → 패스 uniform (달 config grade가 공용 CONFIG.stage.grade를 덮음) */
+export function setGrade(pass, g) {
+  const U = pass.uniforms;
+  U.uSat.value = g.sat ?? 1; U.uCon.value = g.con ?? 1; U.uLift.value = g.lift ?? 0; U.uGain.value = g.gain ?? 1;
+  U.uSplit.value = g.split ?? 0;
+  if (g.shadow) _srgb(g.shadow, U.uShadow.value);
+  if (g.highlight) _srgb(g.highlight, U.uHigh.value);
+}
+
+const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+
 export function createPost(ctx, scene, opts = {}) {
   const P = { ...ctx.config.stage.post, ...opts };
+  const M = ctx.config.stages?.[ctx.month] || {};
   const renderer = ctx.renderer;
   const size = renderer.getSize(new THREE.Vector2());
-  const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(renderer.getPixelRatio());
+  const pr = renderer.getPixelRatio();
+  // A1: 무대 MSAA (HalfFloat + samples) — 기본 EffectComposer 타깃은 samples 0이라 가지·덩굴이 계단졌다
+  const msaa = QS.has('msaa') ? Number(QS.get('msaa')) : (P.msaa ?? 0);
+  const OL = M.outline === false || QS.get('outline') === 'off' ? null : (ctx.config.stage.outline ? { ...ctx.config.stage.outline, ...(M.outline || {}) } : null);
+  const target = new THREE.WebGLRenderTarget(Math.max(1, size.x * pr), Math.max(1, size.y * pr), {
+    type: THREE.HalfFloatType, samples: msaa,
+    depthTexture: OL ? new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) : null,
+  });
+  const composer = new EffectComposer(renderer, target);
+  composer.setPixelRatio(pr);
   composer.setSize(size.x, size.y);
   const renderPass = new RenderPass(scene, ctx.camera);
   composer.addPass(renderPass);
+  let outline = null;
+  if (OL) {
+    outline = new OutlinePass(OutlineDepth);
+    outline.uniforms.uPx.value = OL.px ?? 1;
+    outline.uniforms.uInk.value.set(OL.ink ?? '#2a1e16');
+    outline.uniforms.uStrength.value = OL.strength ?? 0.85;
+    outline.uniforms.uEdge.value.fromArray(OL.edge ?? [0.06, 0.16]);
+    outline.uniforms.uFade.value.fromArray(OL.fade ?? [30, 70]);
+    composer.addPass(outline);
+  }
   const bloom = new UnrealBloomPass(size.clone(), P.bloom.strength, P.bloom.radius, P.bloom.threshold);
   composer.addPass(bloom);
   const vignette = new ShaderPass(VignetteMul);
@@ -321,18 +417,55 @@ export function createPost(ctx, scene, opts = {}) {
   vignette.uniforms.uStart.value = P.vignette.start;
   composer.addPass(vignette);
   composer.addPass(new OutputPass());
+  let grade = null;
+  if (QS.get('grade') !== 'off' && (ctx.config.stage.grade || M.grade)) {
+    grade = new ShaderPass(Grade);
+    setGrade(grade, { ...(ctx.config.stage.grade || {}), ...(M.grade || {}) });
+    composer.addPass(grade);
+  }
+  const setTexel = () => {
+    if (!outline) return;
+    outline.uniforms.uTexel.value.set(1 / composer.renderTarget1.width, 1 / composer.renderTarget1.height);
+  };
+  setTexel();
+
+  // A7: 도장 보상 — 블룸 strength 0.55 → beat.peak → 0.55 (beat.dur s) + 비네트 살짝 풀림. 'yof:stamp'(그 달)이면 저절로
+  const B = { peak: 1.2, dur: 1.2, vignette: 0.6, ...(P.beat || {}) };
+  let beatT0 = -1;
+  const baseBloom = P.bloom.strength;
+  const onStamp = (e) => { if (e.detail?.month === ctx.month) beat(); };
+  function beat() { beatT0 = performance.now(); }
+  document.addEventListener('yof:stamp', onStamp);
+  let vigBase = null;
+
   return {
-    composer, bloom, vignette,
+    composer, bloom, vignette, outline, grade, beat,
     render(_renderer, camera) {
       renderPass.camera = camera;
+      if (outline) { outline.uniforms.uNear.value = camera.near; outline.uniforms.uFar.value = camera.far; }
+      if (beatT0 >= 0) {
+        const k = (performance.now() - beatT0) / 1000 / B.dur;
+        if (vigBase === null) vigBase = vignette.uniforms.uAmount.value;
+        if (k >= 1) {
+          beatT0 = -1; bloom.strength = baseBloom; vignette.uniforms.uAmount.value = vigBase; vigBase = null;
+        } else {
+          const w = Math.sin(Math.PI * k);   // 0 → 1 → 0
+          bloom.strength = baseBloom + (B.peak - baseBloom) * w;
+          vignette.uniforms.uAmount.value = vigBase * (1 - (1 - B.vignette) * w);
+        }
+      }
       composer.render();
     },
     resize(w, h) {
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(w, h);
+      setTexel();
     },
     dispose() {
+      document.removeEventListener('yof:stamp', onStamp);
       composer.passes.forEach((p) => p.dispose?.());
+      composer.renderTarget1.depthTexture?.dispose();
+      composer.renderTarget2.depthTexture?.dispose();
       composer.dispose();
     },
   };
@@ -422,7 +555,11 @@ function createIntro(ctx, scene, land, o) {
     },
     /** 무대가 build 뒤 빛을 바꿨으면 그 값을 '이 달' 목표로 다시 잡음 */
     relight() { if (L1) { L1 = snapNow(); I.apply(); } },
-    start() { started = true; },
+    start() {
+      started = true;
+      // 배치 7 A8: 도장 있는 달에 다시 오면 변화를 바로 끝냄 (재방문 8~10 s 기다림 없앰)
+      if ((o.skipIfStamped ?? D.skipIfStamped) && ctx.ui?.hasStamp?.()) I.skip();
+    },
     update(dt) {
       if (!started || I.done) return;
       t += dt;

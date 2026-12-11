@@ -3,6 +3,8 @@
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
 // SoT = design-works/m06.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽. [초안] = 사용자 눈 확인 전
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 1.12, con: 1.06, lift: 0, gain: 1.04, shadow: '#4A6A3A', highlight: '#FFF6D8', split: 0.08 },
   // 대표 구도 (착지): 낮은 눈높이에서 올려다봄 — 한여름 나무(≈11 m)가 화면 높이 ≈ 0.6, 하늘엔 빛 점(커밋)이 가득
   //   (초록 평면 가운데 작은 나무 금지 → 땅은 아래 띠만)
   camera: {

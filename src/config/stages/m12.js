@@ -4,6 +4,8 @@
 // SoT = design-works/m12.md §C안 무대 + §배치 6 구현 + §피드백 1라운드 (사용자 2026-12-10 — 폭설 → 클릭 → 녹음 → 3월 새싹 → 잦아듦).
 // 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽, 해 = −Z 지평선.
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 0.95, con: 1.03, lift: 0.01, gain: 1.0, shadow: '#6070A0', highlight: '#FFD9A8', split: 0.12 },
   // 대표 구도 — 눈 덮인 작은 밭(앞) + 작은 새 헛간(뒤, 폭설 속 실루엣) + 지평선. 지평선 ≈ 화면 위 1/4
   camera: {
     position: [0.6, 4.1, 13.6], target: [0.6, 1.0, -1.0],

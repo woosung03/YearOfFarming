@@ -95,6 +95,7 @@ director = createCameraDirector({
     loadStage: (index) => host.load(index),
     showStage: (index) => host.show(index),
     hideStage: () => host.hide(),
+    onLoadFail() { ui.toast('이 달을 불러오지 못했어요. Enter로 다시 들어가 보세요'); },
     onLanded(index) {
       ui.showCard(CONFIG.layout.months[index]);
       host.enter();

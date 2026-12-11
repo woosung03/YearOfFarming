@@ -663,7 +663,8 @@ export function lightState(ctx, month, o = {}, ground = '#6A5A44') {
   const p = skyPalette(month);
   const L = { ...ctx.config.stage.light, ...(o.light || {}) };
   const elev = THREE.MathUtils.degToRad(Math.max(o.sunElev ?? p.sunElev, ctx.config.sky.lightMinElev));
-  const az = o.sunAzimuth ?? -0.7;
+  const az = o.sunAzimuth ?? L.keyAz ?? -0.7;
+  const rimAz = o.rimAzimuth ?? (o.sunAzimuth != null ? o.sunAzimuth : (L.rimAz ?? -0.7));
   const inten = Math.max(o.intensity ?? p.sunIntensity, 0.08);
   const white = new THREE.Color(0xffffff), horC = new THREE.Color(p.horizon);
   const topC = new THREE.Color(p.top).lerp(new THREE.Color(p.mid), 0.5);
@@ -672,7 +673,7 @@ export function lightState(ctx, month, o = {}, ground = '#6A5A44') {
     keyColor: white.clone().lerp(horC, 0.3), key: L.key * inten,
     keyDir: new THREE.Vector3(Math.sin(az) * Math.cos(elev), Math.sin(elev), -Math.cos(az) * Math.cos(elev)).normalize(),
     rimColor: horC.clone().lerp(white, 0.3), rim: L.rim,
-    rimDir: new THREE.Vector3(-Math.sin(az), 0.4, -Math.cos(az)).normalize(),
+    rimDir: new THREE.Vector3(-Math.sin(rimAz), 0.4, -Math.cos(rimAz)).normalize(),
   };
 }
 /** 지금 무대 빛 값 (lightState와 같은 모양) */

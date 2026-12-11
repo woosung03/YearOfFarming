@@ -3,6 +3,8 @@
 // 이 파일은 그 달 무대 담당만 고친다. 다른 달 파일·src/config.js 본문은 건드리지 않는다.
 // SoT = design-works/m03.md §C안 무대 + §배치 6 구현. 무대 좌표: 원점 = 밭 가운데 지면, +Z = 관람자 쪽.
 export default {
+  // 배치 7 §12-1 색보정 (OutputPass 뒤 sRGB): gain·lift → 채도 → 대비 → split-tone
+  grade: { sat: 1.05, con: 1.02, lift: 0.01, gain: 1.02, shadow: '#B8C8E0', highlight: '#FFE1C8', split: 0.1 },
   // 대표 구도 (착지) — 무대 구도 기준 첫 구현 (design-overview §2-0). 카메라 x = 시선 x (정면 +Z) → ctx.view가 벽을 똑바로 봄
   camera: {
     position: [0.9, 4.6, 14.2], target: [0.9, 0.7, -0.6],

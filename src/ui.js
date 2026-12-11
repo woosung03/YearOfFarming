@@ -59,9 +59,26 @@ export function createUI() {
     node.classList.add('ui-just');
     node.addEventListener('animationend', () => node.classList.remove('ui-just'), { once: true });
   };
-  el.cardBack.addEventListener('click', () => listeners.back.forEach((f) => f()));
-  el.summaryClose.addEventListener('click', () => hideSummary());
-  el.endingRestart.addEventListener('click', () => listeners.restart.forEach((f) => f()));
+  // 배치 7 A10: 마우스로 누른 버튼의 포커스를 풀어 다음 무대의 Space·Enter가 그 버튼을 다시 누르지 않게
+  const unfocus = (f) => (ev) => { ev.currentTarget.blur(); f(); };
+  el.cardBack.addEventListener('click', unfocus(() => listeners.back.forEach((f) => f())));
+  el.summaryClose.addEventListener('click', unfocus(() => hideSummary()));
+  el.endingRestart.addEventListener('click', unfocus(() => listeners.restart.forEach((f) => f())));
+
+  // 배치 7 A11: 짧은 안내 (무대를 불러오지 못했을 때 등)
+  let toastEl = null, toastT = 0;
+  function toast(text, ms = 3200) {
+    if (!toastEl) {
+      toastEl = document.createElement('p');
+      toastEl.className = 'ui-toast';
+      toastEl.setAttribute('role', 'status');
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
 
   function showEntry() { el.entry.classList.remove('hidden', 'fading'); }
   function fadeEntry() { el.entry.classList.add('fading'); }
@@ -158,7 +175,7 @@ export function createUI() {
   function summaryOpen() { return el.summary.classList.contains('show'); }
 
   return {
-    showEntry, fadeEntry, hideEntry,
+    showEntry, fadeEntry, hideEntry, toast,
     showHint, hideHint,
     showCard, hideCard, setCardHint,
     setVeil, setLoading,
