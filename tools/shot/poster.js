@@ -69,18 +69,13 @@
       await shot('end');
     },
     async 9(shot) {
-      // 배치 8: 마른 후광 세기 두 안을 나란히 — 지금 값(mid·end) → 절반(mid_halo_half·end_halo_half, 다시 내려와 같은 클릭)
-      for (const mode of [null, 'half']) {
-        globalThis.__yofHalo9 = mode ?? undefined;
-        await land(9);
-        for (let i = 0; i < 10; i++) { click(9, center()); await Y().advance(0.1); }
-        await Y().until(() => P(9).lv >= 5, { max: 30 });
-        await shot(mode ? `mid_halo_${mode}` : 'mid');
-        await Y().until(() => P(9).lv >= 10, { max: 30 });
-        await Y().advance(2.6);
-        await shot(mode ? `end_halo_${mode}` : 'end');
-      }
-      delete globalThis.__yofHalo9;
+      await land(9);
+      for (let i = 0; i < 10; i++) { click(9, center()); await Y().advance(0.1); }
+      await Y().until(() => P(9).lv >= 5, { max: 30 });
+      await shot('mid');
+      await Y().until(() => P(9).lv >= 10, { max: 30 });
+      await Y().advance(2.6);
+      await shot('end');
     },
     async 10(shot) {
       await land(10);

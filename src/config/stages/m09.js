@@ -73,9 +73,9 @@ export default {
     lipShade: 0.78,         // 해 반대쪽 입술 = lip × 이 값
     // 마른 후광 (땅 셰이더 — 균열에서 거리 w m 안이 바램): 균열 거리장 텍스처 res², 갈라진 머리 앞은 tip m에 걸쳐 들어감
     halo: { res: 512, w: [0.5, 1.5], tip: 1.2, core: 0.3, color: '#DCCBA4', amount: 0.42, endFade: 0.55,
-      // 배치 8 [사용자 고를 것 — 배치 7부터 답 없음]: 세기 배율 = amount × scale. 기본 scale 1 (= 지금 값).
-      //   주소 ?halo=half (또는 tools/shot 포스터의 globalThis.__yofHalo9) → presets 배율로 바꿔 나란히 봄. 고르면 scale만 고치면 됨
-      scale: 1, presets: { now: 1, half: 0.5, off: 0 } },
+      // 세기 배율 = amount × scale. scale 0.5 = 절반 (사용자 2026-12-12 PC 포스터 비교 뒤 확정).
+      //   주소 ?halo=now|half|off → presets 배율로 바꿔 봄
+      scale: 0.5, presets: { now: 1, half: 0.5, off: 0 } },
     fogK: 0.35,             // 안개를 이만큼만 받음 (먼 데서도 선이 읽히게)
   },
   // 배치 7 b1: 클릭마다 균열 머리에서 마른 흙먼지 + 짧은 빛 (Points 1개, 4자리 돌려씀). 크기 = m (원근), 빛은 HDR → 블룸

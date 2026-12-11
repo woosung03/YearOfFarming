@@ -46,7 +46,7 @@ export async function load(ctx) {
   const { mesh: crack, openU, total, headAt, haloField } = buildCrack(THREE, { H, fieldR: land.fieldR, CK, widthU: dryU, sun: st.lights.key.position });
   scene.add(crack);
   const openAt = (k) => CK.start + (total - CK.start) * Math.pow(k, CK.grow);   // 메마름 k(0..1) → 갈라진 길이
-  // 마른 후광 세기 (배치 8 — 사용자가 고를 것): amount × scale. ?halo=half (또는 포스터의 globalThis.__yofHalo9)면 presets 배율로 바꿔 봄
+  // 마른 후광 세기: amount × scale (절반 확정 2026-12-12). ?halo=now|half|off (또는 globalThis.__yofHalo9)면 presets 배율로 바꿔 봄
   const haloMode = globalThis.__yofHalo9 ?? (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('halo') : null);
   const haloK = CK.halo.presets?.[haloMode] ?? CK.halo.scale ?? 1;
   const HL = { ...CK.halo, amount: CK.halo.amount * haloK };
