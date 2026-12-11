@@ -211,6 +211,9 @@ export async function load(ctx) {
   // (피드백 3라운드) 먼 나무 수관도 5월 → 6월 (공용 opt-in, 섞는 시점은 envIntro로 '초록 번짐' 단계).
   // 배치 7 a4: 빛도 5월 → 6월 (lights: true — 4·5월과 같게). intro가 착지 때 빛을 5월 값으로 칠해 두므로 한낮 세기(day)는 dry로 6월 값을 계산해 읽음
   const st = buildStage(ctx, { land: { clear: [{ x: 0, z: 0, r: S.clear.r }] }, light: S.light, intro: { dur: IN.dur, crowns: true, lights: true } });
+  // (배치 8) 블룸 문턱: 6월 지평선은 한낮에도 밝기 0.89라 열기 흰빛(+0.03)만으로 공용 문턱 0.9를 넘어 하늘·안개 전체가 번져 흰 막이 됐다
+  //   (PC ab 비교 2026-12-12) → 6월만 문턱을 흰색(1.0) 위로. 덧셈으로 겹치는 빛 점·불티는 여전히 번짐
+  if (st.post && S.bloomThreshold != null) st.post.bloom.threshold = S.bloomThreshold;
   const { scene, land, lights } = st;
   const LOD = offFlag('lod') ? { twig: { on: false }, clumpShadow: { on: false } } : S.lod;   // 진단 ?off=lod = 배치 7 나무
   scene.traverse((o) => { if (o.isLight && o.castShadow) o.shadow.camera.layers.enable(1); });   // (배치 8) 그림자 대역 층

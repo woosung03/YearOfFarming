@@ -178,6 +178,8 @@ export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resol
 - `renderer.info.memory`는 처음 그려질 때 올라감 → 누수 검사는 같은 달로 한 번 예열한 뒤 기준을 잼 (`shot.py --perf`). 무대 그림자 맵은 `light.shadow.dispose()` 해야 빠짐 (`createTracker`가 함)
 - `stages/_stage.js` 하늘 돔도 후처리 OutputPass에서 톤 매핑을 받음 → 덮개(CSS 지평선색)와 무대 하늘 색이 아주 조금 다름 (사용자 눈 확인)
 
+- 블룸 문턱(공용 `stage.post.bloom.threshold` 0.9)은 HDR 장면 밝기(선형 luminance)로 자름. 하늘 돔·안개색이 문턱을 넘으면 화면 전체가 흰 막으로 번짐(배치 8 6월: 지평선 0.89 + 열기 흰빛 → 0.92). 밝은 하늘 달은 하늘·안개 밝기를 문턱 아래로 두거나 달 config `bloomThreshold`(6월 1.02)로 올림. 진단 = `?off=heatpass,warm,stepped,lod,warmdraw` + `shot.py --poster --months N --ab …`
+
 ## 7. 관련 스킬
 | 스킬 | 왜 |
 |---|---|

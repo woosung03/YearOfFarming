@@ -86,6 +86,8 @@ export default {
   // (배치 8) 주인공 tri LOD: twig = 새 가지 중 반지름 < r(m)은 둘레 radial · 그림자 shadow (두 번째 InstancedMesh) ·
   //   clumpShadow = 잎 뭉치 그림자 대역 (잎 stride장마다 한 장 · 4 tri). on: false = 배치 7 그대로
   lod: { twig: { on: true, r: 0.1, radial: 3, shadow: false }, clumpShadow: { on: true, stride: 2 } },
+  // (배치 8) 블룸 밝기 문턱 — 공용 0.9면 흰 열기 하늘(지평선 밝기 0.92~0.94)이 통째로 번짐. 1.02 = 하늘·안개(≤ 1.0)는 안 번지고 덧셈 빛만
+  bloomThreshold: 1.02,
   goal: 970,                                               // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
   attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25 },
   // 열기·짧은 밤 (1.5시간 = nightDur s)
