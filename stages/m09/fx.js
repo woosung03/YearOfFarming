@@ -378,3 +378,99 @@ export function crackBurst(THREE, B) {
     },
   };
 }
+
+/**
+ * 튀는 알갱이 (배치 8 — 9월 균열 흙 튐 · 12월 큰 새싹 눈 가루가 함께 씀): Points 하나, 자리 B.slots개를 돌려 씀 (CPU = 유니폼 몇 개).
+ * 자리마다 B.count알이 터진 점 p에서 dir(xz, 길이 1 — 없으면 둘레 고르게) 양옆(side ±1)으로 speed·up 속도로 튀어 중력 grav로 떨어지고
+ * p 높이에 내려앉아 rest s 놓였다가 fade s에 사라짐. 색 = dark ↔ light 알마다, 조명 없음 → 밝기 uLight(무대가 바꿈) · 안개는 손으로.
+ * fire(p, now, dir = null, both = true) → 자리 번호. update(now, scale, fog)
+ */
+export function soilSpray(THREE, B, name = 'm09_soil_spray') {
+  const SL = B.slots, n = B.count, total = SL * n;
+  const aSlot = new Float32Array(total), aR = new Float32Array(total * 4);
+  const r = mulberry32(B.seed ?? 941);
+  for (let s = 0; s < SL; s++) {
+    for (let k = 0; k < n; k++) {
+      const i = s * n + k;
+      aSlot[i] = s;
+      aR.set([(r() * 2 - 1), r(), r(), k % 2 ? 1 : -1], i * 4);   // 방향 흔들림 · 빠르기 · 크기·색 · 쪽
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(total * 3), 3));
+  geo.setAttribute('aSlot', new THREE.BufferAttribute(aSlot, 1));
+  geo.setAttribute('aR', new THREE.BufferAttribute(aR, 4));
+  const U = {
+    uO: { value: Array.from({ length: SL }, () => new THREE.Vector3(0, -1e4, 0)) },
+    uD: { value: Array.from({ length: SL }, () => new THREE.Vector3()) },   // xz 방향 · z 자리: w 없음 → y = 1 둘레 고르게
+    uT0: { value: new Float32Array(SL).fill(-1e4) },
+    uNow: { value: 0 }, uScale: { value: 1 }, uLight: { value: B.lightK ?? 1 },
+    uFogCol: { value: new THREE.Color() }, uFogNear: { value: 10 }, uFogFar: { value: 100 },
+  };
+  const life = B.rest + B.fade;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    vertexShader: /* glsl */`
+      attribute float aSlot; attribute vec4 aR;
+      uniform vec3 uO[${SL}]; uniform vec3 uD[${SL}]; uniform float uT0[${SL}];
+      uniform float uNow, uScale, uFogNear, uFogFar;
+      varying float vA; varying float vC; varying float vFog;
+      void main() {
+        int si = int(aSlot + 0.5);
+        vec3 o = uO[si]; vec3 dd = uD[si];
+        float t = uNow - uT0[si];
+        // 방향: dir에 수직인 양옆(쪽 aR.w) ± spread, dir이 없으면(dd.y > 0.5) 둘레 고르게
+        float base = dd.y > 0.5 ? (aR.x + 1.0) * 3.14159 + aR.z * 6.2832 : atan(dd.x * aR.w, -dd.z * aR.w) + aR.x * ${fx(B.spread)};
+        vec2 dir = vec2(cos(base), sin(base));
+        float sp = mix(${fx(B.speed[0])}, ${fx(B.speed[1])}, aR.y);
+        float vu = mix(${fx(B.up[0])}, ${fx(B.up[1])}, fract(aR.y * 7.31 + aR.z));
+        float tl = 2.0 * vu / ${fx(B.grav)};                     // 내려앉는 시각
+        float tf = min(t, tl);
+        vec3 p = o + vec3(dir.x * sp * tf, max(vu * tf - 0.5 * ${fx(B.grav)} * tf * tf, 0.0) + 0.02, dir.y * sp * tf);
+        float rest = t - tl;
+        vA = (t < 0.0 || rest > ${fx(life)}) ? 0.0 : 1.0 - smoothstep(${fx(B.rest)}, ${fx(life)}, rest);
+        vC = aR.z;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float depth = -mv.z;
+        vFog = smoothstep(uFogNear, uFogFar, depth);
+        float sz = mix(${fx(B.size[0])}, ${fx(B.size[1])}, aR.z);
+        gl_PointSize = vA > 0.003 ? clamp(sz * uScale / max(depth, 0.3), 0.0, 48.0) : 0.0;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uFogCol; uniform float uLight;
+      varying float vA; varying float vC; varying float vFog;
+      void main() {
+        vec2 q = gl_PointCoord - 0.5;
+        float d = length(q) * 2.0;
+        if (d > 1.0) discard;
+        vec3 c = mix(${glslColor(THREE, B.dark)}, ${glslColor(THREE, B.light)}, vC);
+        c *= mix(1.0, ${fx(B.shade)}, smoothstep(0.0, 1.0, d + q.y));   // 아래쪽이 어두운 덩이
+        gl_FragColor = vec4(mix(c * uLight, uFogCol, vFog * ${fx(B.fogK)}), vA * (1.0 - smoothstep(0.75, 1.0, d)));
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.name = name;
+  points.frustumCulled = false;
+  points.raycast = () => {};
+  points.renderOrder = 2;
+  let next = 0;
+  return {
+    points, U,
+    /** 한 줌 터뜨림: p에서, dir(Vector2/3의 x·z — null이면 둘레 고르게) 양옆으로 */
+    fire(p, now, dir = null) {
+      const i = next; next = (next + 1) % SL;
+      U.uO.value[i].copy(p);
+      if (dir) U.uD.value[i].set(dir.x, 0, dir.z ?? dir.y); else U.uD.value[i].set(0, 1, 0);
+      U.uT0.value[i] = now;
+      return i;
+    },
+    update(now, scale, fog) {
+      U.uNow.value = now;
+      U.uScale.value = scale;
+      if (fog) { U.uFogCol.value.copy(fog.color); U.uFogNear.value = fog.near; U.uFogFar.value = fog.far; }
+    },
+  };
+}
