@@ -28,6 +28,8 @@ def finalize_child(bm, name, preview_materials, parent, pivot=(0.0, 0.0, 0.0)):
     """bmesh (built in build space) -> object `name` parented to `parent`,
     origin at `pivot`. preview_materials = [(name, rgba)] in material-index order."""
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    from .generator import orient_islands
+    orient_islands(bm)
     overlap_mod.resolve_and_log(bm, name)   # coplanar same-facing faces -> push the small part out (z-fight)
     offset = Vector(pivot)
     for v in bm.verts:

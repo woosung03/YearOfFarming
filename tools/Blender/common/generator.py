@@ -20,6 +20,8 @@ from . import export as export_mod
 from . import materials as materials_mod
 from . import overlap as overlap_mod
 from . import naming as naming_mod
+from . import shading as shading_mod
+from . import thumbs as thumbs_mod
 from . import validate as validate_mod
 from . import vertex_tint as vertex_tint_mod
 
@@ -34,6 +36,40 @@ def clear_scene():
             bpy.data.meshes.remove(mesh)
 
 
+def orient_islands(bm):
+    """recalc_face_normals can leave a closed part inside-out (m11_oldcrop ear cone, batch 7):
+    flip every closed island whose signed volume is negative. Open sheets (leaves) are left as
+    they are. Returns the number of flipped islands. Batch 7 wt-c: the AO bake (common/shading.py)
+    treats a back face as "inside another part", so inside-out parts would bake dark."""
+    seen = set()
+    flipped = 0
+    for f0 in bm.faces:
+        if f0 in seen:
+            continue
+        island, stack = [], [f0]
+        seen.add(f0)
+        while stack:
+            f = stack.pop()
+            island.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g not in seen:
+                        seen.add(g)
+                        stack.append(g)
+        closed = all(len(e.link_faces) == 2 for f in island for e in f.edges)
+        if not closed:
+            continue
+        vol = 0.0
+        for f in island:
+            vs = [v.co for v in f.verts]
+            for i in range(1, len(vs) - 1):
+                vol += vs[0].dot(vs[i].cross(vs[i + 1]))
+        if vol < 0.0:
+            bmesh.ops.reverse_faces(bm, faces=island)
+            flipped += 1
+    return flipped
+
+
 def finalize_single(bm, name, preview_materials):
     """Convert `bm` to one linked object named `name` and append its preview
     materials.
@@ -43,6 +79,7 @@ def finalize_single(bm, name, preview_materials):
     - exported to glb as MeshStandardMaterial base colors.
     """
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    orient_islands(bm)
     overlap_mod.resolve_and_log(bm, name)   # coplanar same-facing faces -> push the small part out (z-fight)
 
     mesh = bpy.data.meshes.new(name)
@@ -61,7 +98,10 @@ def finalize_single(bm, name, preview_materials):
 def run_generator(item, build_fn, *, expected_dims, max_tris=150,
                   expected_origin=(0.0, 0.0, 0.0), dim_tolerance=0.01,
                   origin_tolerance=0.001, sane_dims=None, state=None,
-                  export_names=None, empties=None, vertex_tint=False):
+                  export_names=None, empties=None, vertex_tint=False,
+                  smooth_angle=shading_mod.SMOOTH_ANGLE, ao=False, ao_opts=None,
+                  required_nodes=(), required_materials=(), max_materials=None,
+                  shape_keys=None, max_total_tris=None, morph_normals=False):
     """Standard single-object generator pipeline.
 
     build_fn(): builds geometry and returns the finished object (typically the
@@ -81,9 +121,19 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
         to the returned object at those build-space points (e.g. "Muzzle" =
         muzzle tip) -> glTF child nodes (Object3D) the runtime finds by
         name. Not counted in the bounding box.
-    vertex_tint: per-face grayscale vertex-color jitter (common/vertex_tint.py).
-        Off by default: export_glb does not export vertex colors (the Unity
-        shader that used it is not here). Kept for a later Three.js shader.
+    vertex_tint: legacy per-face grayscale jitter (common/vertex_tint.py, own
+        "Tint" attribute). Not exported any more - use ao_opts={"tint": a} (one "Col").
+    --- batch 7 wt-c (common/shading.py, validate.validate_export, common/thumbs.py) ---
+    smooth_angle: smooth-by-angle on every exported mesh (None = flat as before).
+    ao: bake "Col" (AO + ground contact [+ tint]) on every exported mesh -> glb COLOR_0
+        -> Three.js material.vertexColors. ao_opts = shading.bake_vertex_color kwargs
+        (optional=[part names that never occlude others], ground, strength, tint ...).
+        Off = no colour attribute at all (no COLOR_0) - e.g. m03_seed, whose stages copy
+        the sprout geometry without the colour attribute.
+    required_nodes / required_materials / max_materials / shape_keys / max_total_tris:
+        validate_export (names the runtime looks up must survive a rebuild).
+    morph_normals: export Shape Key normals too (open leaves light correctly).
+    Thumbnail: YEAROFFARMING_THUMB=1 -> tools/Blender/out/thumbs/<item>.png after export.
     """
     export_mod.ensure_metric_units()
     clear_scene()
@@ -122,7 +172,27 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
     if empties:
         print(f"[validate] empties: {', '.join(n for n, _ in empties)}")
 
-    export_mod.export_glb(names, naming_mod.export_filename(item, state))
+    objs = [bpy.data.objects[n] for n in names if bpy.data.objects.get(n) is not None]
+    meshes = [o for o in objs if o.type == 'MESH']
+    if smooth_angle is not None:
+        sharp = sum(shading_mod.smooth_by_angle(o, smooth_angle) for o in meshes)
+        print(f"[validate] smooth by angle {smooth_angle:g} deg: {len(meshes)} meshes, {sharp} sharp edges")
+    if ao:
+        stats = shading_mod.bake_vertex_color(meshes, **(ao_opts or {}))
+        lo = min(v[0] for v in stats.values())
+        mean = sum(v[1] for v in stats.values()) / len(stats)
+        print(f"[validate] vertex color 'Col' (AO): {len(stats)} meshes, min {lo:.2f} mean {mean:.2f}")
+    elif not vertex_tint:
+        shading_mod.clear_vertex_color(meshes)
+    validate_mod.run_or_fail(validate_mod.validate_export(
+        objs, required_nodes=required_nodes, required_materials=required_materials,
+        max_materials=max_materials, smooth=smooth_angle is not None, shape_keys=shape_keys,
+        max_total_tris=max_total_tris))
+
+    filename = naming_mod.export_filename(item, state)
+    export_mod.export_glb(names, filename, morph_normals=morph_normals)
+    if thumbs_mod.enabled():
+        thumbs_mod.render(names, filename.rsplit(".", 1)[0])
     return obj
 
 
