@@ -42,6 +42,7 @@ description: >-
 - 허브 클릭·호버(d5) = `design-camera` §배치 7. 카드 `scrollbar-color` 금색
 ### 배치 8 (`feature/b8-hub`)
 - **문 호버 펄스** (소리 대신 시각 피드백): 문 또는 그 밭을 새로 가리키면 그 문의 문간 빛·후광 밝기 배율이 `hubUi.hover.halo` 1.9에서 반 사인으로 + `pulse.peak` 1.4까지 솟았다가 `pulse.dur` 0.15 s에 1.9로. `doors.js` `setHover`·`tickPulse`(`doors.update` 안, `performance.now` — `?shot&freeze`면 가상 시계)
+- **문 인장 (MAY) [초안]**: 도장 찍힌 달 문의 박공(지붕 삼각) 앞면에 작은 붉은 인장(굵은 원 + "N월", 달별 기울기 = `hubUi.seal.rot`, 인주 빠진 점). 지름 0.34 m × 문 배율 2.2 ≈ 0.75 m. 무대 안에서 찍히면 허브가 다시 그려질 때(RISE로 문 너머에서 빠져나올 때) 0.35 s 동안 1.7배 → 1배로 눌리며 나타남. 처음으로(R)·`yof:reset`이면 지움. 문 8개 = 메시 1개(허브 draw +1, 처음부터 붙어 있고 알파 0이면 discard — 예열 규칙). 수치 `CONFIG.hubUi.doorSeal`, 코드 `doors.js drawSealAtlas`·`tickSeal`. 밭 팻말 도장(`signs.js`)과 별개
 - **로딩 막 → 허브 전환**: `ui.gateDone`이 막을 바로 걷지 않고 `hubUi.gate.holdFrames` 2프레임 더 그린 뒤 걷음(방금 붙은 glb 재질의 첫 컴파일 멈춤이 막이 다 덮은 동안 끝나게). index.html `<meta name="color-scheme" content="dark">` + 스타일시트 앞 인라인 `html, body { background: #111 }` — CDN 글꼴 CSS가 첫 칠하기를 미루는 동안 흰 바탕 대신 어두운 바탕
 - 6월 안내의 "커밋 n / 1000"(무대가 `setHint`로 바꿈)은 사용자 직접 결정(2026-12-04)
 

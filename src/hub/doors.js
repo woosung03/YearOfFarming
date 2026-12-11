@@ -10,7 +10,9 @@ import { loadGLB } from '../loader.js';
 
 const D = CONFIG.door;
 const HU = CONFIG.hubUi;
+const DS = HU.doorSeal;
 const WHITE = new THREE.Color(D.light.white);
+const SEAL_FONT = '"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif';
 
 /**
  * 배치 7 d4: 그 달 무대가 처음 보여 줄 지평선색 (stages/_stage.js skyColors와 같은 식 — 무대 하늘 3색 중 지평선을 파스텔 쪽으로).
@@ -61,6 +63,68 @@ const HALO_FRAG = /* glsl */ `
     float a = pow(clamp(1.0 - length(p), 0.0, 1.0), 1.6) * alpha;
     gl_FragColor = vec4(vColor * a, a);   // 가산 혼합: 밝기 = vColor(문별 uLit 배율 포함)
   }`;
+
+// 배치 8 MAY: 도장 찍힌 달 문의 박공 앞면 인장 — 문 8개 = 메시 1개(draw +1), 달마다 알파·배율 uniform 배열.
+// 처음부터 장면에 붙어 있고(알파 0 → discard) 예열 때 같이 컴파일됨 — 나중에 visible을 켜지 않음 (배치 8 §2 예열 규칙)
+const SEAL_VERT = /* glsl */ `
+  attribute float aDoor;
+  attribute vec3 aCenter;
+  uniform float uSealA[${SECTOR_COUNT}];
+  uniform float uSealS[${SECTOR_COUNT}];
+  varying vec2 vUv;
+  varying float vA;
+  void main() {
+    int i = int(aDoor + 0.5);
+    vA = uSealA[i];
+    vec3 p = aCenter + (position - aCenter) * uSealS[i];
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  }`;
+const SEAL_FRAG = /* glsl */ `
+  uniform sampler2D map;
+  varying vec2 vUv;
+  varying float vA;
+  void main() {
+    vec4 t = texture2D(map, vUv);
+    float a = t.a * vA;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(t.rgb, a);
+    #include <colorspace_fragment>
+  }`;
+
+/** 인장 아틀라스 (4 × 2칸, layout.months 순서): 굵은 원 + "N월", 달마다 기울기 = hubUi.seal.rot, 인주 빠진 점 몇 개 */
+function drawSealAtlas(canvas) {
+  const c = DS.cell;
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  CONFIG.layout.months.forEach((m, i) => {
+    const cx = (i % 4 + 0.5) * c, cy = (Math.floor(i / 4) + 0.5) * c;
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(THREE.MathUtils.degToRad(HU.seal.rot[i] ?? 0));
+    g.globalCompositeOperation = 'source-over';
+    g.strokeStyle = g.fillStyle = DS.ink;
+    g.lineWidth = c * 0.075;
+    g.beginPath();
+    g.arc(0, 0, c * 0.4, 0, Math.PI * 2);
+    g.stroke();
+    g.font = `800 ${Math.round(c * (m >= 10 ? 0.27 : 0.33))}px ${SEAL_FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(`${m}월`, 0, c * 0.02);
+    // 인주가 덜 묻은 자리 (결정적 — 스크린샷 고정)
+    g.globalCompositeOperation = 'destination-out';
+    let a = (m * 2654435761) >>> 0;
+    const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    for (let k = 0; k < 36; k++) {
+      g.globalAlpha = 0.35 + rnd() * 0.5;
+      g.beginPath();
+      g.arc((rnd() - 0.5) * c * 0.9, (rnd() - 0.5) * c * 0.9, 0.6 + rnd() * c * 0.018, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  });
+}
 
 function doorMatrix(i, out = new THREE.Matrix4()) {
   const h = headingOfIndex(i);
@@ -116,6 +180,35 @@ export function createDoors(scene) {
     const k = (performance.now() - pulseAt) / 1000 / PU.dur;
     if (k >= 1 || k < 0) { pulseAt = -1; paintLit(); return; }
     paintLit(PU.peak * Math.sin(Math.PI * k));
+  }
+
+  // 배치 8 MAY: 문 인장 상태 — 0 없음 · 1 찍힘 대기(무대 안에서 찍힘 → 허브가 다시 그려질 때 찍히는 연출) · 2 찍히는 중 · 3 찍힘
+  const sealA = { value: new Float32Array(SECTOR_COUNT) };
+  const sealS = { value: new Float32Array(SECTOR_COUNT).fill(1) };
+  const sealState = new Uint8Array(SECTOR_COUNT);
+  const sealAt = new Float64Array(SECTOR_COUNT);
+  document.addEventListener('yof:stamp', (ev) => {
+    const i = CONFIG.layout.months.indexOf(ev.detail?.month);
+    if (i >= 0 && sealState[i] === 0) sealState[i] = 1;
+  });
+  document.addEventListener('yof:reset', () => {
+    sealState.fill(0);
+    sealA.value.fill(0);
+    sealS.value.fill(1);
+  });
+  function tickSeal() {
+    const now = performance.now();
+    const P = DS.press;
+    for (let i = 0; i < SECTOR_COUNT; i++) {
+      const st = sealState[i];
+      if (st === 1) { sealState[i] = 2; sealAt[i] = now; }
+      if (sealState[i] !== 2) continue;
+      const k = Math.min(1, Math.max(0, (now - sealAt[i]) / 1000 / P.dur));
+      const e = 1 - (1 - k) ** 3;                         // 빠르게 눌렸다가 자리 잡음
+      sealA.value[i] = Math.min(1, k * 2.5);
+      sealS.value[i] = P.from + (1 - P.from) * e;
+      if (k >= 1) { sealState[i] = 3; sealA.value[i] = 1; sealS.value[i] = 1; }
+    }
   }
 
   // 배치 7 d5: 문 고르기용 보이지 않는 상자 (씬에 넣지 않음 → draw 0). glb 로드 전에도 클릭됨
@@ -230,6 +323,46 @@ export function createDoors(scene) {
     halo.raycast = () => {};
     group.add(halo);
 
+    // 배치 8 MAY: 박공 앞면 인장 8장 = 메시 1개 (아틀라스 4 × 2, 문 번호 aDoor, 눌림 배율 중심 aCenter)
+    {
+      const canvas = document.createElement('canvas');
+      canvas.width = DS.cell * 4;
+      canvas.height = DS.cell * 2;
+      drawSealAtlas(canvas);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      document.fonts?.ready.then(() => { drawSealAtlas(canvas); tex.needsUpdate = true; });
+      const ctr = new THREE.Vector3();
+      const sealGeos = doorM.map((m, i) => {
+        const g = new THREE.PlaneGeometry(DS.size, DS.size);
+        const uv = g.attributes.uv;
+        const col = i % 4, row = Math.floor(i / 4);
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, (col + uv.getX(k)) / 4, 1 - (row + 1 - uv.getY(k)) / 2);
+        g.translate(0, DS.y, DS.z);
+        g.applyMatrix4(m);
+        g.deleteAttribute('normal');
+        ctr.set(0, DS.y, DS.z).applyMatrix4(m);
+        const c = new Float32Array(g.attributes.position.count * 3);
+        for (let k = 0; k < c.length; k += 3) { c[k] = ctr.x; c[k + 1] = ctr.y; c[k + 2] = ctr.z; }
+        g.setAttribute('aCenter', new THREE.BufferAttribute(c, 3));
+        return tagDoor(g, i);
+      });
+      const sealMat = new THREE.ShaderMaterial({
+        vertexShader: SEAL_VERT, fragmentShader: SEAL_FRAG,
+        uniforms: { map: { value: tex }, uSealA: sealA, uSealS: sealS },
+        transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
+      mats.push(sealMat);
+      const seal = new THREE.Mesh(mergeGeometries(sealGeos, false), sealMat);
+      sealGeos.forEach((g) => g.dispose());
+      seal.name = 'hub_door_seals';
+      seal.matrixAutoUpdate = false;
+      seal.renderOrder = 1;
+      seal.raycast = () => {};
+      group.add(seal);
+    }
+
     // 문짝: 재질마다 InstancedMesh 하나 (8개)
     leaves = leafParts.map(({ geo, material }) => {
       const im = new THREE.InstancedMesh(geo, material, SECTOR_COUNT);
@@ -247,6 +380,7 @@ export function createDoors(scene) {
   /** open[i] = 0(평소 틈) .. 1(다 열림). 바뀐 문만 행렬 갱신 + 호버 펄스 진행 (허브 매 프레임) */
   function update(open) {
     tickPulse();
+    tickSeal();
     if (!leaves.length) return;
     let dirty = false;
     for (let i = 0; i < SECTOR_COUNT; i++) {
