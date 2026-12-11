@@ -15,7 +15,7 @@ import {
   fieldSpots, fieldMatrices,
 } from './_tree.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { buildCrack, patchFromTint, sub01 } from './m09/fx.js';
+import { buildCrack, crackBurst, patchFromTint, sub01 } from './m09/fx.js';
 
 export const month = 9;
 export const assets = ['models/m03_seed.glb'];
@@ -40,8 +40,16 @@ export async function load(ctx) {
   // ---------- 메마름 (0..1) — 땅·풀·새싹·균열이 같은 값 하나를 봄 ----------
   const dryU = { value: 0 };
 
+  // ---------- TSP Art (#31): 땅 전체 원판의 점 → 밭 가운데(0번)에서 시작하는 한붓 경로 = 땅의 균열 (stages/m09/fx.js — 10월 착지도 같은 균열) ----------
+  //   배치 7 b1: 첫 구간이 카메라 쪽(CK.aim) · 해 쪽 입술 밝게(키 빛 방향) · 마른 후광 = 땅 셰이더가 거리장으로 (아래 patchFade)
+  const { mesh: crack, openU, total, headAt, haloField } = buildCrack(THREE, { H, fieldR: land.fieldR, CK, widthU: dryU, sun: st.lights.key.position });
+  scene.add(crack);
+  const openAt = (k) => CK.start + (total - CK.start) * Math.pow(k, CK.grow);   // 메마름 k(0..1) → 갈라진 길이
+  const HL = CK.halo;
+  const halo = haloField(HL.res, HL.w[1] + 0.2);
+
   // 땅 색 바램: 공용 땅 재질에 셰이더 고리만 담 (공용 _land.js 수정 없음). 회색빛 먼지색 쪽으로, 멀수록 조금 덜
-  patchFade(land.mesh.material, 'm09-fade-land', FD.amount, 0);
+  patchFade(land.mesh.material, 'm09-fade-land', FD.amount, 0, halo);
   const grass = scene.getObjectByName('stage_tufts_0');           // 둘레 마른 황금 풀 (ring 층) — 바래고 주저앉음
   if (grass) patchFade(grass.material, 'm09-fade-grass', FD.grassAmount, FD.grassFlat);
   // 둘레 풀·먼 나무 왕관: 6월 초록 → 9월 황금 (그루마다 흔들림은 그대로, 색조만)
@@ -51,11 +59,12 @@ export async function load(ctx) {
     patchFromTint(THREE, scene.getObjectByName('stage_tree_crowns')?.material, { fromColors: FROM.trees.crowns, toColors: NOW.trees.crowns, uFrom: fromU, key: 'm09-from-crowns' });
   }
 
-  function patchFade(mat, key, amount, flat) {
+  function patchFade(mat, key, amount, flat, hf = null) {
     const prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh, r) => {
       prev?.call(mat, sh, r);
       sh.uniforms.uM09Dry = dryU;
+      if (hf) { sh.uniforms.uM09Halo = { value: hf.texture }; sh.uniforms.uM09Open = openU; }
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform float uM09Dry;
@@ -70,8 +79,16 @@ export async function load(ctx) {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uM09Dry;
+          ${hf ? 'uniform sampler2D uM09Halo;\nuniform float uM09Open;' : ''}
           varying vec2 vM09XZ;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
+          ${hf ? `
+          // 마른 후광 (배치 7 b1): 갈라진 데(누적 길이 s ≤ 갈라진 길이)에서 HL.w m 안 땅이 먼저 바램 — 머리 쪽 tip m 동안 차오름
+          vec2 m09hs = texture(uM09Halo, vM09XZ / ${fx(2 * hf.R)} + 0.5).rg;
+          float m09hw = mix(${fx(HL.w[0])}, ${fx(HL.w[1])}, uM09Dry);
+          float m09ho = 1.0 - smoothstep(uM09Open - ${fx(HL.tip)}, uM09Open + 0.2, m09hs.x);
+          float m09h = m09ho * (1.0 - smoothstep(m09hw * ${fx(HL.core)}, m09hw, m09hs.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor(THREE, HL.color)}, m09h * ${fx(HL.amount)} * (1.0 - ${fx(HL.endFade)} * uM09Dry));` : ''}
           float m09f = uM09Dry * ${fx(amount)} * mix(1.0, 0.35, smoothstep(${fx(FD.far[0])}, ${fx(FD.far[1])}, length(vM09XZ)));
           float m09l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(m09l), ${glslColor(THREE, FD.dust)}, 0.6), m09f);`);
@@ -84,6 +101,7 @@ export async function load(ctx) {
   // ---------- 밭 새싹 (3월 새싹 모델 stage2를 굳혀 InstancedMesh 1개) — 마름 → 쓰러짐 → 사라짐은 셰이더가 dryU 하나로 ----------
   //   착지 변화: riseU 0 → 1 동안 밭 가운데부터 땅에서 돋아남 (aOff 차례 그대로)
   const riseU = { value: 0 };
+  const sproutExtra = [];
   const seed = await loadSeed(ctx);
   const sproutSrc = seed.getObjectByName('m03_sprout');
   const sprouts = sproutSrc ? buildSprouts(sproutSrc) : null;   // 씨앗 본체는 장면에 넣지 않음 (그리지 않으니 GPU 자원 없음)
@@ -96,7 +114,7 @@ export async function load(ctx) {
     if (mat.emissive) { mat.emissive.copy(mat.color); mat.emissiveIntensity = SP.emissive; }
     const im = new THREE.InstancedMesh(geo, mat, SP.count);
     im.name = 'm09_field_sprouts';
-    im.receiveShadow = true;            // 그림자는 안 냄 (깊이 재질에는 쓰러짐이 없음)
+    im.receiveShadow = true;            // 그림자 = 아래 깊이 재질 (SP.shadow — 배치 7 b1)
     im.raycast = () => {};
     const F = land.state.furrow, R = land.fieldR * 1.15;
     const r = mulberry32(SP.seed);
@@ -121,35 +139,38 @@ export async function load(ctx) {
     im.instanceMatrix.needsUpdate = true;
     im.instanceColor.needsUpdate = true;
     im.computeBoundingSphere();
+    // 정점 고리 (본 재질 + 그림자 깊이 재질이 같이 씀 — 배치 7 b1: 새싹 그림자). 깊이 재질엔 beginnormal이 없어서 변수는 begin_vertex 앞에서
+    const head = `
+      uniform float uM09Dry;
+      uniform float uM09Rise;
+      attribute float aOff;
+      varying float vW;
+      varying float vF;
+      float m09p() { return clamp((uM09Dry - aOff) / ${fx(SP.span)}, 0.0, 1.0); }
+      vec3 m09fall(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }`;
+    const vars = `
+      float m09pp = m09p();
+      float m09w = smoothstep(0.0, ${fx(SP.wither)}, m09pp);
+      float m09fa = smoothstep(${fx(SP.wither)}, ${fx(SP.fall)}, m09pp);
+      float m09g = smoothstep(${fx(SP.fall)}, 1.0, m09pp);`;
+    const body = `
+      float m09r = smoothstep(0.0, 1.0, clamp((uM09Rise - aOff / ${fx(1 - SP.span)} * ${fx(IN.sproutStagger)}) / ${fx(1 - IN.sproutStagger)}, 0.0, 1.0));
+      transformed *= max(m09r, 0.0001);                           // 돋아남 (착지 변화)
+      float m09hy = clamp(transformed.y / (${fx(top)} * max(m09r, 0.0001)), 0.0, 1.0);
+      transformed.y *= 1.0 - 0.25 * m09w * m09hy;                 // 처짐
+      transformed.xz *= 1.0 + 0.18 * m09w * m09hy;
+      transformed = m09fall(transformed, m09fa * ${fx(SP.fallAngle)});   // 쓰러짐 (포기마다 방향 = 인스턴스 회전)
+      transformed *= max(1.0 - m09g, 0.0001);                     // 가라앉아 사라짐
+      transformed.y -= 0.04 * m09g;
+      vW = m09w; vF = m09fa;`;
+    const uni = (sh) => { sh.uniforms.uM09Dry = dryU; sh.uniforms.uM09Rise = riseU; };
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uM09Dry = dryU;
-      sh.uniforms.uM09Rise = riseU;
-      const head = `
-        uniform float uM09Dry;
-        uniform float uM09Rise;
-        attribute float aOff;
-        varying float vW;
-        varying float vF;
-        float m09p() { return clamp((uM09Dry - aOff) / ${fx(SP.span)}, 0.0, 1.0); }
-        vec3 m09fall(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }`;
+      uni(sh);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>${head}`)
-        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-          float m09pp = m09p();
-          float m09w = smoothstep(0.0, ${fx(SP.wither)}, m09pp);
-          float m09fa = smoothstep(${fx(SP.wither)}, ${fx(SP.fall)}, m09pp);
-          float m09g = smoothstep(${fx(SP.fall)}, 1.0, m09pp);
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>${vars}
           objectNormal = m09fall(objectNormal, m09fa * ${fx(SP.fallAngle)});`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          float m09r = smoothstep(0.0, 1.0, clamp((uM09Rise - aOff / ${fx(1 - SP.span)} * ${fx(IN.sproutStagger)}) / ${fx(1 - IN.sproutStagger)}, 0.0, 1.0));
-          transformed *= max(m09r, 0.0001);                           // 돋아남 (착지 변화)
-          float m09hy = clamp(transformed.y / (${fx(top)} * max(m09r, 0.0001)), 0.0, 1.0);
-          transformed.y *= 1.0 - 0.25 * m09w * m09hy;                 // 처짐
-          transformed.xz *= 1.0 + 0.18 * m09w * m09hy;
-          transformed = m09fall(transformed, m09fa * ${fx(SP.fallAngle)});   // 쓰러짐 (포기마다 방향 = 인스턴스 회전)
-          transformed *= max(1.0 - m09g, 0.0001);                     // 가라앉아 사라짐
-          transformed.y -= 0.04 * m09g;
-          vW = m09w; vF = m09fa;`);
+        .replace('#include <begin_vertex>', `#include <begin_vertex>${body}`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           varying float vW;
@@ -160,6 +181,20 @@ export async function load(ctx) {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           totalEmissiveRadiance *= 1.0 - vW;`);
     };
+    if (SP.shadow) {                    // 긴 저녁 그림자 — 깊이 재질도 같은 돋아남·마름·쓰러짐 (장면 추적기가 못 봄 → dispose 직접)
+      const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      dm.onBeforeCompile = (sh) => {
+        uni(sh);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', `#include <common>${head}`)
+          .replace('#include <begin_vertex>', `${vars}
+          #include <begin_vertex>${body}`);
+      };
+      dm.customProgramCacheKey = () => 'm09-sprouts-depth';
+      im.customDepthMaterial = dm;
+      im.castShadow = true;
+      sproutExtra.push(dm);
+    }
     mat.customProgramCacheKey = () => 'm09-sprouts';
     return im;
   }
@@ -309,10 +344,12 @@ export async function load(ctx) {
     };
   }
 
-  // ---------- TSP Art (#31): 땅 전체 원판의 점 → 밭 가운데(0번)에서 시작하는 한붓 경로 = 땅의 균열 (stages/m09/fx.js — 10월 착지도 같은 균열) ----------
-  const { mesh: crack, openU, total } = buildCrack(THREE, { H, fieldR: land.fieldR, CK, widthU: dryU });
-  scene.add(crack);
-  const openAt = (k) => CK.start + (total - CK.start) * Math.pow(k, CK.grow);   // 메마름 k(0..1) → 갈라진 길이
+
+  // ---------- 균열 머리 먼지 + 짧은 빛 (배치 7 b1 — 클릭마다, Points 1개) ----------
+  const burst = crackBurst(THREE, S.burst);
+  scene.add(burst.points);
+  const headP = new THREE.Vector3(), dbs = new THREE.Vector2();
+  let clock = 0, followSlot = -1;
 
   // ---------- 바람결 선 (분위기 — Flow Field): v = 바람 + 땅 높이의 회전(∂H/∂z, −∂H/∂x) → 언덕을 등고선 따라 휘감음 ----------
   const flow = buildFlow();
@@ -443,6 +480,7 @@ export async function load(ctx) {
     if (clicks >= DR.levels) return;
     clicks++;
     ctx.ui.setHint(`땅이 갈라집니다 (${clicks} / ${DR.levels})`);
+    followSlot = burst.fire(headAt(openU.value, headP), clock);   // 지금 균열 머리에서 먼지 · 빛은 번지는 머리를 따라감
   }
 
   /** 물러나기 단계 n의 시점 — 거리는 기하 보간(처음엔 조금씩, 뒤로 갈수록 크게), 높이·시선은 같은 곡선으로 */
@@ -484,6 +522,9 @@ export async function load(ctx) {
     update(dt, t) {
       const end = ctx.perf.time('m09');
       flow.time.value = t;
+      clock += dt;
+      ctx.renderer.getDrawingBufferSize(dbs);
+      burst.update(clock, dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2)), scene.fog);
       if (!introShown) {
         intro.update(dt);
         applyIntro(intro.k);
@@ -494,10 +535,12 @@ export async function load(ctx) {
         const i = Math.floor(lv), k = (i + smooth01(lv - i)) / DR.levels;   // 단계마다 천천히 출발해 천천히 멈춤
         dryU.value = k;
         openU.value = openAt(k);
+        if (followSlot >= 0) burst.follow(followSlot, headAt(openU.value, headP));
         if (!stamped && lv >= DR.levels) {                // 마지막 단계가 다 번진 순간
           stamped = true;
           ctx.ui.setHint(`땅이 다 말랐습니다. (${DR.levels} / ${DR.levels})`);
-          if (alive) ctx.ui.stamp();
+          // 도장 = 'yof:stamp' → 공용 stampBeat(createPost). 이미 도장 있는 재방문이면 이벤트가 안 나가니 장면 보상만 직접
+          if (alive && !ctx.ui.stamp()) st.post?.beat();
         }
       }
       retreat();
@@ -528,6 +571,8 @@ export async function load(ctx) {
     dispose() {
       alive = false;
       summer.extra.forEach((m) => m.dispose());   // 그림자 깊이 재질 (장면 추적기가 못 봄)
+      sproutExtra.forEach((m) => m.dispose());
+      halo.texture.dispose();                     // 땅 셰이더 유니폼 텍스처 (재질 uniforms 밖 — 추적기가 못 봄)
       st.dispose();
     },
   };
