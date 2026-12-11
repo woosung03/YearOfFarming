@@ -87,16 +87,25 @@
     },
     async 11(shot) {
       await land(11);
-      // 배치 8: 끌어서 세 줄 긋기 (칸 열 1·4 세로, 칸 줄 3 가로) — draw.preset과 다른 무늬도 보이게
-      const A = Y().config.stages[11].area, cx = (i) => A.x0 + (i + 0.5) * A.cell, cz = (j) => A.z0 + (j + 0.5) * A.cell;
-      const z0 = A.z0 + 0.3, z1 = A.z0 + A.rows * A.cell - 0.3, x0 = A.x0 + 0.3, x1 = A.x0 + A.cols * A.cell - 0.3;
-      const strokes = [[[cx(1), 0, z1], [cx(1), 0, z0]], [[x0, 0, cz(3)], [x1, 0, cz(3)]], [[cx(6), 0, z0], [cx(6), 0, z1]]];
-      for (const [a, b] of strokes) {
-        const pa = at(11, a), pb = at(11, b);
-        Y().pointer('down', pa[0], pa[1], 1);
-        for (let k = 1; k <= 6; k++) Y().pointer('move', pa[0] + (pb[0] - pa[0]) * k / 6, pa[1] + (pb[1] - pa[1]) * k / 6, 1);
-        Y().pointer('up', pb[0], pb[1], 0);
-        await Y().advance(0.7);
+      // 배치 8: 마우스 길 그대로 세 획 (물결 가로 · 고리 · 대각선) — 프레임마다 조금씩 끌기 = 사람 손처럼, 둘째 획 도중 한 장
+      const A = Y().config.stages[11].area, W = A.cols * A.cell, H = A.rows * A.cell;
+      const X = (u) => A.x0 + u * W, Z = (v) => A.z0 + v * H;
+      const curve = (f, n) => Array.from({ length: n + 1 }, (_, k) => f(k / n));
+      const strokes = [
+        curve((u) => [X(-0.03 + u * 1.06), 0, Z(0.3 + 0.18 * Math.sin(u * 7))], 40),
+        curve((u) => [X(0.55 + 0.22 * Math.cos(u * 5.2)), 0, Z(0.55 + 0.3 * Math.sin(u * 5.2))], 40),
+        curve((u) => [X(0.05 + u * 0.4), 0, Z(1.02 - u * 1.04)], 30),
+      ];
+      for (const [si, pts] of strokes.entries()) {
+        const sc = pts.map((p) => at(11, p));
+        Y().pointer('down', sc[0][0], sc[0][1], 1);
+        for (let k = 1; k < sc.length; k++) {
+          Y().pointer('move', sc[k][0], sc[k][1], 1);
+          await Y().advance(0.03);
+          if (si === 1 && k === 28) await shot('draw');
+        }
+        Y().pointer('up', sc[sc.length - 1][0], sc[sc.length - 1][1], 0);
+        await Y().advance(0.5);
       }
       await Y().until(() => P(11).tau >= P(11).TOTAL / 2, { max: 60 });
       await shot('mid');
