@@ -149,7 +149,7 @@ export async function load(ctx) {
     g.setAttribute('aTop', new THREE.BufferAttribute(top, 1));
     g.setIndex(idx);
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, soilFaceMaterial(THREE, F, ghostSegs.length));
+    const m = new THREE.Mesh(g, soilFaceMaterial(THREE, F, ghostSegs.length, S.wet.n));
     m.name = 'm03_face';
     return m;
   }
@@ -160,6 +160,13 @@ export async function load(ctx) {
   FU.uGhostW.value = GH.width;
   FU.uGhostWave.value = GH.wave;
   FU.uGhostColor.value.set(GH.color);
+  // (배치 8) 물기 번짐 셰이더 값
+  const WT = S.wet, NW = FU.uWetPts.value.length;
+  FU.uWetDark.value = WT.dark;
+  FU.uWetTint.value.fromArray(WT.tint);
+  FU.uWetNoise.value = WT.noise;
+  FU.uWetEdge.value = WT.edge;
+  FU.uWetRim.value = WT.rim;
 
   // ---------- 씨앗 (1학기 공용 _tree.js — 메시 이름 m03_seed 유지) ----------
   const seed = await loadSeed(ctx);
@@ -457,6 +464,70 @@ export async function load(ctx) {
     }
   }
 
+  // ---- (배치 8) 물기 번짐: 젖은 점 NW개가 뿌리 끝을 하나씩 맡아 따라감 (단면 셰이더 uWetPts — 무대 좌표 = 끝 + 이랑 x) ----
+  //   점마다 가까운(아직 다른 점이 맡지 않은) 끝을 every초마다 다시 고름. jump보다 멀면 따라가지 않고 그 자리 젖은 자국으로 남음 →
+  //   남은 점이 없을 때만 가장 오래 남은 자국을 거둬(세기 → 0) 새 끝으로. 다 자란 뒤엔 그대로 (젖은 자국이 남음)
+  const wX = new Float32Array(NW), wY = new Float32Array(NW), wR = new Float32Array(NW), wA = new Float32Array(NW), wAge = new Float32Array(NW);
+  const wTip = new Int32Array(NW).fill(-1), wOn = new Uint8Array(NW), wGo = new Uint8Array(NW);   // 맡은 끝 (−1 = 없음) · 쓰는 점 · 거두는 중
+  const claimed = new Uint8Array(RT.segs.length);
+  let wetClock = 0;
+  function retargetWet() {
+    if (!tipN) return;
+    claimed.fill(0, 0, tipN);
+    const jump2 = WT.jump * WT.jump;
+    for (let k = 0; k < NW; k++) {
+      if (!wOn[k] || wGo[k]) { wTip[k] = -1; continue; }
+      let best = jump2, bi = -1;
+      for (let t = 0; t < tipN; t++) {
+        if (claimed[t]) continue;
+        const dx = tipXY[t * 2] + px - wX[k], dy = tipXY[t * 2 + 1] - wY[k], d2 = dx * dx + dy * dy;
+        if (d2 < best) { best = d2; bi = t; }
+      }
+      wTip[k] = bi;                              // 없으면 −1 = 그 자리 젖은 자국으로 남음
+      if (bi >= 0) claimed[bi] = 1;
+    }
+    // 아직 아무 점도 맡지 않은 끝 → 빈 점에 (끝 목록을 고르게 건너뛰며). 빈 점이 없으면 가장 오래 남은 자국 하나를 거둠
+    let free = 0;
+    for (let t = 0; t < tipN; t++) if (!claimed[t]) free++;
+    if (!free) return;
+    const stride = Math.max(1, Math.floor(free / NW));
+    let seen = 0;
+    for (let t = 0; t < tipN; t++) {
+      if (claimed[t] || (seen++ % stride)) continue;
+      let k = wOn.indexOf(0);
+      if (k < 0) {
+        let old = -1, oa = -1;
+        for (let j = 0; j < NW; j++) if (wTip[j] < 0 && !wGo[j] && wAge[j] > oa) { oa = wAge[j]; old = j; }
+        if (old >= 0) wGo[old] = 1;
+        break;
+      }
+      wOn[k] = 1; wGo[k] = 0; wTip[k] = t; claimed[t] = 1;
+      wX[k] = tipXY[t * 2] + px; wY[k] = tipXY[t * 2 + 1];
+      wR[k] = WT.r[0]; wA[k] = 0; wAge[k] = 0;
+    }
+  }
+  function stepWet(dt) {
+    if (!done) {
+      wetClock -= dt;
+      if (wetClock <= 0) { wetClock = WT.every; retargetWet(); }
+    }
+    const kf = 1 - Math.exp(-WT.follow * dt);
+    for (let k = 0; k < NW; k++) {
+      const U4 = FU.uWetPts.value[k];
+      if (!wOn[k]) { U4.w = 0; continue; }
+      const t = wTip[k];
+      if (t >= 0 && t < tipN && !done) { wX[k] += (tipXY[t * 2] + px - wX[k]) * kf; wY[k] += (tipXY[t * 2 + 1] - wY[k]) * kf; }
+      wAge[k] += dt;
+      if (wGo[k]) {
+        wA[k] = Math.max(0, wA[k] - dt / WT.fadeIn);
+        if (wA[k] <= 0) { wOn[k] = 0; wGo[k] = 0; wTip[k] = -1; }
+      } else wA[k] = Math.min(1, wA[k] + dt / WT.fadeIn);
+      wR[k] = WT.r[0] + (WT.r[1] - WT.r[0]) * easeOutCubic(clamp01(wAge[k] / WT.grow));
+      U4.set(wX[k], wY[k], wR[k], wA[k]);
+    }
+    FU.uWetSeed.value.set(WT.seedR[0] + (WT.seedR[1] - WT.seedR[0]) * easeOutCubic(growP / G), clamp01(growP * 2));
+  }
+
   function stepWater(dt, t, count, pull) {
     const ct = t * W.curlTime;
     for (let i = 0; i < count; i++) {
@@ -598,6 +669,7 @@ export async function load(ctx) {
         if (tipClock <= 0) { tipClock = 1 / 3; updateTipGrid(); }
         const gi = Math.min(G, Math.ceil(growP));
         stepWater(dt, t, W.counts[gi], growing ? W.pull[gi] : 0);
+        if (growP > 0) stepWet(dt);
       }
       end();
     },
