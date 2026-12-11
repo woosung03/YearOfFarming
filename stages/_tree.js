@@ -245,8 +245,6 @@ export function createLeaves(THREE, cfg, { capacity, material }) {
   const col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
   const q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  let seed = 1;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const api = {
     mesh,
     /** tint 0 = fresh, 0.5 = dry, 1 = dead */
@@ -258,7 +256,8 @@ export function createLeaves(THREE, cfg, { capacity, material }) {
       m.compose(pos, q, s);
       mesh.setMatrixAt(i, m);
       if (tint <= 0.5) col.copy(fresh).lerp(dry, tint * 2); else col.copy(dry).lerp(dead, (tint - 0.5) * 2);
-      const j = (rand() - 0.5) * cfg.leaf.jitter;
+      const hj = Math.sin((i + 1) * 12.9898) * 43758.5453;   // (배치 7 MAY) 잎 i마다 같은 흔들림 — 다시 써도 색이 깜빡이지 않게
+      const j = (hj - Math.floor(hj) - 0.5) * cfg.leaf.jitter;
       col.offsetHSL(0, 0, j);
       mesh.setColorAt(i, col);
     },
