@@ -509,6 +509,7 @@ export async function load(ctx) {
   // =====================================================================================
   // 11월 새 고랑 = 11월 무대와 같은 WFC 풀이·타일 (시드 고정 → 11월 끝과 같은 무늬), 다 솟은 뒤 모습 → 골부터 눈, 능선이 묻힘
   const tiles = furrowTiles(THREE, S11, land, furrowPlan(S11));
+  st.tracker.track(tiles.customDepthMaterial);     // 11월 고랑 그림자 깊이 재질 (배치 7 b2 — 장면 추적기가 못 봄)
   const TU = tiles.material.userData.u;
   TU.uTau.value = 1e4;
   TU.uSnowCol.value.set(SN.color);
