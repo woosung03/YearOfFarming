@@ -3,13 +3,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CONFIG } from './src/config.js';
-import { indexOfMonth } from './src/layout.js';
+import { indexOfMonth, headingOfIndex, polar, SECTOR_RAD } from './src/layout.js';
 import { createWorld } from './src/world.js';
 import { createSky } from './src/sky.js';
 import { createBarn } from './src/barn.js';
 import { createUI } from './src/ui.js';
 import { createIsland } from './src/hub/island.js';
-import { createDoors, doorLightColor } from './src/hub/doors.js';
+import { createDoors, stageHorizonColor } from './src/hub/doors.js';
+import { loadGLB } from './src/loader.js';
+import { LOADING } from './src/months.js';
 import { createStageHost } from './src/stage-host.js';
 import { createPerf } from './src/perf.js';
 import { createCameraDirector, STATE } from './src/camera.js';
@@ -44,10 +46,41 @@ const doors = createDoors(scene);
 const ui = createUI();
 const perf = createPerf(renderer, { show: PERF });
 
-// ---------- 엔딩 (design-ui — 사용자 2026-12-10 ★) ----------
-// 8번째 도장 → 다음에 마당(SELECT)에 멈춰 선 순간 시작: 12월 쪽으로 돌고, 하늘이 금빛 새벽으로, 문구 + 처음으로(R)
+// ---------- 첫 로딩 게이트 (배치 7 d1) ----------
+// Three CDN·애드온은 모듈 그래프라 여기 오면 이미 받음(1칸). 허브 glb(헛간·문·팻말)·글꼴을 다 받아야 입구를 연다.
+// barn·doors·signs가 같은 경로를 loadGLB로 부르므로 캐시를 같이 씀. 실패 = 막에 안내 + 다시 시도(새로고침).
+let booted = false;
+{
+  const jobs = [
+    loadGLB(CONFIG.barnModel.path),
+    loadGLB(CONFIG.door.path),
+    loadGLB(CONFIG.signs.path),
+    document.fonts?.ready ?? Promise.resolve(),
+  ];
+  const total = jobs.length + 1;
+  let done = 1;
+  ui.gateProgress(done / total);
+  jobs.forEach((j) => j.then(() => ui.gateProgress(++done / total), () => {}));
+  Promise.all(jobs).then(() => {
+    booted = true;
+    ui.gateDone(SHOT);
+  }, (err) => {
+    console.error('[gate] hub assets failed', err);
+    ui.gateFail();
+  });
+}
+
+// ---------- 엔딩 (design-ui — 사용자 2026-12-10 ★ · 배치 7 d3 연출) ----------
+// 8번째 도장 → 다음에 마당(SELECT)에 멈춰 선 순간 시작:
+//   높은 3/4 부감으로 곡선 이동(12월 쪽) → 문빛 3→12월 순차 점등 → 금빛 새벽(sky.override) → 도장 8칸 순차 펄스 → 문구 + 처음으로(R)
+// 카메라는 camera.js를 건드리지 않고 여기서 직접 놓음 (엔딩 중 director는 SELECT 정지 — 입력은 R만). 처음으로 = director.jump(ENTRY)
 const EN = CONFIG.ending;
-const ending = { pending: false, active: false, t: 0, shown: false };
+const ES = CONFIG.hubUi.ending;
+const ending = { pending: false, active: false, t: 0, shown: false, blend: 0, from: null, to: null };
+const _lit = new Float32Array(CONFIG.layout.months.length);
+const _ePos = new THREE.Vector3();
+const _eLook = new THREE.Vector3();
+const smoother = (k) => k * k * k * (k * (6 * k - 15) + 10);
 function startEnding() {
   ending.pending = false;
   ending.active = true;
@@ -55,19 +88,55 @@ function startEnding() {
   ending.shown = false;
   ui.hideHint();
   ui.hideSummary();
-  director.rotateTo(indexOfMonth(EN.month));
+  world.setHover(-1);
+  world.setHighlight(-1);
+  doors.setHover(-1);
+  canvas.style.cursor = '';
+  // 출발 = 지금 SELECT 포즈, 도착 = 12월 heading에서 가장 짧은 쪽으로 돈 높은 부감 (hOff만큼 비스듬히 = 3/4)
+  const h0 = director.blend * SECTOR_RAD;
+  let h1 = headingOfIndex(indexOfMonth(EN.month));
+  h1 = h0 + Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0));
+  ending.from = { h: h0, s: -C.select.back, y: C.select.y, ls: C.select.lookR, ly: 0 };
+  ending.to = { h: h1 + ES.cam.hOff, s: ES.cam.s, y: ES.cam.y, ls: ES.cam.ls, ly: ES.cam.ly };
+  ending.h1 = h1;
+  ending.blend = director.blend;
+  ending.pulsed = false;
 }
 function updateEnding(dt) {
-  if (ending.pending && !ending.active && director.state === STATE.SELECT && !director.busy()) startEnding();
+  if (ending.pending && !ending.active && booted && director.state === STATE.SELECT && !director.busy()) startEnding();
   if (!ending.active) return;
   ending.t += dt;
-  const k = THREE.MathUtils.smoothstep(ending.t, 0, EN.rise);
-  sky.override({ ...EN.sky, weight: k });
-  if (!ending.shown && ending.t >= EN.textDelay) { ending.shown = true; ui.showEnding(); }
+  const t = ending.t;
+  // 카메라: 포즈 보간(smoother) + 가운데서 lift만큼 더 오름
+  const k = smoother(Math.min(1, t / ES.cam.dur));
+  const a = ending.from, b = ending.to;
+  const p = {};
+  for (const key of ['h', 's', 'y', 'ls', 'ly']) p[key] = a[key] + (b[key] - a[key]) * k;
+  p.y += ES.cam.lift * Math.sin(Math.PI * k);
+  polar(p.h, p.s, p.y, _ePos);
+  polar(p.h, p.ls, p.ly, _eLook);
+  camera.position.copy(_ePos);
+  camera.lookAt(_eLook);
+  // 하늘·구름·조명이 보는 방향 = 12월 쪽으로 (hOff 빼고)
+  ending.blend = (a.h + (ending.h1 - a.h) * k) / SECTOR_RAD;
+  // 문빛: 전부 낮췄다가 3월부터 하나씩 켜짐
+  const D = ES.doors;
+  const dim = 1 + (D.dim - 1) * THREE.MathUtils.smoothstep(t, D.dimAt, D.dimAt + D.dimDur);
+  for (let i = 0; i < _lit.length; i++) {
+    const t0 = D.start + i * D.step;
+    const up = THREE.MathUtils.smoothstep(t, t0, t0 + D.rampDur);
+    const settle = THREE.MathUtils.smoothstep(t, t0 + D.rampDur, t0 + D.rampDur * 3);
+    _lit[i] = up <= 0 ? dim : THREE.MathUtils.lerp(dim, THREE.MathUtils.lerp(D.peak, D.hold, settle), up);
+  }
+  doors.setLit(_lit);
+  sky.override({ ...EN.sky, weight: THREE.MathUtils.smoothstep(t, ES.dawnAt, ES.dawnAt + EN.rise) });
+  if (!ending.pulsed && t >= ES.stamps.start) { ending.pulsed = true; ui.pulseStamps(0, ES.stamps.step); }
+  if (!ending.shown && t >= EN.textDelay) { ending.shown = true; ui.showEnding(); }
 }
 function restart() {
   ending.pending = ending.active = ending.shown = false;
   sky.override(null);
+  doors.setLit(null);
   ui.hideEnding();
   ui.resetStamps();
   director.jump(STATE.ENTRY);
@@ -95,7 +164,10 @@ director = createCameraDirector({
     loadStage: (index) => host.load(index),
     showStage: (index) => host.show(index),
     hideStage: () => host.hide(),
-    onLoadFail() { ui.toast('이 달을 불러오지 못했어요. Enter로 다시 들어가 보세요'); },
+    // 배치 7 A11 + §12-2 로딩 B: 안내 + 같은 자리에 "다시 시도" — 누르면 마당으로 돌아온 뒤 그 달로 다시 내려감
+    onLoadFail(index) {
+      ui.toast(LOADING.stageFail, 3200, { label: LOADING.retry, run: () => { retryIndex = index; } });
+    },
     onLanded(index) {
       ui.showCard(CONFIG.layout.months[index]);
       host.enter();
@@ -114,9 +186,19 @@ ui.onBack(() => director.rise());
 ui.onStamp((_m, n) => { if (n >= CONFIG.layout.months.length) ending.pending = true; });
 ui.onRestart(restart);
 
+// 로드 실패 뒤 "다시 시도": SELECT에 멈추면 그 달로 (돌아가서) 내려감
+let retryIndex = -1;
+function updateRetry() {
+  if (retryIndex < 0 || ending.active || ending.pending) { retryIndex = -1; return; }
+  if (director.state !== STATE.SELECT || director.busy()) return;
+  const i = retryIndex;
+  retryIndex = -1;
+  director.rotateTo(i, true);
+}
+
 // ---------- 입력 ----------
 function enter() {
-  if (director.state !== STATE.ENTRY) return;
+  if (director.state !== STATE.ENTRY || !booted) return;
   ui.fadeEntry();
   director.startIntro();
   setTimeout(() => ui.hideEntry(), 1500);
@@ -159,10 +241,29 @@ function setNdc(ev) {
   ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
 }
 
+// 배치 7 d5: 문(보이지 않는 고르기 상자)도 pick 대상. 헛간은 자식 메시 userData가 비어 있을 수 있어 부모 쪽으로 올라가며 찾음
 function pickSelect() {
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObjects([...world.sectors, barn.group], true);
-  return hits[0]?.object.userData ?? null;
+  const hits = raycaster.intersectObjects([...world.sectors, ...doors.pickers, barn.group], true);
+  for (let o = hits[0]?.object; o; o = o.parent) if (o.userData?.pick) return o.userData;
+  return null;
+}
+
+// 호버 (배치 7 d5): SELECT에서 멈춰 있을 때 포인터가 움직인 프레임에만 레이캐스트 → 커서 pointer + 밭·문 밝힘
+let hoverDirty = false;
+function updateHover() {
+  const live = director.state === STATE.SELECT && !ending.active && !ui.summaryOpen() && !down?.dragging && !director.busy();
+  if (!live) {
+    if (canvas.style.cursor) { canvas.style.cursor = ''; world.setHover(-1); doors.setHover(-1); }
+    return;
+  }
+  if (!hoverDirty) return;
+  hoverDirty = false;
+  const p = pickSelect();
+  const idx = p && (p.pick === 'sector' || p.pick === 'door') ? p.index : -1;
+  canvas.style.cursor = p ? 'pointer' : '';
+  world.setHover(idx);
+  doors.setHover(idx);
 }
 
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -177,6 +278,8 @@ canvas.addEventListener('pointerdown', (ev) => {
 });
 window.addEventListener('pointermove', (ev) => {
   setNdc(ev);
+  if (ev.target === canvas) hoverDirty = true;
+  else if (canvas.style.cursor) { canvas.style.cursor = ''; world.setHover(-1); doors.setHover(-1); }
   if (down && director.state === STATE.SELECT) {
     const dx = ev.clientX - down.x;
     if (!down.dragging && Math.abs(dx) > 6) down.dragging = director.dragStart();
@@ -191,7 +294,7 @@ window.addEventListener('pointerup', (ev) => {
     else if (director.state === STATE.SELECT) {
       const picked = pickSelect();
       if (picked?.pick === 'barn') ui.showSummary();
-      else if (picked?.pick === 'sector') director.rotateTo(picked.index, true);
+      else if (picked?.pick === 'sector' || picked?.pick === 'door') director.rotateTo(picked.index, true);
     }
     down = null;
   }
@@ -218,10 +321,30 @@ window.addEventListener('resize', () => {
   host.resize(window.innerWidth, window.innerHeight);
 });
 
-// 덮개 색 = 바라보는 달의 문빛 (지평선색 → 흰빛, 연속 인덱스로 보간 — 옆 달로 갈 때 색이 튀지 않게)
+// 덮개 색 (배치 7 d4) = 그 달 무대의 실제 지평선색: 무대가 보이면 그 무대 하늘 돔의 지금 지평선색(intro·달 연출 반영),
+// 아니면 바라보는 달 무대의 처음 지평선색(연속 인덱스 보간 — doors.js stageHorizonColor).
+// 덮개가 짙을 때 색 출처가 바뀌어도 튀지 않게 덮개가 짙을수록 천천히 따라감.
 const _veil = new THREE.Color();
-function veilColor(f) {
-  return `#${doorLightColor(f, _veil).getHexString()}`;
+const _veilTarget = new THREE.Color();
+let veilInit = false;
+const domeOf = new WeakMap();
+function liveHorizon(out) {
+  const st = host.active?.stage;
+  if (!st?.scene) return false;
+  if (!domeOf.has(st)) domeOf.set(st, st.scene.getObjectByName('stage_sky') ?? null);
+  const u = domeOf.get(st)?.material?.uniforms?.uHor?.value;
+  if (!u) return false;
+  out.copy(u);
+  return true;
+}
+function veilColor(dt, f, a) {
+  if (!liveHorizon(_veilTarget)) stageHorizonColor(f, _veilTarget);
+  if (!veilInit || a < 1e-3) { _veil.copy(_veilTarget); veilInit = true; }
+  else {
+    const rate = THREE.MathUtils.lerp(20, 2, THREE.MathUtils.smoothstep(a, 0.6, 1));
+    _veil.lerp(_veilTarget, 1 - Math.exp(-rate * dt));
+  }
+  return `#${_veil.getHexString()}`;
 }
 
 // ---------- 루프 ----------
@@ -230,18 +353,21 @@ timer.connect(document);   // 탭이 숨겨졌다 돌아올 때 dt 튐 방지
 function step(dt, t) {
   director.update(dt);
   updateEnding(dt);
-  ui.setVeil(director.veil, veilColor(director.blend));
-  ui.setLoading(director.waiting);
+  updateRetry();
+  updateHover();
+  const blend = ending.active ? ending.blend : director.blend;
+  ui.setVeil(director.veil, veilColor(dt, director.blend, director.veil));
+  ui.setLoading(director.waiting, CONFIG.layout.months[director.index]);
   if (controls.enabled) controls.update();
   if (host.active) {
     // 무대만 존재: 허브는 갱신도 그리기도 멈춤 (원칙 1)
     host.update(dt, t);
   } else {
     sky.setCameraHeight(camera.position.y);
-    sky.setBlend(director.blend, director.introMix);
-    barn.setBlend(director.blend);
+    sky.setBlend(blend, director.introMix);
+    barn.setBlend(blend);
     doors.update(director.doors);
-    island.update(dt, director.blend);
+    island.update(dt, sky.colors);
   }
 }
 /** 그리기만 — 무대면 'stage', 허브면 'hub' */
@@ -268,7 +394,8 @@ renderer.setAnimationLoop(FREEZE ? null : frame);
 if (SHOT) {
   if (!params.has('flow')) ui.hideEntry();   // ?shot&flow = 입구부터 실제 입력으로
   window.__yof = {
-    ready: true,
+    /** 첫 로딩 게이트(헛간·문·팻말 glb·글꼴)가 끝나야 true (배치 7 d1) */
+    get ready() { return booted; },
     config: CONFIG,
     /** 허브 씬 (진단용 — draw call 세기 등) */
     hubScene: scene,

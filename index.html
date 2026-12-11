@@ -41,10 +41,68 @@
 <body>
   <canvas id="scene"></canvas>
 
-  <!-- 허브 ↔ 무대 전환 덮개 (그 달 지평선 색) + 로드 대기 (design-camera §2 C안) -->
+  <!-- 인장 거친 가장자리·인주 얼룩 필터 (배치 7 d2, §12-2 도장 B) — ui.js sealSVG가 url(#…)로 씀 -->
+  <svg class="ui-defs" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <filter id="yof-seal-l" x="-12%" y="-12%" width="124%" height="124%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="4" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G" result="d"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="3" seed="9" result="b"/>
+        <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -2.6 0 0 0 2.15" result="m"/>
+        <feComposite in="d" in2="m" operator="in"/>
+      </filter>
+      <filter id="yof-seal-s" x="-12%" y="-12%" width="124%" height="124%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G" result="d"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="3" result="b"/>
+        <feColorMatrix in="b" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -2.2 0 0 0 1.95" result="m"/>
+        <feComposite in="d" in2="m" operator="in"/>
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- 첫 로딩 막 (배치 7 d1, §12-2 로딩 B): 모듈·glb가 다 오기 전엔 입구 대신 이것. 문구 기본값 = src/months.js LOADING (JS 전에도 보여야 해서 여기 한 번 더) -->
+  <div id="gate" class="ui-curtain show" role="status" aria-live="polite" data-timeout="25">
+    <svg class="ui-ring" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="26" class="track"/>
+      <circle cx="32" cy="32" r="26" class="arc"/>
+    </svg>
+    <div class="ui-curtain-text">
+      <p class="ui-curtain-kicker">한해 농사</p>
+      <p class="ui-curtain-title" id="gate-title">마당으로 가는 중</p>
+    </div>
+    <div class="ui-curtain-bar"><i id="gate-bar"></i></div>
+    <p class="ui-curtain-fail" id="gate-fail">불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.</p>
+    <button id="gate-retry" class="ui-btn-primary" type="button">다시 시도</button>
+  </div>
+  <noscript><div class="ui-curtain show fail" style="z-index: 80"><p class="ui-curtain-title">이 쇼룸은 JavaScript가 켜져 있어야 보입니다.</p></div></noscript>
+  <script>
+    // 첫 로딩 감시 (classic — 모듈 그래프(Three CDN)가 실패해도 돎): data-timeout 초 안에 main.js가 끝내지 못하면 실패 안내
+    (function () {
+      var g = document.getElementById('gate');
+      window.__yofGateFail = function () {
+        if (window.__yofBooted) return;
+        g.classList.add('fail');
+      };
+      document.getElementById('gate-retry').addEventListener('click', function () { location.reload(); });
+      setTimeout(window.__yofGateFail, (parseFloat(g.dataset.timeout) || 25) * 1000);
+    })();
+  </script>
+
+  <!-- 허브 ↔ 무대 전환 덮개 (그 달 무대 지평선 색) + 로드 대기 막 (design-camera §2 C안 · 배치 7 §12-2 로딩 B) -->
   <div id="veil" aria-hidden="true"></div>
   <div id="veil-clouds" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
-  <p id="loading" aria-hidden="true">…</p>
+  <div id="loading" class="ui-curtain" role="status" aria-live="polite">
+    <svg class="ui-ring" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="26" class="track"/>
+      <circle cx="32" cy="32" r="26" class="arc"/>
+    </svg>
+    <div class="ui-curtain-text">
+      <p class="ui-curtain-kicker" id="loading-month"></p>
+      <p class="ui-curtain-title" id="loading-title"></p>
+    </div>
+    <div class="ui-curtain-bar"><i id="loading-bar"></i></div>
+  </div>
 
   <!-- 입구 (design-ui) — 부제·안내 = src/months.js ENTRY -->
   <section id="entry" class="overlay">
@@ -58,25 +116,26 @@
   </section>
 
   <!-- SELECT 하단 안내 -->
-  <div id="hint">
+  <div id="hint" class="ui-frame ui-frame-s">
+    <p class="hint-month" id="hint-month"></p>
     <p id="hint-title"></p>
-    <p class="sub">Enter로 내려가기</p>
+    <p class="sub" id="hint-sub"></p>
   </div>
 
   <!-- 무대 카드 (FIELD) — 월 · 단계 / 키워드 / 손글씨 원문 / 설명 / 관람 / 알고리즘 하나 (design-ui §2 C안) -->
-  <aside id="card" class="ui-frame">
+  <aside id="card" class="ui-frame ui-frame-clip">
     <p class="card-head"><span id="card-month"></span> · <span id="card-stage"></span></p>
     <h2 id="card-keyword"></h2>
     <blockquote id="card-text"></blockquote>
     <p id="card-desc"></p>
     <p id="card-hint"></p>
     <p id="card-algo" class="card-algo"><b id="card-algo-name"></b> — <span id="card-algo-note"></span></p>
-    <button id="card-back" type="button">마당으로 (Esc)</button>
-    <div id="card-seal" class="ui-seal ui-card-seal" aria-hidden="true"><span>수확</span></div>
+    <button id="card-back" class="ui-btn-primary" type="button">마당으로 (Esc)</button>
+    <div id="card-seal" class="ui-card-seal" aria-hidden="true"></div>
   </aside>
 
   <!-- 수확 도장 8칸 -->
-  <ol id="stamps" aria-label="수확 도장"></ol>
+  <ol id="stamps" class="ui-frame ui-frame-s" aria-label="수확 도장"></ol>
 
   <!-- 헛간 요약 -->
   <div id="summary">
@@ -92,10 +151,10 @@
   <section id="ending" aria-live="polite">
     <div class="ui-ending-inner ui-frame">
       <p class="ui-ending-line" id="ending-line"></p>
-      <button id="ending-restart" type="button"></button>
+      <button id="ending-restart" class="ui-btn-primary" type="button"></button>
     </div>
   </section>
 
-  <script type="module" src="main.js"></script>
+  <script type="module" src="main.js" onerror="window.__yofGateFail &amp;&amp; window.__yofGateFail()"></script>
 </body>
 </html>
