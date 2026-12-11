@@ -105,8 +105,17 @@ export function createDoors(scene) {
   const lit = { value: new Float32Array(SECTOR_COUNT).fill(1) };
   const endLit = new Float32Array(SECTOR_COUNT).fill(1);
   let hover = -1;
-  function paintLit() {
-    for (let i = 0; i < SECTOR_COUNT; i++) lit.value[i] = endLit[i] * (i === hover ? HU.hover.halo : 1);
+  // 배치 8: 문을 새로 가리키면 그 문빛·후광이 pulse.dur초 동안 반 사인으로 한 번 솟음 (소리 대신). 시계 = performance.now (?shot&freeze면 가상 시계)
+  const PU = HU.hover.pulse;
+  let pulseAt = -1;   // ms, -1 = 펄스 없음
+  function paintLit(bump = 0) {
+    for (let i = 0; i < SECTOR_COUNT; i++) lit.value[i] = endLit[i] * (i === hover ? HU.hover.halo + bump : 1);
+  }
+  function tickPulse() {
+    if (pulseAt < 0) return;
+    const k = (performance.now() - pulseAt) / 1000 / PU.dur;
+    if (k >= 1 || k < 0) { pulseAt = -1; paintLit(); return; }
+    paintLit(PU.peak * Math.sin(Math.PI * k));
   }
 
   // 배치 7 d5: 문 고르기용 보이지 않는 상자 (씬에 넣지 않음 → draw 0). glb 로드 전에도 클릭됨
@@ -235,8 +244,9 @@ export function createDoors(scene) {
     update(new Float32Array(SECTOR_COUNT));
   });
 
-  /** open[i] = 0(평소 틈) .. 1(다 열림). 바뀐 문만 행렬 갱신 */
+  /** open[i] = 0(평소 틈) .. 1(다 열림). 바뀐 문만 행렬 갱신 + 호버 펄스 진행 (허브 매 프레임) */
   function update(open) {
+    tickPulse();
     if (!leaves.length) return;
     let dirty = false;
     for (let i = 0; i < SECTOR_COUNT; i++) {
@@ -256,12 +266,17 @@ export function createDoors(scene) {
     update,
     /** 문 고르기 상자 8개 (raycaster.intersectObjects용, userData {pick:'door', index}) */
     pickers,
-    /** 마우스가 올라간 문 (-1 = 없음) — 후광을 밝게 */
-    setHover(i) { if (i !== hover) { hover = i; paintLit(); } },
+    /** 마우스가 올라간 문 (-1 = 없음) — 후광을 밝게, 새로 가리키면 펄스 한 번 */
+    setHover(i) {
+      if (i === hover) return;
+      hover = i;
+      pulseAt = i >= 0 && PU ? performance.now() : -1;
+      paintLit();
+    },
     /** 엔딩 순차 점등: values[i] = 문 i 밝기 배율 (1 = 평소). null = 평소로 */
     setLit(values) {
       for (let i = 0; i < SECTOR_COUNT; i++) endLit[i] = values ? values[i] : 1;
-      paintLit();
+      if (pulseAt < 0) paintLit();   // 펄스 중이면 tickPulse가 칠함
     },
   };
 }

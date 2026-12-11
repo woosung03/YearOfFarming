@@ -1017,7 +1017,8 @@ export const CONFIG = Object.freeze({
       dawnAt: 3.6,                          // 금빛 새벽(sky.override) 시작
     },
     // 허브 클릭·호버 (d5): 호버 중인 밭 밝기 가산 · 문 후광 배율
-    hover: { highlight: 0.1, halo: 1.9 },
+    // 배치 8: pulse = 문을 새로 가리킬 때 그 문빛·후광이 dur초 동안 반 사인으로 halo + peak까지 솟았다 halo로 (소리 대신 시각 피드백)
+    hover: { highlight: 0.1, halo: 1.9, pulse: { dur: 0.15, peak: 1.4 } },
     // 문 고르기용 보이지 않는 상자 (문 glb 좌표 배율 그대로, m): 폭·높이·두께
     doorPick: { w: 4.2, h: 6.4, d: 1.4 },
     // 부채꼴 밭 고랑 줄무늬 + fbm 얼룩 (d6, layout.months 순서): gap = 고랑 간격(m) · depth = 고랑 어둡기 · ring 0 = 중심선과 나란한 줄, 1 = 동심 호
@@ -1033,6 +1034,8 @@ export const CONFIG = Object.freeze({
       { gap: 1.8, depth: 0.05, ring: 0, stain: 0.06, stainScale: 0.20 },   // 12 눈: 눈 밑 희미한 이랑
     ],
     furrowFade: 3,
+    // 배치 8: 첫 로딩 막을 걷기 전에 허브를 이만큼 더 그림 — 방금 붙은 glb(헛간·문·팻말) 재질의 첫 컴파일·업로드를 막이 다 덮은 동안에 끝냄
+    gate: { holdFrames: 2 },
   }),
 });
 
