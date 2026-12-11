@@ -43,6 +43,13 @@ export default {
     size: 1.1, per: 4, max: 60, bloomDur: 0.8, face: 0.55, climbShare: 0.5,   // 땅 꽃은 관람자 쪽으로 기울임(rad) · 감긴 쪽에 피는 비율
     startUrgent: 3, every: 6, maxUrgent: 3, minNodes: 16,    // 처음 급한 줄기 · FIELD에서 every초마다 하나 (동시에 maxUrgent까지)
   },
+  // (배치 7 a3) 도장 순간 (공용 stampBeat 블룸과 같은 프레임): 줄기 꼭대기(≈ 3.4 m) 앞에 꽃 한 송이가 피어오름 — 급한 붉은 꽃과 다른 따뜻한 흰빛.
+  //   color·inner·core = 꽃잎 끝·안쪽·가운데 · size = 지름 (m) · out = 줄기 겉에서 관람자 쪽 (m) · y = 높이 더함 · face = 얼굴을 관람자 쪽으로 (0 위 · 1 정면)
+  //   dur = 피는 시간 (s) · pop = 피는 동안 부풂 · rise = 줄기 쪽에서 밀려 나오는 거리 (m) · spin = 돌며 핌 (rad) · glow = emissive [남는 값, 꼭짓점] · glowDur = 빛 0 → 꼭짓점 → 남는 값 (s)
+  stampFx: {
+    color: '#FFF1D6', inner: '#F2A65A', core: '#FFD35A', emissive: '#FFB866',
+    size: 1.7, out: 0.35, y: -0.1, face: 0.8, dur: 1.6, pop: 0.18, rise: 0.4, spin: 1.2, glow: [0.15, 0.9], glowDur: 1.4,
+  },
   // 밭 작은 나무 (피드백 1라운드, 사용자 2026-12-10 "3월처럼 밭 이랑 새싹 자리에도 그 달 주인공"): 이랑 꼭대기에 4월보다 자란 작은 나무들,
   //   그루마다 굵은 덩굴이 땅에서 기어 와 줄기 → 가지로 감겨 있음 (사용자 "나무가 있으면 덩굴로 감싸게 — 나무 한 그루 = 내가 작업하는 하나의 로직,
   //   나무 덩굴 = 버그나 트러블"). 시뮬 없음 = 미리 만든 나선 튜브(주인공 감기와 같은 나선 식). 붉은 꽃 없음(끊을 수 있는 급한 덩굴 = 주인공 덩굴만).

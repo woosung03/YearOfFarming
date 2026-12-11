@@ -735,6 +735,15 @@ export async function load(ctx) {
 
   // ---------- 상태 ----------
   let fatigue = 0, hovered = -1, alive = true, stamped = false;
+  let stampT = -1;               // (배치 7 a3) 도장 순간 뒤 시간 — 두 등불 빛이 한 번 크게 번졌다 돌아옴 (−1 = 없음)
+  const SF = S.stampFx;
+  /** 도장 번짐 0 → 1 → 0 (빨리 차오르고 천천히 가라앉음) */
+  function stampW() {
+    if (stampT < 0) return 0;
+    const k = stampT / SF.dur;
+    if (k >= 1) { stampT = -1; return 0; }
+    return k < SF.rise ? ease(k / SF.rise) : 1 - ease((k - SF.rise) / (1 - SF.rise));
+  }
   let maskDirty = false, maskClock = 0;
   const lanR = [0, 0], lanK = [0, 0];
   const _p = new THREE.Vector3();
@@ -820,6 +829,8 @@ export async function load(ctx) {
       const live = intro.done;                              // 변화 중: 등불은 올라오며 약하게 켜지기만, 벌레·피로는 멈춤
       if (live) fatigue = Math.min(1, fatigue + dt / L.tireDur);
       const wake = L.idle[0] * ease(ramp(intro.raw, IN.lanterns.light));
+      if (stampT >= 0) stampT += dt;
+      const sw = stampW();
       lanterns.forEach((l, i) => {
         const on = i === hovered;
         const target = on ? lerp(L.hover[0], L.hover[1], fatigue) : lerp(L.idle[0], L.idle[1], fatigue);
@@ -828,14 +839,15 @@ export async function load(ctx) {
         if (on && !l.lit && l.level >= target * L.litShare) {
           l.lit = true;
           hint();
-          if (!stamped && litCount() === lanterns.length && alive) { stamped = true; ctx.ui.stamp(); }
+          if (!stamped && litCount() === lanterns.length && alive) { stamped = true; stampT = 0; ctx.ui.stamp(); }   // + 공용 stampBeat ('yof:stamp')
         }
         const fl = 1 + L.flicker * Math.sin(t * L.flickerHz * 6.283 + l.phase) * Math.sin(t * 1.3 + l.phase * 2);
-        const v = clamp01(l.level * fl);
+        const v = clamp01(l.level * fl + SF.glow * sw);
         l.gm.emissiveIntensity = L.glow * v * v;
         l.light.intensity = L.light * v * v;
         l.halo.material.opacity = L.halo.opacity * v;
-        lanR[i] = RV.radius * Math.pow(v, 0.6);
+        l.halo.scale.setScalar(L.halo.size * (1 + SF.halo * sw));
+        lanR[i] = RV.radius * Math.pow(v, 0.6) * (1 + SF.spread * sw);
         lanK[i] = clamp01(v * 1.15);
       });
       U.uLanR.value.set(lanR[0], lanR[1]);

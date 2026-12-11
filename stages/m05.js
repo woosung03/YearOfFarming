@@ -709,7 +709,7 @@ export async function load(ctx) {
     cut++;
     if (cut >= CUT.goal) {
       ctx.ui.setHint(`급한 덩굴 다섯 줄기를 끊어 냈습니다. (${CUT.goal} / ${CUT.goal})`);
-      if (!stamped && alive) { stamped = true; ctx.ui.stamp(); }
+      if (!stamped && alive) { stamped = true; patienceT = 0; ctx.ui.stamp(); }   // + 공용 stampBeat ('yof:stamp')
     } else ctx.ui.setHint(`붉은 꽃이 핀 덩굴을 끊었습니다. (${cut} / ${CUT.goal})`);
   }
 
@@ -727,6 +727,40 @@ export async function load(ctx) {
     for (const v of vines) for (const nd of v.nodes) if (nd.fl) nd.fT = F.bloomDur;
     fixClimbDirs();
     draw(0);
+  }
+
+  // ---------- (배치 7 a3) 도장 순간: 줄기 위에 꽃 한 송이가 피어오름 (급한 붉은 꽃과 다른 색 — 급한 일을 걷어 낸 뒤 버틴 나무에 핀 것) ----------
+  const PF = S.stampFx;
+  const patience = new THREE.Mesh(flowerGeometry(THREE, PF), new THREE.MeshStandardMaterial({
+    name: 'm05_patience_flower', vertexColors: true, roughness: 0.5, side: THREE.DoubleSide,
+    emissive: new THREE.Color(PF.emissive), emissiveIntensity: 0,
+  }));
+  patience.name = 'm05_patience_flower';
+  patience.raycast = () => {};
+  patience.visible = false;
+  {
+    const tp = trunkTop.b, out = trunkTop.r + PF.out;
+    const cx = C.position[0] - tp[0], cz = C.position[2] - tp[2], cl = Math.hypot(cx, cz) || 1;
+    patience.userData.base = new THREE.Vector3(tp[0] + cx / cl * out, tp[1] + PF.y, tp[2] + cz / cl * out);
+    patience.userData.dir = new THREE.Vector3(C.position[0], C.position[1], C.position[2]).sub(patience.userData.base).normalize()
+      .lerp(new THREE.Vector3(0, 1, 0), 1 - PF.face).normalize();       // 꽃 얼굴 = 관람자 쪽으로 face만큼
+    patience.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), patience.userData.dir);
+    patience.position.copy(patience.userData.base);
+  }
+  scene.add(patience);
+  const patienceQ = patience.quaternion.clone();
+  let patienceT = -1;
+  function stepPatience(dt) {
+    if (patienceT < 0) return;
+    patienceT += dt;
+    const k = clamp01(patienceT / PF.dur);
+    const g = easeOut(k);
+    patience.visible = true;
+    patience.scale.setScalar(PF.size / 1.04 * Math.max(1e-3, g) * (1 + PF.pop * Math.sin(Math.PI * k)));
+    patience.position.copy(patience.userData.base).addScaledVector(patience.userData.dir, -PF.rise * (1 - g));   // 줄기 쪽에서 밀고 나오며 핌
+    patience.quaternion.copy(patienceQ).multiply(_q2.setFromAxisAngle(_up, PF.spin * (1 - g)));   // _q2·_up = draw()와 같은 임시 (값만 씀)
+    patience.material.emissiveIntensity = PF.glow[0] + (PF.glow[1] - PF.glow[0]) * Math.sin(Math.PI * Math.min(1, patienceT / PF.glowDur));
+    if (patienceT >= Math.max(PF.dur, PF.glowDur)) { patience.material.emissiveIntensity = PF.glow[0]; patienceT = -1; }
   }
 
   let acc = 0;
@@ -761,6 +795,7 @@ export async function load(ctx) {
       }
       if (sub) fixClimbDirs();
       draw(t);
+      stepPatience(dt);
       end();
     },
     onEnter() { intro.start(); },
