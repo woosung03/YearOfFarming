@@ -87,7 +87,17 @@
     },
     async 11(shot) {
       await land(11);
-      click(11, [0, 0, 0]);
+      // 배치 8: 끌어서 세 줄 긋기 (칸 열 1·4 세로, 칸 줄 3 가로) — draw.preset과 다른 무늬도 보이게
+      const A = Y().config.stages[11].area, cx = (i) => A.x0 + (i + 0.5) * A.cell, cz = (j) => A.z0 + (j + 0.5) * A.cell;
+      const z0 = A.z0 + 0.3, z1 = A.z0 + A.rows * A.cell - 0.3, x0 = A.x0 + 0.3, x1 = A.x0 + A.cols * A.cell - 0.3;
+      const strokes = [[[cx(1), 0, z1], [cx(1), 0, z0]], [[x0, 0, cz(3)], [x1, 0, cz(3)]], [[cx(6), 0, z0], [cx(6), 0, z1]]];
+      for (const [a, b] of strokes) {
+        const pa = at(11, a), pb = at(11, b);
+        Y().pointer('down', pa[0], pa[1], 1);
+        for (let k = 1; k <= 6; k++) Y().pointer('move', pa[0] + (pb[0] - pa[0]) * k / 6, pa[1] + (pb[1] - pa[1]) * k / 6, 1);
+        Y().pointer('up', pb[0], pb[1], 0);
+        await Y().advance(0.7);
+      }
       await Y().until(() => P(11).tau >= P(11).TOTAL / 2, { max: 60 });
       await shot('mid');
       await Y().until(() => P(11).tau >= P(11).TOTAL, { max: 60 });   // 끝난 뒤 다시 누르면 처음부터 → 누르지 않음

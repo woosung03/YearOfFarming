@@ -1,5 +1,7 @@
 // 11월 쇄신 — 갈아엎기 무대 (배치 6 2단계 wt-c). SoT = design-works/m11.md §C안 무대 · §배치 6 구현 · §피드백 1라운드
 // 밤·서리. 그 달 땅(단단한 골·서리·앙상한 나무)의 밭 전체 = 시든 옛 밭(land.height/tint + 옛 이랑 위 옛 작물 줄 — 땅 풀 층은 숨김).
+// 배치 8 (사용자 2026-12-11 "쟁기 연출이 이상해" → "마우스로 직접 긋기"): 쟁기 폐기. 밭을 끌어 칸 열·칸 줄 하나를 끝에서 끝까지 긋고,
+// 차가운 날빛이 그 줄을 가르면 그 줄 칸이 고랑으로 정해짐 → draw.lines줄을 다 그으면 나머지 칸이 번짐 → 도장. (아래 쟁기 설명 = 이전 기록)
 // 밭 클릭 → 쟁기(등불)가 관람자 쪽 가운데 WFC 칸 열을 왕복 →
 // 주인공 = 쟁기와 새 고랑, 알고리즘 = Wave Function Collapse(#42) 하나: 칸마다 타일 후보(빈 칸·직선·굽은 고랑·교차)를
 // 이웃 변 고랑 유무가 맞게 줄여 가며(AC-3), 쟁기가 지나간 칸 중 엔트로피가 가장 낮은 칸부터 결정 → 쟁기가 끝나면 나머지 칸도
@@ -21,12 +23,14 @@ import { createNoise, mulberry32 } from '../src/algo/noise.js';
 import { skyPalette } from '../src/stage-ctx.js';
 
 export const month = 11;
-export const assets = ['models/m11_plow.glb', 'models/m11_oldcrop.glb', 'models/m10_workbench.glb'];
+export const assets = ['models/m11_oldcrop.glb', 'models/m10_workbench.glb'];   // 배치 8: 쟁기 glb 안 씀 (파일은 남김)
 
 const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const lerp = (a, b, k) => a + (b - a) * k;
 const NEVER = 1e6;
+/** 11월을 끝까지 그은 무늬 (12월 착지가 같은 무늬를 씀 — 안 거치고 오면 draw.preset) */
+let lastPlan = null;
 
 // 타일 = 네 변(N 먼 쪽 −Z · E +X · S 관람자 쪽 +Z · W −X)에 고랑이 지나는지 비트: N=1 E=2 S=4 W=8
 // 0 빈 칸 · 1 직선 N-S · 2 직선 E-W · 3~6 굽은 고랑 NE ES SW WN · 7 교차
@@ -35,7 +39,7 @@ const TILE_EDGES = [0, 5, 10, 3, 6, 12, 9, 15];
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
-  const A = S.area, O = S.old, P = S.plow, CR = S.crops, IN = S.intro;
+  const A = S.area, O = S.old, DR = S.draw, CR = S.crops, IN = S.intro;
   const COLS = A.cols, ROWS = A.rows, CELL = A.cell, NCELL = COLS * ROWS;
   const AX0 = A.x0, AZ0 = A.z0;
   const rowZ = (j) => AZ0 + (j + 0.5) * CELL;
@@ -99,14 +103,15 @@ export async function load(ctx) {
   for (const s of [moonHalo, moon]) { s.position.copy(moonDir).multiplyScalar(MO.dist); s.raycast = () => {}; s.renderOrder = -0.5; scene.add(s); }
   moon.material.transparent = true;
 
-  // ---------- 쟁기 길(칸 줄 passes를 왕복, 줄 끝 = 반원) + 주 WFC(쟁기가 칸에 처음 들어간 시각 → 미리 풀어 결정 기록) ----------
-  const plan = furrowPlan(S);
-  const { path, tDec } = plan;
-  const PLOW_END = path.end;
-  // 배치 7 b2: 착지 화면에 쟁기 둘레 칸이 이미 정해져 있게 — 착지 변화 끝 구간(stages.plowPre)에 타임라인이 0 → T_PRE (쟁기가 첫 줄 pre칸까지)
-  const T_PRE = plan.tPre;
-  const decSorted = Array.from(tDec).sort((a, b) => a - b);
-  const WFC_END = decSorted[NCELL - 1];
+  // ---------- 손으로 긋는 고랑 (배치 8 — 쟁기 폐기): 줄 = 칸 열(c)·칸 줄(r) 하나를 끝에서 끝까지 가르는 날빛 ----------
+  //   그을 때마다 그 줄 칸이 날이 지나는 시각에 WFC로 결정(그 줄 방향 고랑으로 묶임), DR.lines줄을 다 그으면 나머지 칸이 번짐.
+  //   모든 모습 = 타임라인 tau의 함수 — 그을 때마다 시각 attribute(칸·작물·흙먼지·서리)를 다시 씀
+  const AX1 = AX0 + COLS * CELL, AZ1 = AZ0 + ROWS * CELL;
+  let lines = [];                                   // 그은 줄 (lineSpan)
+  let plan = solvePlan(S, [], { final: false });
+  let tDec = plan.tDec;
+  let decSorted = Array.from(tDec).sort((a, b) => a - b);
+  let WFC_END = NEVER;
 
   // ---------- 고랑 타일 = 입체 흙 둔덕 (메시 1개, 칸마다 그 타일 능선을 정점에 새겨 둠) ----------
   const tiles = furrowTiles(THREE, S, land, plan, N);
@@ -134,15 +139,13 @@ export async function load(ctx) {
       const crop = {
         x: cx, z: cz, y: land.heightAt(cx, cz) - 0.03,
         s: lerp(CR.scale[0], CR.scale[1], rand()), yaw: rand() * Math.PI * 2, lean: (rand() * 2 - 1) * CR.lean,
-        at: path.crackAt(cx, cz, CR.crackSpeed) + rand() * CR.jitterAt, seed: rand(), left: rand() < CR.leftCrops ? 1 : 0,
+        jit: rand() * CR.jitterAt, at: NEVER, seed: rand(), left: rand() < CR.leftCrops ? 1 : 0,   // 갈라짐 시각 = 그을 때 정함
       };
       if (!nearBench(cx, cz)) crops.push(crop);       // 난수는 다 쓰고 거름 — 나머지 작물 배치는 그대로
     }
   }
-  const CROPS_DONE = Math.max(...crops.map((c) => c.at)) + CR.breakDur;
   const SPK = S.sparkle;
-  const FADE_AT = Math.max(WFC_END + TL.rise, CROPS_DONE) + SPK.hold;
-  const TOTAL = FADE_AT + SPK.fade;
+  let FADE_AT = NEVER, TOTAL = Infinity;           // 다 그은 뒤 정함
   const U = {
     uTau: TU.uTau,
     uTime: { value: 0 },
@@ -165,6 +168,7 @@ export async function load(ctx) {
   //   두 무리 = 부품마다 InstancedMesh 2개 (draw +부품 수). 작물 순서·난수는 그대로, 나누기만
   const CC = S.camera.target;
   const nearCrop = (c) => Math.hypot(c.x - CC[0], c.z - CC[2]) < CR.shadowR;
+  const cropAt = [];                                // 그을 때마다 다시 쓰는 갈라짐 시각 attribute
   const groups = [{ list: crops.filter(nearCrop), shadow: true, tag: '' }, { list: crops.filter((c) => !nearCrop(c)), shadow: false, tag: '_far' }];
   {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3();
@@ -173,7 +177,10 @@ export async function load(ctx) {
       groups.forEach((gr, gi) => {
         if (!gr.list.length) return;
         const geo = gi === 0 ? part.geo : part.geo.clone();
-        geo.setAttribute('aAt', new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.at), 1));
+        const atAttr = new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.at), 1);
+        atAttr.setUsage(THREE.DynamicDrawUsage);
+        cropAt.push({ attr: atAttr, list: gr.list });
+        geo.setAttribute('aAt', atAttr);
         geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.seed), 1));
         geo.setAttribute('aLeft', new THREE.InstancedBufferAttribute(Float32Array.from(gr.list, (c) => c.left), 1));
         const depth = gr.shadow ? st.tracker.track(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })) : null;
@@ -205,28 +212,19 @@ export async function load(ctx) {
       vI = settled * (1.0 - fade) * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(uTime * 2.3 + aB), 2.0));`,
   });
   spark.name = 'm11_leftover_glow';
+  const sparkAt = spark.geometry.getAttribute('aA');
   spark.renderOrder = 3;
   scene.add(spark);
 
-  // ---------- 흙먼지: 쟁기 날이 지나는 시각에 튀어 흐려짐 (GPU) ----------
+  // ---------- 흙먼지: 날빛이 지나는 시각에 튀어 흐려짐 (GPU) — 줄 슬롯 DR.lines개를 미리 잡아 두고 그을 때 채움 ----------
   const DU = S.dust;
+  const DUST_PER = Math.ceil((Math.max(COLS, ROWS) * CELL + 2 * DR.over) * DU.perM);
   let dustPts = null;
   {
-    const pos = [], a = [], b = [], vel = [];
-    const r = mulberry32(2211);
-    for (const sg of path.segs) {
-      if (!sg.pass) continue;
-      const n = Math.round(sg.len * DU.perM), dz = Math.sign(sg.zb - sg.za);
-      for (let k = 0; k < n; k++) {
-        const u = r(), z = lerp(sg.za, sg.zb, u), x = sg.x + (r() * 2 - 1) * CELL * 0.45;
-        pos.push(x, land.heightAt(x, z) + DU.y, z);
-        a.push(lerp(sg.t0, sg.t1, u) + r() * DU.spread);
-        b.push(DU.life * (0.7 + r() * 0.6));
-        vel.push((r() * 2 - 1) * DU.side, DU.up * (0.5 + r()), -dz * r() * DU.back);
-      }
-    }
+    const n = DUST_PER * DR.lines;
     const dust = glowPoints(THREE, {
-      pos, a, b, extra: { aVel: [vel, 3] }, size: DU.size, color: DU.color, opacity: DU.opacity, U, additive: false,
+      pos: new Array(n * 3).fill(0), a: new Array(n).fill(NEVER), b: new Array(n).fill(1), extra: { aVel: [new Array(n * 3).fill(0), 3] },
+      size: DU.size, color: DU.color, opacity: DU.opacity, U, additive: false,
       head: 'attribute vec3 aVel;',
       body: /* glsl */`
         float since = uTau - aA;
@@ -241,9 +239,31 @@ export async function load(ctx) {
     dust.renderOrder = 2;
     scene.add(dust);
   }
+  const dustRand = mulberry32(2211);
+  /** 줄 슬롯 k에 줄 sg의 흙먼지 (null = 비움) */
+  function dustLine(k, sg) {
+    const g = dustPts.geometry, P3 = g.getAttribute('position'), AA = g.getAttribute('aA'), BB = g.getAttribute('aB'), V = g.getAttribute('aVel');
+    const o = k * DUST_PER;
+    for (let q = 0; q < DUST_PER; q++) AA.array[o + q] = NEVER;
+    if (sg) {
+      const n = Math.min(DUST_PER, Math.round(sg.len * DU.perM)), r = dustRand, dv = Math.sign(sg.b - sg.a);
+      for (let q = 0; q < n; q++) {
+        const u = r(), along = lerp(sg.a, sg.b, u), off = (r() * 2 - 1) * CELL * 0.45;
+        const x = sg.col ? sg.fixed + off : along, z = sg.col ? along : sg.fixed + off;
+        P3.setXYZ(o + q, x, land.heightAt(x, z) + DU.y, z);
+        AA.array[o + q] = lerp(sg.t0, sg.t1, u) + r() * DU.spread;
+        BB.array[o + q] = DU.life * (0.7 + r() * 0.6);
+        const side = (r() * 2 - 1) * DU.side, back = -dv * r() * DU.back;
+        V.setXYZ(o + q, sg.col ? side : back, DU.up * (0.5 + r()), sg.col ? back : side);
+      }
+    }
+    for (const at of [P3, AA, BB, V]) at.needsUpdate = true;
+  }
 
   // ---------- MAY 서리 반짝임: 옛 밭 + 빈 흙 위 (그 칸이 정해지면 꺼짐) ----------
   const FR = S.frost;
+  const frostCell = [];                               // 반짝임마다 칸 번호 (칸 밖 = −1)
+  let frostPts = null;
   {
     const pos = [], a = [], b = [];
     const r = mulberry32(4411);
@@ -252,7 +272,8 @@ export async function load(ctx) {
       const x = Math.cos(ang) * rr, z = Math.sin(ang) * rr;
       pos.push(x, land.heightAt(x, z) + 0.03, z);
       const i = Math.floor((x - AX0) / CELL), j = Math.floor((z - AZ0) / CELL);
-      a.push(i >= 0 && i < COLS && j >= 0 && j < ROWS ? tDec[j * COLS + i] : NEVER);
+      frostCell.push(i >= 0 && i < COLS && j >= 0 && j < ROWS ? j * COLS + i : -1);
+      a.push(NEVER);
       b.push(r() * 60);
     }
     const frost = glowPoints(THREE, {
@@ -266,26 +287,44 @@ export async function load(ctx) {
     frost.name = 'm11_frost_glint';
     frost.renderOrder = 1;
     scene.add(frost);
+    frostPts = frost;
   }
 
-  // ---------- 쟁기 (등불 = 밤의 초점) ----------
-  const plow = await ctx.loadGLB('models/m11_plow.glb');
-  plow.name = 'm11_plow';
-  plow.scale.setScalar(P.scale);
-  // 착지 변화 중엔 화면 왼쪽 밖에서 들어옴 → 화면 밖 잘림을 꺼 첫 프레임에 셰이더를 컴파일해 둠 (들어오는 순간 멈칫 방지, 변화 뒤 켬)
-  const plowMeshes = [];
-  plow.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.raycast = () => {}; o.frustumCulled = false; plowMeshes.push(o); } });
-  const lamp = new THREE.PointLight(P.lamp.color, P.lamp.intensity, P.lamp.distance, P.lamp.decay);
-  lamp.position.set(P.lamp.back / P.scale, P.lamp.y / P.scale, 0);
-  plow.add(lamp);
-  const lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTex, color: P.glow.color, transparent: true, opacity: P.glow.opacity, depthWrite: false, blending: THREE.AdditiveBlending,
+  // ---------- 날빛 (배치 8 — 쟁기 대신): 끌고 있는 동안 안내 줄 · 그은 줄 = 차가운 빛이 끝에서 끝까지 가름 + 날 끝 빛 ----------
+  const SEGN = 48;
+  const guide = lightStrip(THREE, SEGN, DR.guide);
+  guide.name = 'm11_draw_guide';
+  scene.add(guide);
+  const trails = Array.from({ length: DR.lines }, (_, k) => {
+    const m = lightStrip(THREE, SEGN, DR.cut);
+    m.name = `m11_cut_${k}`;
+    scene.add(m);
+    return m;
+  });
+  const HD = DR.head;
+  const head = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: HD.color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  lampGlow.scale.setScalar(P.glow.size / P.scale);
-  lampGlow.position.copy(lamp.position);
-  lampGlow.raycast = () => {};
-  plow.add(lampGlow);
-  scene.add(plow);
+  head.scale.setScalar(HD.size);
+  head.raycast = () => {};
+  scene.add(head);
+  // 점광은 늘 장면에 둠 (세기 0 = 꺼짐) — 빛 수가 바뀌면 모든 재질이 다시 컴파일됨
+  const headLight = new THREE.PointLight(HD.light.color, 0, HD.light.distance, HD.light.decay);
+  scene.add(headLight);
+  /** 띠 메시를 줄 sg 위에 놓음 (땅 높이를 따라) */
+  function placeStrip(m, sg, w) {
+    const P3 = m.geometry.getAttribute('position');
+    for (let k = 0; k <= SEGN; k++) {
+      const along = lerp(sg.a, sg.b, k / SEGN);
+      for (let e = 0; e < 2; e++) {
+        const off = (e ? 0.5 : -0.5) * w;
+        const x = sg.col ? sg.fixed + off : along, z = sg.col ? along : sg.fixed + off;
+        P3.setXYZ(k * 2 + e, x, land.heightAt(x, z) + DR.lift, z);
+      }
+    }
+    P3.needsUpdate = true;
+    m.geometry.computeBoundingSphere();
+  }
 
   // =====================================================================================
   // 착지 = 10월 끝 모습 → 이 달 (피드백 2라운드 ★ 2A · 피드백 3라운드 ★ 3A·4A — 단계로 하나씩, IN.stages = raw 구간)
@@ -400,18 +439,6 @@ export async function load(ctx) {
     leaves.visible = any;
   }
 
-  // 쟁기 등장 (⑥): 왼쪽 밖(직선 run m) → 사분원(반지름 r)으로 돌아 출발 자리(첫 줄 관람자 쪽 끝, −Z 향함)에 섬, 등불 켜짐
-  const IP = IN.plow;
-  const [px0, pz0] = path.poseAt(0);
-  const enterLen = IP.run + (Math.PI / 2) * IP.r;
-  function plowEnterPose(u) {                     // u 0..1 (거리 비율) → [x, z, yaw]
-    const s = u * enterLen;
-    if (s < IP.run) return [px0 - IP.r - IP.run + s, pz0 + IP.r, 0];
-    const th = (s - IP.run) / IP.r;
-    return [px0 - IP.r + IP.r * Math.sin(th), pz0 + IP.r * Math.cos(th), th];
-  }
-  let lampK = 0;
-
   const MO0 = moon.position.clone();
   const sk = (w, raw) => smooth(w[0], w[1], raw);
   let introApplied = -1;
@@ -452,41 +479,16 @@ export async function load(ctx) {
     bench.rotation.z = dk * IB.tilt;
     bench.visible = dk < 1;
     for (const o of benchMeshes) o.castShadow = dk < 0.6;
-    // ⑥ 쟁기가 왼쪽 밖에서 들어와 돌아섬 → 등불
-    //    → (배치 7 b2) 그대로 첫 줄을 pre칸 갈아 들어감: 타임라인 0 → T_PRE (칸이 솟고 흙먼지·작물 갈라짐도 같은 타임라인)
-    if (I.done) for (const o of plowMeshes) o.frustumCulled = true;
-    else {
-      const v = sk(ST.plowPre, raw);
-      if (v > 0) {
-        const tt = v * T_PRE;
-        const [x, z, yaw] = path.poseAt(tt);
-        plow.position.set(x, land.heightAt(x, z) + Math.abs(Math.sin(tt * 11)) * P.bob, z);
-        plow.rotation.y = yaw;
-        TU.uTau.value = tt;
-      } else {
-        const u = sk(ST.plow, raw);
-        const [x, z, yaw] = plowEnterPose(1 - (1 - u) ** 3);
-        plow.position.set(x, land.heightAt(x, z) + (u > 0 && u < 1 ? Math.abs(Math.sin(raw * DUR * 9)) * P.bob : 0), z);
-        plow.rotation.y = yaw;
-        TU.uTau.value = 0;
-      }
-      applied = -1;                                // 변화가 끝나면 타임라인 자세(= T_PRE 자리)로 다시
-    }
-    lampK = sk(ST.lamp, raw);
   }
 
-  // ---------- 타임라인 ----------
-  let tau = T_PRE, running = false, started = false, applied = -1, alive = true, shownK = -1, shownPhase = '';
-  let down = null;
+  // ---------- 타임라인 (첫 줄을 그은 뒤부터 흐름 — 줄 사이에도 계속) ----------
+  let tau = 0, running = false, started = false, applied = -1, alive = true, shownK = -1, shownPhase = '';
+  let drag = null;                                   // 끌기 중 { sx, sz, x, z, snap }
   function apply(t) {
     TU.uTau.value = t;
-    const [x, z, yaw] = path.poseAt(t);
-    const moving = t > 0 && t < PLOW_END;
-    plow.position.set(x, land.heightAt(x, z) + (moving ? Math.abs(Math.sin(t * 11)) * P.bob : 0), z);
-    plow.rotation.y = yaw;
     applied = t;
   }
-  apply(0);                                  // 착지 변화 동안은 applyIntro가 자세·타임라인을 정함 (끝나면 apply(T_PRE))
+  apply(0);
   applyIntro();                              // 착지 모습 (k 0 = 10월 끝) — DROP으로 내려오는 동안에도
 
   function decidedAt(t) {   // 결정된 칸 수 (이진 탐색)
@@ -494,32 +496,148 @@ export async function load(ctx) {
     while (lo < hi) { const m = (lo + hi) >> 1; if (decSorted[m] <= t) lo = m + 1; else hi = m; }
     return lo;
   }
+  const final = () => lines.length >= DR.lines;
   function hint() {
     if (!started) return;
     const k = decidedAt(tau);
-    const ph = tau >= TOTAL ? 'done' : k >= NCELL ? 'left' : 'run';
+    const ph = !final() ? `draw${lines.length}` : tau >= TOTAL ? 'done' : k >= NCELL ? 'left' : 'run';
     if (k === shownK && ph === shownPhase) return;
     shownK = k; shownPhase = ph;
-    if (ph === 'run') ctx.ui.setHint(`쟁기가 지나간 칸부터 새 고랑이 정해집니다. (${k} / ${NCELL})`);
+    if (!final()) ctx.ui.setHint(`고랑 ${lines.length} / ${DR.lines}줄을 그었습니다. 밭을 끌어 다음 줄을 그으세요.`);
+    else if (ph === 'run') ctx.ui.setHint(`그은 고랑을 따라 남은 칸이 정해집니다. (${k} / ${NCELL})`);
     else if (ph === 'left') ctx.ui.setHint(`가져가지 못한 조각이 서리 위에서 반짝입니다. (${NCELL} / ${NCELL})`);
     else ctx.ui.setHint(`새 밭이 정해졌습니다. (${NCELL} / ${NCELL})`);
   }
-  function start() {
-    tau = T_PRE;                 // 착지에서 이미 간 만큼부터 이어 감 (다 끝난 뒤 다시 = 같은 자리부터)
+
+  // 시각 attribute 다시 쓰기
+  function writeCropAt() {
+    for (const { attr, list } of cropAt) { list.forEach((c, i) => { attr.array[i] = c.at; }); attr.needsUpdate = true; }
+    left.forEach((c, i) => { sparkAt.array[i] = c.at; });
+    sparkAt.needsUpdate = true;
+  }
+  function writeFrost() {
+    const AA = frostPts.geometry.getAttribute('aA');
+    frostCell.forEach((c, i) => { AA.array[i] = c < 0 ? NEVER : tDec[c]; });
+    AA.needsUpdate = true;
+  }
+  function replan() {
+    plan = solvePlan(S, lines, { final: final(), tau, prev: plan });
+    tDec = plan.tDec;
+    decSorted = Array.from(tDec).sort((a, b) => a - b);
+    setTiles(tiles, THREE, S, land, plan, N);
+    writeFrost();
+  }
+  writeFrost();
+
+  /** 끌기 → 줄 (축 = 더 많이 끈 쪽, 칸 = 시작·끝 가운데, 방향 = 끈 방향). 짧으면 null */
+  function snapOf(d) {
+    const dx = d.x - d.sx, dz = d.z - d.sz;
+    if (Math.max(Math.abs(dx), Math.abs(dz)) < DR.snapMin) return null;
+    const axis = Math.abs(dz) >= Math.abs(dx) ? 'c' : 'r';
+    const mx = (d.sx + d.x) / 2, mz = (d.sz + d.z) / 2;
+    const idx = axis === 'c'
+      ? Math.min(COLS - 1, Math.max(0, Math.floor((mx - AX0) / CELL)))
+      : Math.min(ROWS - 1, Math.max(0, Math.floor((mz - AZ0) / CELL)));
+    const dir = Math.sign(axis === 'c' ? dz : dx) || 1;
+    const len = Math.abs(axis === 'c' ? dz : dx);
+    const dup = lines.some((l) => l.axis === axis && l.idx === idx);
+    return { axis, idx, dir, ok: len >= DR.minDrag && !dup && !final(), dup };
+  }
+  function showGuide(sn) {
+    guide.visible = !!sn;
+    if (!sn) return;
+    placeStrip(guide, lineSpan(S, { ...sn, t0: 0 }), DR.guide.width);
+    const G = guide.material.uniforms;
+    G.uColor.value.set(sn.ok ? DR.guide.color : DR.guide.bad);
+    G.uOpacity.value = sn.ok ? DR.guide.opacity : DR.guide.opacity * 0.6;
+  }
+  function reset() {                                 // 다 끝난 뒤 다시 = 처음부터 (도장은 한 번)
+    lines = [];
+    tau = 0; running = false;
+    FADE_AT = NEVER; TOTAL = Infinity; WFC_END = NEVER;
+    U.uFadeAt.value = NEVER;
+    for (const c of crops) c.at = NEVER;
+    writeCropAt();
+    plan = solvePlan(S, [], { final: false });
+    tDec = plan.tDec;
+    decSorted = Array.from(tDec).sort((a, b) => a - b);
+    setTiles(tiles, THREE, S, land, plan, N);
+    writeFrost();
+    for (let k = 0; k < DR.lines; k++) { dustLine(k, null); trails[k].visible = false; }
+    apply(0);
+  }
+  function commit(sn) {
+    const sg = lineSpan(S, { axis: sn.axis, idx: sn.idx, dir: sn.dir, t0: tau + DR.delay });
+    const k = lines.length;
+    lines.push(sg);
+    replan();
+    // 옛 작물: 줄 둘레 band m 안은 날이 지날 때 갈라짐 → 마지막 줄을 그으면 나머지가 모든 줄에서 퍼짐
+    for (const c of crops) {
+      if (c.at <= tau) continue;
+      const [t, d] = lineNear(sg, c.x, c.z);
+      if (d <= DR.band) c.at = Math.min(c.at, t + d / CR.crackSpeed + c.jit);
+    }
+    if (final()) {
+      const tF = tau + DR.finale;
+      for (const c of crops) {
+        if (c.at < NEVER) continue;
+        const d = Math.min(...lines.map((l) => lineNear(l, c.x, c.z)[1]));
+        c.at = tF + d / CR.crackSpeed + c.jit;
+      }
+      WFC_END = decSorted[NCELL - 1];
+      const CROPS_DONE = Math.max(...crops.map((c) => c.at)) + CR.breakDur;
+      FADE_AT = Math.max(WFC_END + TL.rise, CROPS_DONE) + SPK.hold;
+      TOTAL = FADE_AT + SPK.fade;
+      U.uFadeAt.value = FADE_AT;
+      lastPlan = { wfc: plan.wfc, tDec: plan.tDec };
+    }
+    writeCropAt();
+    dustLine(k, sg);
+    placeStrip(trails[k], sg, DR.cut.width);
+    trails[k].userData.sg = sg;
+    trails[k].visible = true;
     running = true;
     started = true;
     shownK = -1; shownPhase = '';
-    apply(tau);
     hint();
+  }
+  /** 그은 줄 빛: 날 끝까지 밝다가 지나간 뒤 fade초에 꺼짐 · 날 끝 빛 = 지금 가르는 줄 중 마지막 */
+  function updateCuts(t) {
+    let live = null;
+    for (const m of trails) {
+      const sg = m.userData.sg;
+      if (!m.visible || !sg) continue;
+      const u = clamp01((tau - sg.t0) / (sg.t1 - sg.t0));
+      const fade = 1 - smooth(sg.t1, sg.t1 + DR.cut.fade, tau);
+      const M = m.material.uniforms;
+      M.uHead.value = u;
+      M.uOpacity.value = DR.cut.opacity * fade * (tau >= sg.t0 ? 1 : 0);
+      if (fade <= 0) m.visible = false;
+      if (tau >= sg.t0 && tau < sg.t1) live = sg;
+    }
+    if (live) {
+      const [x, z] = linePoint(live, tau);
+      const y = land.heightAt(x, z) + HD.light.y;
+      head.position.set(x, y, z);
+      headLight.position.set(x, y, z);
+      const k = smooth(live.t0, live.t0 + 0.15, tau) * (1 - smooth(live.t1 - 0.2, live.t1, tau));
+      head.material.opacity = HD.opacity * k * (0.85 + 0.15 * Math.sin(t * 31));
+      headLight.intensity = HD.light.intensity * k;
+    } else {
+      head.material.opacity = 0;
+      headLight.intensity = 0;
+    }
+    head.visible = head.material.opacity > 0.001;
   }
 
   const dbs = new THREE.Vector2();
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitP = new THREE.Vector3();
+  const inGrid = (x, z) => x > AX0 - DR.margin && x < AX1 + DR.margin && z > AZ0 - DR.margin && z < AZ1 + DR.margin;
   const C = S.camera;
   return {
     scene,
     /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
-    get poster() { return { tau, TOTAL, running }; },
+    get poster() { return { tau, TOTAL, running, lines: lines.length, need: DR.lines }; },
     camera: { pose: { position: [...C.position], target: [...C.target] }, orbit: { ...C.orbit } },
     intro: st.intro,
     update(dt, t) {
@@ -538,33 +656,48 @@ export async function load(ctx) {
           if (alive && !ctx.ui.stamp()) st.post?.beat();
         } else hint();
       }
-      if (st.intro.done && tau !== applied) apply(tau);
-      dustPts.visible = running || !st.intro.done;   // 착지(T_PRE)에서 멈춘 채 공중에 뜬 흙먼지는 숨김 — 쟁기가 다시 가면 이어 보임
-      lamp.intensity = P.lamp.intensity * lampK * (0.92 + 0.08 * Math.sin(t * 7.3) * Math.sin(t * 3.1));
-      lampGlow.material.opacity = P.glow.opacity * lampK;
+      if (tau !== applied) apply(tau);
+      updateCuts(t);
+      dustPts.visible = running;
       end();
     },
     onEnter() {
-      st.intro.start();                    // 착지 = 10월 끝 → 9 s에 단계로 이 달 (변화 중 클릭 = skip, 안내는 변화 문구 → 카드 안내)
+      st.intro.start();                    // 착지 = 10월 끝 → 단계로 이 달 (변화 중 클릭 = skip, 안내는 변화 문구 → 카드 안내)
       ctx.ui.setHint(IN.hint);
       st.intro.onDone(() => { if (alive && !started) ctx.ui.setHint(ctx.info.hint); });
     },
     onExit() {
       alive = false;             // 이탈: 도장 무시 — 장면은 hide()에서 dispose, 다시 오면 처음부터
-      down = null;
+      if (drag) ctx.orbit(true);
+      drag = null;
+      showGuide(null);
     },
     onPointer(ev) {
+      if (ev.type === 'move') {
+        if (!drag || !ev.ray.intersectPlane(ground, hitP)) return;
+        drag.x = hitP.x; drag.z = hitP.z;
+        drag.snap = snapOf(drag);
+        showGuide(drag.snap);
+        return;
+      }
       if (ev.button !== 0) return;
-      if (ev.type === 'down') { down = { x: ev.native.clientX, y: ev.native.clientY, t: performance.now() }; return; }
-      if (ev.type !== 'up' || !down) return;
-      const moved = Math.hypot(ev.native.clientX - down.x, ev.native.clientY - down.y);
-      const quick = performance.now() - down.t < 600;
-      down = null;
-      if (moved > 6 || !quick) return;                 // 드래그(궤도 카메라) 제외
-      if (!st.intro.done) { st.intro.skip(); return; } // 10월 → 11월 변화 중 클릭 (★ 3A): 바로 이 달 모습만 — 쟁기 출발로 세지 않음
-      if (running) return;
-      if (!ev.ray.intersectPlane(ground, hitP) || Math.hypot(hitP.x, hitP.z) > fieldR + 6) return;
-      start();                                         // 처음 = 쟁기 출발, 다 끝난 뒤 = 처음부터 다시 (도장은 한 번)
+      if (ev.type === 'down') {
+        if (!st.intro.done) { st.intro.skip(); return; } // 10월 → 11월 변화 중 클릭 (★ 3A): 바로 이 달 모습만
+        if (!ev.ray.intersectPlane(ground, hitP) || !inGrid(hitP.x, hitP.z)) return;   // 칸 밖 끌기 = 궤도 카메라
+        if (final() && running) return;              // 남은 칸이 번지는 중
+        if (final()) reset();                        // 다 끝난 뒤 다시 = 처음부터
+        drag = { sx: hitP.x, sz: hitP.z, x: hitP.x, z: hitP.z, snap: null };
+        ctx.orbit(false);                            // 끄는 동안 카메라가 돌지 않게
+        return;
+      }
+      if (ev.type !== 'up' || !drag) return;
+      if (ev.ray.intersectPlane(ground, hitP)) { drag.x = hitP.x; drag.z = hitP.z; }
+      const sn = snapOf(drag);
+      drag = null;
+      ctx.orbit(true);
+      showGuide(null);
+      if (sn?.ok) commit(sn);
+      else if (!started) ctx.ui.setHint(sn?.dup ? '이미 그은 줄입니다. 다른 줄을 끌어 그으세요.' : '밭을 길게 끌어 고랑을 그으세요.');
     },
     render: (renderer, camera) => st.post.render(renderer, camera),
     resize: (w, h) => st.post.resize(w, h),
@@ -576,87 +709,122 @@ export async function load(ctx) {
 }
 
 // =====================================================================================
-// 쟁기 길: 줄(pass) = 칸 열을 따라 갈아엎음(직선, ∓Z — 첫 줄은 관람자 쪽에서 멀어짐), 사이 = 반원으로 다음 열.
-// 위치·방향·갈라짐 시각 = 시간의 함수
+// 손으로 긋는 줄 (배치 8 — 쟁기 길 대신). 줄 L = { axis: 'c' 칸 열 | 'r' 칸 줄, idx, dir: +1 = +Z(관람자 쪽)·+X 쪽으로, t0 }
+// 날빛이 칸 영역 끝에서 끝까지(+ over m) speed m/s로 가름. 위치·갈라짐 시각 = 시간의 함수
 // =====================================================================================
-function buildPath(P, AZ0, AZ1, colX) {
-  const zN = AZ1 + P.margin, zF = AZ0 - P.margin;    // 관람자 쪽 끝 · 먼 쪽 끝
-  const segs = [];
-  let t = 0;
-  P.passes.forEach((i, k) => {
-    const x = colX(i);
-    const dir = k % 2 ? 1 : -1;                        // −1 = 멀어짐(−Z)
-    let za = dir < 0 ? zN : zF;
-    const zb = dir < 0 ? zF : zN;
-    if (k === 0) za -= dir * P.park;
-    const len = Math.abs(zb - za);
-    segs.push({ pass: true, col: i, x, za, zb, len, t0: t, t1: t + len / P.speed });
-    t += len / P.speed;
-    if (k < P.passes.length - 1) {
-      const x1 = colX(P.passes[k + 1]);
-      const hx = (x - x1) / 2, r = Math.abs(hx);
-      const len2 = Math.PI * r;
-      segs.push({ pass: false, cx: (x + x1) / 2, cz: zb, hx, r, s: dir, len: len2, t0: t, t1: t + len2 / P.turnSpeed });
-      t += len2 / P.turnSpeed;
-    }
-  });
-  const end = t;
-  const segAt = (tt) => segs.find((sg) => tt <= sg.t1) || segs[segs.length - 1];
-  return {
-    segs, end,
-    /** [x, z, yaw] — glb 진행 방향 +X → rotation.y = atan2(−dz, dx) */
-    poseAt(tt) {
-      const c = Math.min(Math.max(tt, 0), end);
-      const sg = segAt(c);
-      const u = clamp01((c - sg.t0) / (sg.t1 - sg.t0));
-      if (sg.pass) return [sg.x, lerp(sg.za, sg.zb, u), sg.zb < sg.za ? Math.PI / 2 : -Math.PI / 2];
-      const th = Math.PI * u;
-      const x = sg.cx + sg.hx * Math.cos(th), z = sg.cz + sg.s * sg.r * Math.sin(th);
-      return [x, z, Math.atan2(-sg.s * sg.r * Math.cos(th), -sg.hx * Math.sin(th))];
-    },
-    /**
-     * 땅 (x, z)가 갈라지는 시각 = 쟁기 줄마다 (그 줄의 가장 가까운 점을 쟁기가 지나는 시각 + 거기서 떨어진 거리 / 빠르기)의 최솟값
-     * — 갈라짐이 쟁기 뒤에서 밭 전체로 번짐 (칸 밖 먼 쪽은 줄 끝에서 퍼짐)
-     */
-    crackAt(x, z, speed) {
-      let best = Infinity;
-      for (const sg of segs) {
-        if (!sg.pass) continue;
-        const cz = Math.min(Math.max(z, Math.min(sg.za, sg.zb)), Math.max(sg.za, sg.zb));
-        const t = lerp(sg.t0, sg.t1, (cz - sg.za) / (sg.zb - sg.za)) + Math.hypot(x - sg.x, z - cz) / speed;
-        if (t < best) best = t;
-      }
-      return best;
-    },
-  };
+function lineSpan(S, L) {
+  const A = S.area, D = S.draw, CELL = A.cell;
+  const col = L.axis === 'c';
+  const fixed = col ? A.x0 + (L.idx + 0.5) * CELL : A.z0 + (L.idx + 0.5) * CELL;   // 열 = x 고정 · 줄 = z 고정
+  const lo = (col ? A.z0 : A.x0) - D.over, hi = (col ? A.z0 + A.rows * CELL : A.x0 + A.cols * CELL) + D.over;
+  const a = L.dir > 0 ? lo : hi, b = L.dir > 0 ? hi : lo;                        // 진행 좌표 시작 → 끝
+  const len = hi - lo;
+  return { axis: L.axis, idx: L.idx, dir: L.dir, col, fixed, a, b, len, t0: L.t0, t1: L.t0 + len / D.speed };
 }
-
-// =====================================================================================
-// 11월 고랑 (12월 착지 = 11월 끝 모습이 import해서 같은 무늬로 씀 — 피드백 2라운드)
-// =====================================================================================
-/** 쟁기 길 + WFC 풀이 (S = CONFIG.stages[11]). 쟁기가 칸에 처음 들어간 시각 → 미리 풀어 결정 시각 tDec 기록. 시드 고정 = 늘 같은 무늬 */
-export function furrowPlan(S) {
-  const A = S.area, COLS = A.cols, ROWS = A.rows, CELL = A.cell, NCELL = COLS * ROWS;
-  const AZ0 = A.z0, AZ1 = A.z0 + ROWS * CELL;
-  const colX = (i) => A.x0 + (i + 0.5) * CELL;
-  const path = buildPath(S.plow, AZ0, AZ1, colX);
-  const touch = new Float64Array(NCELL).fill(Infinity);
-  for (const sg of path.segs) {
-    if (!sg.pass) continue;
-    const dir = Math.sign(sg.zb - sg.za);
-    for (let j = 0; j < ROWS; j++) {
-      const enter = dir > 0 ? AZ0 + j * CELL : AZ0 + (j + 1) * CELL;
-      const u = clamp01((enter - sg.za) / (sg.zb - sg.za));
-      const c = j * COLS + sg.col;
-      touch[c] = Math.min(touch[c], lerp(sg.t0, sg.t1, u));
+/** 시각 t의 날 끝 [x, z] */
+function linePoint(sg, t) {
+  const along = lerp(sg.a, sg.b, clamp01((t - sg.t0) / (sg.t1 - sg.t0)));
+  return sg.col ? [sg.fixed, along] : [along, sg.fixed];
+}
+/** (x, z) → [날이 가장 가까운 점을 지나는 시각, 거기까지 거리 m] */
+function lineNear(sg, x, z) {
+  const along = sg.col ? z : x, across = sg.col ? x : z;
+  const s = Math.min(Math.max(along, Math.min(sg.a, sg.b)), Math.max(sg.a, sg.b));
+  return [lerp(sg.t0, sg.t1, (s - sg.a) / (sg.b - sg.a)), Math.hypot(along - s, across - sg.fixed)];
+}
+/** 칸마다 날이 처음 들어간 시각 · 그 칸이 가져야 할 고랑 변 (열 = N·S, 줄 = E·W) */
+function lineTouch(S, segs) {
+  const A = S.area, n = A.cols * A.rows;
+  const touch = new Float64Array(n).fill(Infinity), need = new Uint8Array(n), last = new Float64Array(n).fill(Infinity);
+  for (const sg of segs) {
+    const K = sg.col ? A.rows : A.cols, base = sg.col ? A.z0 : A.x0;
+    for (let k = 0; k < K; k++) {
+      const enter = sg.dir > 0 ? base + k * A.cell : base + (k + 1) * A.cell;
+      const t = lerp(sg.t0, sg.t1, clamp01((enter - sg.a) / (sg.b - sg.a)));
+      const c = sg.col ? k * A.cols + sg.idx : sg.idx * A.cols + k;
+      touch[c] = Math.min(touch[c], t);
+      last[c] = t;                                   // 마지막으로 그은 줄의 날이 들어간 시각
+      need[c] |= sg.col ? 5 : 10;
     }
   }
-  const W = S.wfc;
-  const wfc = solveWFC({ cols: COLS, rows: ROWS, weights: W.weights, touch, plowEnd: path.end, stepDt: W.stepDt, spreadDur: W.spreadDur, seed: W.seed });
-  const tDec = Float32Array.from(wfc.tDecide, (t) => Math.max(t, 0.02));
-  // 착지 미리 갈기 (배치 7 b2): 첫 줄을 pre칸까지 간 시각 (출발 park + 칸 밖 margin + pre × 칸) — 11월 착지 = 이 타임라인 자리
-  const tPre = Math.min(path.end, (S.plow.park + S.plow.margin + (S.plow.pre ?? 0) * CELL) / S.plow.speed);
-  return { path, wfc, tDec, colX, tPre };
+  return { touch, need, last };
+}
+/**
+ * WFC 풀이 (그을 때마다). final = 다 그었음 → 마지막 날이 끝나면 나머지 칸이 엔트로피 낮은 순으로 번짐, 아니면 안 그은 칸 = NEVER.
+ * prev가 있으면 tau까지 이미 정해진 칸(보이는 칸)은 그대로 고정하고 tau부터 풂
+ */
+function solvePlan(S, segs, { final, tau = 0, prev = null }) {
+  const A = S.area, n = A.cols * A.rows, W = S.wfc;
+  const { touch, need, last } = lineTouch(S, segs);
+  const end = final ? Math.max(tau, ...segs.map((sg) => sg.t1)) : NEVER;
+  const fixed = [];
+  if (prev) for (let c = 0; c < n; c++) {
+    if (!(prev.tDec[c] <= tau)) continue;
+    // 새 줄이 이미 그은 줄을 가로지르는 칸 (│ → ┼): 고정하지 않고 새 날이 그 칸에 들어갈 때 다시 정함 (가라앉았다 교차로 솟음)
+    if ((TILE_EDGES[prev.wfc.tile[c]] & need[c]) !== need[c]) { touch[c] = last[c]; continue; }
+    fixed.push([c, prev.wfc.tile[c], prev.tDec[c]]);
+  }
+  const base = { cols: A.cols, rows: A.rows, weights: W.weights, touch, need, plowEnd: end, stepDt: W.stepDt, spreadDur: W.spreadDur, seed: W.seed };
+  let wfc;
+  try { wfc = solveWFC({ ...base, fixed, start: tau }); }
+  catch { wfc = solveWFC({ ...base, start: tau }); }   // 고정 칸과 못 맞추면 (드묾) 고정 없이
+  const tDec = Float32Array.from(wfc.tDecide, (t) => (t >= NEVER ? NEVER : Math.max(t, 0.02)));
+  return { wfc, tDec, segs, end };
+}
+
+/** 12월 착지용 11월 끝 무늬: 11월을 끝까지 그었으면 그 무늬, 아니면 draw.preset 줄을 차례로 그은 무늬 (시드 고정 = 늘 같음) */
+export function furrowPlan(S) {
+  if (lastPlan) return lastPlan;
+  const segs = [];
+  let t = 0;
+  for (const [axis, idx, dir] of S.draw.preset) { const sg = lineSpan(S, { axis, idx, dir, t0: t }); segs.push(sg); t = sg.t1; }
+  return solvePlan(S, segs, { final: true });
+}
+
+/** 고랑 타일 지오메트리를 새 풀이로 바꿈 (그을 때마다 — 메시·재질은 그대로) */
+function setTiles(tiles, THREE, S, land, plan, N) {
+  const A = S.area, old = tiles.geometry;
+  tiles.geometry = tileGeometry(THREE, {
+    TL: S.tile, COLS: A.cols, ROWS: A.rows, CELL: A.cell, AX0: A.x0, AZ1: A.z0 + A.rows * A.cell, land, wfc: plan.wfc, tDec: plan.tDec, N,
+    base: old.getAttribute('aBase').array,
+  });
+  old.dispose();
+}
+
+/** 땅 위 빛 띠 (줄 하나, 정점 2 × (seg + 1)): uHead까지만 보이고 끝이 밝음 · 가장자리 부드럽게. 위치는 무대가 placeStrip으로 */
+function lightStrip(THREE, seg, o) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array((seg + 1) * 2 * 3), aS = new Float32Array((seg + 1) * 2), aX = new Float32Array((seg + 1) * 2), idx = [];
+  for (let k = 0; k <= seg; k++) {
+    for (let e = 0; e < 2; e++) { aS[k * 2 + e] = k / seg; aX[k * 2 + e] = e ? 1 : -1; }
+    if (k < seg) { const q = k * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aS', new THREE.BufferAttribute(aS, 1));
+  geo.setAttribute('aX', new THREE.BufferAttribute(aX, 1));
+  geo.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(o.color) }, uOpacity: { value: o.opacity }, uHead: { value: 1 }, uTip: { value: o.tip ?? 0 } },
+    vertexShader: /* glsl */`
+      attribute float aS; attribute float aX; varying float vS; varying float vX;
+      void main() { vS = aS; vX = aX; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor; uniform float uOpacity, uHead, uTip; varying float vS; varying float vX;
+      void main() {
+        if (vS > uHead + 1e-4) discard;
+        float a = uOpacity * (1.0 - smoothstep(0.35, 1.0, abs(vX)));
+        a *= 1.0 + uTip * exp(-(uHead - vS) * 18.0);              // 날 끝이 밝게
+        gl_FragColor = vec4(uColor, a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.visible = false;
+  m.frustumCulled = false;
+  m.raycast = () => {};
+  m.renderOrder = 2;
+  return m;
 }
 
 /** 고랑 타일 메시 (입체 흙 둔덕 1개). 재질 유니폼 = mesh.material.userData.u (uTau = 타임라인, uSnow = 12월 착지 눈 덮임 0 → 1) */
@@ -837,7 +1005,7 @@ function fallingLeaves(THREE, d, LU) {
  * 고르는 칸 = 가중치 Shannon 엔트로피가 가장 낮은 칸 — 쟁기가 끝나기 전에는 쟁기가 지나간 칸만 후보.
  * 모순이면 다음 시드로 다시(결정적). 결과 = 칸마다 타일·결정 시각·순서.
  */
-function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed, maxTries = 400 }) {
+function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed, need = null, fixed = [], start = 0, maxTries = 400 }) {
   const n = cols * rows;
   const T = TILE_EDGES.length;
   const FULL = (1 << T) - 1;
@@ -870,14 +1038,22 @@ function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed
     return i > 0 ? c - 1 : -1;                           // W
   };
   const touchSorted = [...touch].filter((v) => v < Infinity).sort((a, b) => a - b);
+  // 배치 8: 그은 줄 칸 = 그 줄 방향 고랑 변을 가진 타일만 (열 → 직선 N-S·교차, 줄 → 직선 E-W·교차)
+  const needMask = new Uint16Array(n).fill(FULL);
+  if (need) for (let c = 0; c < n; c++) {
+    if (!need[c]) continue;
+    let m = 0;
+    for (let a = 0; a < T; a++) if ((TILE_EDGES[a] & need[c]) === need[c]) m |= 1 << a;
+    needMask[c] = m;
+  }
   for (let attempt = 0; attempt < maxTries; attempt++) {
     const rand = mulberry32(seed + attempt * 7919);
-    const opt = new Uint16Array(n).fill(FULL);
+    const opt = Uint16Array.from(needMask);
     const tile = new Int8Array(n).fill(-1);
     const tDecide = new Float64Array(n).fill(NEVER);
     const order = new Int32Array(n).fill(-1);
     const noise = Float64Array.from({ length: n }, () => rand() * 1e-3);
-    let t = 0, k = 0, spreadDt = 0, ok = true;
+    let t = start, k = 0, spreadDt = 0, ok = true;
     const propagate = (start) => {
       const stack = [start];
       while (stack.length) {
@@ -894,6 +1070,15 @@ function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed
       }
       return true;
     };
+    // 그은 줄 제약 · 이미 보이는 칸(fixed)을 먼저 놓고 퍼뜨림
+    for (let c = 0; c < n && ok; c++) if (needMask[c] !== FULL && !propagate(c)) ok = false;
+    for (const [c, tl, tt] of fixed) {
+      if (!ok) break;
+      if (!(opt[c] & (1 << tl))) { ok = false; break; }
+      opt[c] = 1 << tl; tile[c] = tl; tDecide[c] = tt; order[c] = k++;
+      if (!propagate(c)) ok = false;
+    }
+    if (!ok) continue;
     while (k < n) {
       const all = t >= plowEnd;
       if (all && spreadDt === 0) spreadDt = spreadDur / Math.max(1, n - k);
@@ -971,7 +1156,7 @@ function tileGeometry(THREE, o) {
           const ridge = d < TL.halfW ? Math.pow(1 - (d / TL.halfW) ** 2, TL.sharp) : 0;
           const clod = TL.clod * (0.55 + 0.45 * N.noise2(x * TL.clodScale, z * TL.clodScale)) * (0.6 + 0.4 * ridge);
           pos[p * 3] = x; pos[p * 3 + 1] = 0; pos[p * 3 + 2] = z;
-          aBase[p] = land.heightAt(x, z);
+          aBase[p] = o.base ? o.base[p] : land.heightAt(x, z);   // 다시 만들 때는 앞 지오메트리 땅 높이를 그대로
           aRidge[p] = ridge * TL.height;
           aClod[p] = clod;
           aUV[p * 2] = u; aUV[p * 2 + 1] = v;

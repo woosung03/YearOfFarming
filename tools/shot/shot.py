@@ -269,7 +269,9 @@ def run_perf(page, base, months, errors, secs=5.0, cycles=10):
     acts = {
         10: "(() => { const c = [innerWidth / 2, innerHeight / 2]; __yof.pointer('down', ...c, 1);"
             " setTimeout(() => __yof.pointer('up', ...c, 0), 3500); })()",
-        11: "(() => { const [x, y] = __yof.project(11, [0, 0, 0]); __yof.pointer('down', x, y, 1); __yof.pointer('up', x, y, 0); })()",
+        11: "(() => { const A = __yof.config.stages[11].area; const x = A.x0 + 4.5 * A.cell;"
+            " const [ax, ay] = __yof.project(11, [x, 0, A.z0 + A.rows * A.cell - 0.3]); const [bx, by] = __yof.project(11, [x, 0, A.z0 + 0.3]);"
+            " __yof.pointer('down', ax, ay, 1); __yof.pointer('move', (ax + bx) / 2, (ay + by) / 2, 1); __yof.pointer('up', bx, by, 0); })()",
         12: "(() => { const P = __yof.config.stages[12].plot; const [x, y] = __yof.project(12, [P.cx, P.raise, P.cz]);"
             " __yof.pointer('down', x, y, 1); __yof.pointer('up', x, y, 0); })()",
     }
