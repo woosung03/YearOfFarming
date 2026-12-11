@@ -9,23 +9,46 @@ import { SECTOR_COUNT, headingOfIndex, polar } from '../layout.js';
 import { loadGLB } from '../loader.js';
 
 const D = CONFIG.door;
-const HOR = CONFIG.sky.colors.map((c) => new THREE.Color(c[2]));
+const HU = CONFIG.hubUi;
 const WHITE = new THREE.Color(D.light.white);
 
-/** 문빛 색 (연속 인덱스 f — 옆 달로 갈 때 색이 튀지 않게): 그 달 지평선색을 흰빛 쪽으로 */
-export function doorLightColor(f, out = new THREE.Color()) {
-  const n = HOR.length;
+/**
+ * 배치 7 d4: 그 달 무대가 처음 보여 줄 지평선색 (stages/_stage.js skyColors와 같은 식 — 무대 하늘 3색 중 지평선을 파스텔 쪽으로).
+ * 무대 config에 하늘이 따로 있으면(11월 sky, 12월 sky.storm) 그것, 없으면 허브 하늘 팔레트. 파스텔 양 = 달 mood.pastel.amount → sky.pastel(12월) → 공용.
+ */
+const STAGE_HOR = CONFIG.layout.months.map((m, i) => {
+  const S = CONFIG.stages?.[m] || {};
+  const PA = CONFIG.stage.mood.pastel;
+  const hor = S.sky?.horizon ?? (Array.isArray(S.sky?.storm) ? S.sky.storm[2] : CONFIG.sky.colors[i][2]);
+  const amount = S.mood?.pastel?.amount ?? (typeof S.sky?.pastel === 'number' ? S.sky.pastel : PA.amount);
+  return new THREE.Color(hor).lerp(new THREE.Color(PA.horizon), amount);
+});
+
+function stepLerp(table, f, out) {
+  const n = table.length;
   const i0 = ((Math.floor(f) % n) + n) % n;
   const x = f - Math.floor(f);
-  return out.copy(HOR[i0]).lerp(HOR[(i0 + 1) % n], x * x * (3 - 2 * x)).lerp(WHITE, D.light.mix);
+  return out.copy(table[i0]).lerp(table[(i0 + 1) % n], x * x * (3 - 2 * x));
+}
+
+/** 전환 덮개 색 (연속 인덱스 f): 그 달 무대 지평선색 — 옆 달로 갈 때 색이 튀지 않게 보간 */
+export function stageHorizonColor(f, out = new THREE.Color()) {
+  return stepLerp(STAGE_HOR, f, out);
+}
+
+/** 문빛 색 (연속 인덱스 f): 그 달 무대 지평선색을 흰빛 쪽으로 (문 너머 = 그 달 무대) */
+export function doorLightColor(f, out = new THREE.Color()) {
+  return stepLerp(STAGE_HOR, f, out).lerp(WHITE, D.light.mix);
 }
 
 const HALO_VERT = /* glsl */ `
   attribute vec3 color;
+  attribute float aDoor;
+  uniform float uLit[${SECTOR_COUNT}];
   varying vec3 vColor;
   varying vec2 vUv;
   void main() {
-    vColor = color;
+    vColor = color * uLit[int(aDoor + 0.5)];
     vUv = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`;
@@ -36,7 +59,7 @@ const HALO_FRAG = /* glsl */ `
   void main() {
     vec2 p = (vUv - 0.5) * 2.0;
     float a = pow(clamp(1.0 - length(p), 0.0, 1.0), 1.6) * alpha;
-    gl_FragColor = vec4(vColor * a, a);
+    gl_FragColor = vec4(vColor * a, a);   // 가산 혼합: 밝기 = vColor(문별 uLit 배율 포함)
   }`;
 
 function doorMatrix(i, out = new THREE.Matrix4()) {
@@ -60,6 +83,12 @@ function bake(geo, m4) {
   return (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m4);
 }
 
+/** 정점마다 문 번호 (문별 밝기 uLit[aDoor]) */
+function tagDoor(geo, i) {
+  geo.setAttribute('aDoor', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(i), 1));
+  return geo;
+}
+
 export function createDoors(scene) {
   const group = new THREE.Group();
   group.name = 'hub_doors';
@@ -71,6 +100,31 @@ export function createDoors(scene) {
   const mats = [];
   const _m = new THREE.Matrix4();
   const _r = new THREE.Matrix4();
+
+  // 배치 7: 문별 밝기 배율 (엔딩 순차 점등 × 호버) → 문간 빛·후광 셰이더 uLit
+  const lit = { value: new Float32Array(SECTOR_COUNT).fill(1) };
+  const endLit = new Float32Array(SECTOR_COUNT).fill(1);
+  let hover = -1;
+  function paintLit() {
+    for (let i = 0; i < SECTOR_COUNT; i++) lit.value[i] = endLit[i] * (i === hover ? HU.hover.halo : 1);
+  }
+
+  // 배치 7 d5: 문 고르기용 보이지 않는 상자 (씬에 넣지 않음 → draw 0). glb 로드 전에도 클릭됨
+  const pickers = [];
+  {
+    const P = HU.doorPick;
+    const box = new THREE.BoxGeometry(P.w, P.h, P.d);
+    for (let i = 0; i < SECTOR_COUNT; i++) {
+      const h = headingOfIndex(i);
+      const mesh = new THREE.Mesh(box);
+      polar(h, D.r, P.h / 2, mesh.position);
+      mesh.rotation.y = -h;
+      mesh.userData.pick = 'door';
+      mesh.userData.index = i;
+      mesh.updateMatrixWorld(true);
+      pickers.push(mesh);
+    }
+  }
 
   loadGLB(D.path).then((model) => {
     model.updateMatrixWorld(true);
@@ -100,7 +154,7 @@ export function createDoors(scene) {
           const c = new Float32Array(g.attributes.position.count * 3);
           for (let k = 0; k < c.length; k += 3) { c[k] = col.r; c[k + 1] = col.g; c[k + 2] = col.b; }
           g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-          glowGeos.push(g);
+          glowGeos.push(tagDoor(g, i));
         });
       }
     });
@@ -118,6 +172,22 @@ export function createDoors(scene) {
 
     // 문간 빛 (톤 매핑·안개 없이 — 멀리서도 빛으로 읽힘)
     const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    glowMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uLit = lit;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute float aDoor;
+          uniform float uLit[${SECTOR_COUNT}];
+          varying float vDoorLit;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vDoorLit = uLit[int(aDoor + 0.5)];`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying float vDoorLit;`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          diffuseColor.rgb *= vDoorLit;`);
+    };
+    glowMat.customProgramCacheKey = () => 'yof-door-glow';
     mats.push(glowMat);
     const glow = new THREE.Mesh(mergeGeometries(glowGeos, false), glowMat);
     glowGeos.forEach((g) => g.dispose());
@@ -137,10 +207,10 @@ export function createDoors(scene) {
       const c = new Float32Array(g.attributes.position.count * 3);
       for (let k = 0; k < c.length; k += 3) { c[k] = col.r; c[k + 1] = col.g; c[k + 2] = col.b; }
       g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-      return g;
+      return tagDoor(g, i);
     });
     const haloMat = new THREE.ShaderMaterial({
-      vertexShader: HALO_VERT, fragmentShader: HALO_FRAG, uniforms: { alpha: { value: D.halo.alpha } },
+      vertexShader: HALO_VERT, fragmentShader: HALO_FRAG, uniforms: { alpha: { value: D.halo.alpha }, uLit: lit },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
     mats.push(haloMat);
@@ -181,5 +251,17 @@ export function createDoors(scene) {
     if (dirty) for (const im of leaves) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
   }
 
-  return { group, update };
+  return {
+    group,
+    update,
+    /** 문 고르기 상자 8개 (raycaster.intersectObjects용, userData {pick:'door', index}) */
+    pickers,
+    /** 마우스가 올라간 문 (-1 = 없음) — 후광을 밝게 */
+    setHover(i) { if (i !== hover) { hover = i; paintLit(); } },
+    /** 엔딩 순차 점등: values[i] = 문 i 밝기 배율 (1 = 평소). null = 평소로 */
+    setLit(values) {
+      for (let i = 0; i < SECTOR_COUNT; i++) endLit[i] = values ? values[i] : 1;
+      paintLit();
+    },
+  };
 }

@@ -2,9 +2,37 @@
 // 도장이 찍히면 document에 'yof:stamp' (detail {month}), 처음으로(R)에서 비우면 'yof:reset' — 밭 입구 팻말(signs.js)이 받는다.
 // 도장은 메모리만 (새로고침하면 초기화 — localStorage 미정).
 import { CONFIG } from './config.js';
-import { MONTHS, ENTRY, ENDING, monthInfo } from './months.js';
+import { MONTHS, ENTRY, ENDING, HINT, LOADING, monthInfo } from './months.js';
 
 const $ = (id) => document.getElementById(id);
+const SEAL = CONFIG.hubUi.seal;
+const LD = CONFIG.hubUi.load;
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/**
+ * 배치 7 d2 (§12-2 도장 B): SVG 둥근 인장. 거친 가장자리·인주 얼룩 = index.html의 filter #yof-seal-l / -s.
+ * big = 카드 인장(겹 원 + 한자 달 + 키워드), 아니면 줄 도장(굵은 원 + "N월"). 기울기는 달마다 (CONFIG.hubUi.seal.rot)
+ */
+export function sealSVG(month, { big = false, color = SEAL.ink } = {}) {
+  const i = CONFIG.layout.months.indexOf(month);
+  const rot = SEAL.rot[i] ?? -6;
+  const c = esc(color);
+  let body;
+  if (big) {
+    const kw = monthInfo(month)?.keyword ?? '';
+    const fs = Math.min(24, 80 / Math.max(2, kw.length)).toFixed(1);
+    body = `<circle cx="60" cy="60" r="52" fill="none" stroke="${c}" stroke-width="6"/>`
+      + `<circle cx="60" cy="60" r="43" fill="${c}" fill-opacity="0.07" stroke="${c}" stroke-width="1.6"/>`
+      + `<text x="60" y="54" text-anchor="middle" font-size="15" font-weight="600" fill="${c}">${esc(SEAL.han[i] ?? `${month}월`)}</text>`
+      + `<text x="60" y="80" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${c}">${esc(kw)}</text>`;
+  } else {
+    const fs = month >= 10 ? 33 : 42;
+    body = `<circle cx="60" cy="60" r="50" fill="none" stroke="${c}" stroke-width="9"/>`
+      + `<text x="60" y="${month >= 10 ? 72 : 75}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${c}">${month}월</text>`;
+  }
+  return `<svg class="ui-seal-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false" style="--rot:${rot}deg">`
+    + `<g filter="url(#yof-seal-${big ? 'l' : 's'})" transform="rotate(${rot} 60 60)">${body}</g></svg>`;
+}
 
 export function createUI() {
   const el = {
@@ -37,6 +65,13 @@ export function createUI() {
 
   $('entry-sub').textContent = ENTRY.sub;
   $('entry-guide').textContent = ENTRY.guide;
+  if (ENTRY.guide2) {
+    const g2 = document.createElement('p');
+    g2.className = 'guide guide2';
+    g2.textContent = ENTRY.guide2;
+    $('entry-guide').after(g2);
+  }
+  $('hint-sub').textContent = HINT.sub;
   $('ending-line').textContent = ENDING.line;
   el.endingRestart.textContent = ENDING.restart;
 
@@ -45,7 +80,7 @@ export function createUI() {
   for (const m of CONFIG.layout.months) {
     const cell = document.createElement('li');
     cell.dataset.month = m;
-    cell.innerHTML = `<span class="stamp-month">${m}월</span><span class="stamp-mark">수확</span>`;
+    cell.innerHTML = `<span class="stamp-month">${m}월</span><span class="stamp-mark">${sealSVG(m)}</span>`;
     el.stamps.appendChild(cell);
     stampCells.set(m, cell);
   }
@@ -65,28 +100,64 @@ export function createUI() {
   el.summaryClose.addEventListener('click', unfocus(() => hideSummary()));
   el.endingRestart.addEventListener('click', unfocus(() => listeners.restart.forEach((f) => f())));
 
-  // 배치 7 A11: 짧은 안내 (무대를 불러오지 못했을 때 등)
-  let toastEl = null, toastT = 0;
-  function toast(text, ms = 3200) {
+  // 배치 7 A11: 짧은 안내 (무대를 불러오지 못했을 때 등).
+  // 배치 7 §12-2 로딩 B: action { label, run } 이 있으면 같은 자리에 "다시 시도" 버튼 (금색 채움) — 누르면 run 후 닫힘
+  let toastEl = null, toastText = null, toastBtn = null, toastT = 0, toastRun = null;
+  function toast(text, ms = 3200, action = null) {
     if (!toastEl) {
-      toastEl = document.createElement('p');
+      toastEl = document.createElement('div');
       toastEl.className = 'ui-toast';
       toastEl.setAttribute('role', 'status');
+      toastText = document.createElement('p');
+      toastBtn = document.createElement('button');
+      toastBtn.type = 'button';
+      toastBtn.className = 'ui-btn-primary';
+      toastBtn.addEventListener('click', unfocus(() => {
+        const f = toastRun;
+        hideToast();
+        f?.();
+      }));
+      toastEl.append(toastText, toastBtn);
       document.body.appendChild(toastEl);
     }
-    toastEl.textContent = text;
+    toastText.textContent = text;
+    toastRun = action?.run ?? null;
+    toastBtn.textContent = action?.label ?? '';
+    toastEl.classList.toggle('has-action', !!action);
     toastEl.classList.add('show');
     clearTimeout(toastT);
-    toastT = setTimeout(() => toastEl.classList.remove('show'), ms);
+    toastT = setTimeout(hideToast, action ? Math.max(ms, 9000) : ms);
+  }
+  function hideToast() {
+    clearTimeout(toastT);
+    toastRun = null;
+    toastEl?.classList.remove('show', 'has-action');
+  }
+
+  // 배치 7 d1: 첫 로딩 막 (index.html #gate — 인라인 감시 스크립트가 시간 초과·모듈 실패를 맡고, 여기는 진행·실패·닫기)
+  const gate = { el: $('gate'), bar: $('gate-bar') };
+  $('gate-title').textContent = LOADING.gate;
+  $('gate-fail').textContent = LOADING.gateFail;
+  $('gate-retry').textContent = LOADING.retry;
+  function gateProgress(k) { gate.bar.style.width = `${Math.round(Math.min(1, Math.max(0, k)) * 100)}%`; }
+  function gateFail() { gate.el.classList.add('fail'); }
+  function gateDone(instant = false) {
+    window.__yofBooted = true;
+    gateProgress(1);
+    if (instant) { gate.el.classList.add('gone'); return; }
+    gate.el.classList.remove('show');
+    setTimeout(() => gate.el.classList.add('gone'), 700);
   }
 
   function showEntry() { el.entry.classList.remove('hidden', 'fading'); }
   function fadeEntry() { el.entry.classList.add('fading'); }
   function hideEntry() { el.entry.classList.add('hidden'); }
 
+  const hintMonth = $('hint-month');
   function showHint(month) {
     const info = monthInfo(month);
-    el.hintTitle.textContent = `${info.month}월 · ${info.keyword}`;
+    hintMonth.textContent = `${info.month}월`;
+    el.hintTitle.textContent = info.keyword;
     el.hint.classList.add('show');
   }
   function hideHint() { el.hint.classList.remove('show'); }
@@ -101,6 +172,7 @@ export function createUI() {
     el.cardHint.textContent = info.hint;
     el.cardAlgoName.textContent = info.algo ?? '';
     el.cardAlgoNote.textContent = info.algoNote ?? '';
+    el.cardSeal.innerHTML = sealSVG(month, { big: true });
     el.cardSeal.classList.remove('ui-just');
     el.cardSeal.classList.toggle('on', stamped.has(month));
     cardMonth = month;
@@ -133,7 +205,27 @@ export function createUI() {
       veilC = color;
     }
   }
-  function setLoading(on) { el.loading.classList.toggle('show', on); }
+  // 무대 로드 대기 막 (§12-2 로딩 B): 먹색 막 + 금 고리 + "N월" + "{키워드}로 가는 중" + 진행 막대(진행을 몰라 시간으로 1 − e^(−t/τ))
+  const loadMonth = $('loading-month'), loadTitle = $('loading-title'), loadBar = $('loading-bar');
+  let loadOn = false, loadFor = null, loadT0 = 0;
+  function setLoading(on, month = null) {
+    if (on && month !== loadFor) {
+      const info = monthInfo(month);
+      loadMonth.textContent = info ? `${info.month}월` : '';
+      loadTitle.textContent = info ? LOADING.stage(info.keyword) : '';
+      loadFor = month;
+    }
+    if (on !== loadOn) {
+      el.loading.classList.toggle('show', on);
+      loadOn = on;
+      if (on) loadT0 = performance.now();
+      else loadFor = null;
+    }
+    if (on) {
+      const t = (performance.now() - loadT0) / 1000;
+      loadBar.style.width = `${(LD.max * (1 - Math.exp(-t / LD.tau)) * 100).toFixed(1)}%`;
+    }
+  }
 
   function stamp(month) {
     if (stamped.has(month)) return false;
@@ -146,10 +238,21 @@ export function createUI() {
     return true;
   }
 
+  /** 엔딩 (d3): 도장 8칸을 차례로 한 번씩 펄스 (start초 뒤부터 step초 간격) */
+  function pulseStamps(start, step) {
+    CONFIG.layout.months.forEach((m, i) => {
+      const cell = stampCells.get(m);
+      cell.style.setProperty('--pulse-delay', `${(start + i * step).toFixed(2)}s`);
+      cell.classList.remove('ui-pulse');
+      void cell.offsetWidth;
+      cell.classList.add('ui-pulse');
+    });
+  }
+
   /** 처음으로(R): 도장 전부 비움 */
   function resetStamps() {
     stamped.clear();
-    for (const cell of stampCells.values()) cell.classList.remove('stamped', 'ui-just');
+    for (const cell of stampCells.values()) cell.classList.remove('stamped', 'ui-just', 'ui-pulse');
     el.cardSeal.classList.remove('on', 'ui-just');
     document.dispatchEvent(new CustomEvent('yof:reset'));
   }
@@ -165,7 +268,7 @@ export function createUI() {
       li.className = on ? 'stamped' : '';
       li.style.animationDelay = `${0.05 + i * 0.05}s`;
       li.innerHTML = `<b>${info.month}월</b><span class="kw">${info.keyword}</span>`
-        + `<span class="ui-seal${on ? '' : ' off'}">${on ? '수확' : ''}</span>`;
+        + `<span class="ui-seal${on ? '' : ' off'}">${on ? sealSVG(info.month) : ''}</span>`;
       el.summaryList.appendChild(li);
     });
     el.summaryCount.textContent = `수확 ${stamped.size} / ${MONTHS.length}`;
@@ -175,7 +278,8 @@ export function createUI() {
   function summaryOpen() { return el.summary.classList.contains('show'); }
 
   return {
-    showEntry, fadeEntry, hideEntry, toast,
+    showEntry, fadeEntry, hideEntry, toast, hideToast,
+    gateProgress, gateFail, gateDone, pulseStamps,
     showHint, hideHint,
     showCard, hideCard, setCardHint,
     setVeil, setLoading,

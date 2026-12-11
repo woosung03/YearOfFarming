@@ -840,8 +840,8 @@ export const CONFIG = Object.freeze({
   // 엔딩 (design-ui — 사용자 2026-12-10 ★: 8번째 도장 뒤 마당으로 돌아온 순간 · 처음으로(R) = 도장 비우고 입구)
   ending: deepFreeze({
     month: 12,              // 카메라가 돌아갈 달 (해 뜨는 쪽)
-    rise: 6.0,              // 하늘이 금빛 새벽으로 바뀌는 시간 (s)
-    textDelay: 3.2,         // 회전 시작 뒤 문구가 나오기까지 (s)
+    rise: 5.0,              // 하늘이 금빛 새벽으로 바뀌는 시간 (s) — 배치 7 d3: hubUi.ending.dawnAt부터
+    textDelay: 8.4,         // 엔딩 시작 뒤 문구가 나오기까지 (s) — 배치 7 d3: 부감·문빛·도장 펄스 뒤
     sky: { top: '#F2C99A', bottom: '#FFD98A', sunElev: 22, sunIntensity: 1.7, weather: 0 },   // sky.override (weight 0 → 1)
   }),
   stage: Object.freeze({
@@ -994,6 +994,43 @@ export const CONFIG = Object.freeze({
       stage: Object.freeze({ calls: 150, triangles: 600000 }),
       worstMs: 33, cpuMs: 2,
     }),
+  }),
+  // 배치 7 wt-d 허브·UI (계획서 §4 d1–d6 · §12-2 확정값). 첫 로딩 시간 제한은 index.html #gate data-timeout (모듈 전에 돌아야 해서)
+  hubUi: deepFreeze({
+    // §12-2 도장 B: 어두운 줄 위 ink, 밝은 배경 위 inkLight. 달별 기울기(°, layout.months 순서, −9..+6) · 큰 인장 한자 달
+    seal: {
+      ink: '#d2563f', inkLight: '#b8402f',
+      rot: [-9, 4, -3, 6, -6, 2, -8, 5],
+      han: ['三月', '四月', '五月', '六月', '九月', '十月', '十一月', '十二月'],
+    },
+    // 무대 로드 막대 (진행을 알 수 없어 시간으로): 1 − e^(−t/tau)를 max까지
+    load: { tau: 3.5, max: 0.92 },
+    // 엔딩 연출 (d3): 시각 = 엔딩 시작부터 (s). 하늘·문구 = CONFIG.ending (month·sky·rise·textDelay)
+    ending: {
+      // 높은 3/4 부감: 포즈 {h, s, y, ls, ly} (camera.js와 같은 뜻, h = 12월 heading + hOff). lift = 곡선 중간에 더 오르는 높이
+      cam: { dur: 5.5, s: -64, y: 70, ls: 4, ly: 0, hOff: -0.38, lift: 8 },
+      // 문빛 순차 점등 (3월 → 12월): dimAt부터 dimDur 동안 전부 dim으로 낮추고, start부터 step 간격으로 하나씩 peak까지 rampDur, 끝나면 hold로
+      doors: { dimAt: 0.3, dimDur: 0.9, dim: 0.22, start: 1.5, step: 0.42, rampDur: 0.55, peak: 2.4, hold: 1.5 },
+      stamps: { start: 5.3, step: 0.16 },   // 도장 8칸 순차 펄스
+      dawnAt: 3.6,                          // 금빛 새벽(sky.override) 시작
+    },
+    // 허브 클릭·호버 (d5): 호버 중인 밭 밝기 가산 · 문 후광 배율
+    hover: { highlight: 0.1, halo: 1.9 },
+    // 문 고르기용 보이지 않는 상자 (문 glb 좌표 배율 그대로, m): 폭·높이·두께
+    doorPick: { w: 4.2, h: 6.4, d: 1.4 },
+    // 부채꼴 밭 고랑 줄무늬 + fbm 얼룩 (d6, layout.months 순서): gap = 고랑 간격(m) · depth = 고랑 어둡기 · ring 0 = 중심선과 나란한 줄, 1 = 동심 호
+    //   · stain = 얼룩 세기 · stainScale = 얼룩 크기(1/m) · fade = 마당 쪽 안쪽 호에서 고랑이 서서히 나타나는 폭(m)
+    furrow: [
+      { gap: 1.6, depth: 0.16, ring: 0, stain: 0.10, stainScale: 0.22 },   // 3 파종: 고른 이랑
+      { gap: 2.2, depth: 0.10, ring: 0, stain: 0.16, stainScale: 0.18 },   // 4 돌보지 못함: 흐린 이랑 + 얼룩
+      { gap: 1.9, depth: 0.12, ring: 0, stain: 0.20, stainScale: 0.14 },   // 5 가뭄: 마른 얼룩
+      { gap: 1.4, depth: 0.18, ring: 0, stain: 0.08, stainScale: 0.25 },   // 6 한여름: 짙은 이랑
+      { gap: 2.6, depth: 0.08, ring: 0, stain: 0.24, stainScale: 0.12 },   // 9 혼자 넓은 밭: 옅은 이랑 + 마름
+      { gap: 3.0, depth: 0.05, ring: 0, stain: 0.14, stainScale: 0.16 },   // 10 휴경: 거의 지워진 이랑
+      { gap: 1.2, depth: 0.20, ring: 1, stain: 0.08, stainScale: 0.20 },   // 11 갈아엎기: 새로 판 동심 고랑
+      { gap: 1.8, depth: 0.05, ring: 0, stain: 0.06, stainScale: 0.20 },   // 12 눈: 눈 밑 희미한 이랑
+    ],
+    furrowFade: 3,
   }),
 });
 

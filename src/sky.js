@@ -156,6 +156,9 @@ export function createSky(scene) {
   const cMid = new THREE.Color();
   const cHor = new THREE.Color();
   const tmp = new THREE.Color();
+  // 배치 7 d4: 이번 프레임 허브 하늘이 실제로 쓴 지평선·가운데색 (INTRO 중립색·엔딩 override 반영) → 구름 바다(island.update)
+  const hubHor = new THREE.Color();
+  const hubMid = new THREE.Color();
 
   /**
    * @param f      밭 인덱스(소수, 순환) — 카메라 heading / 45°
@@ -188,6 +191,8 @@ export function createSky(scene) {
     uniforms.uIntroMix.value = intro;
     uniforms.uTime.value = performance.now() / 1000;
 
+    hubHor.copy(cHor).lerp(INTRO, intro);
+    hubMid.copy(cMid).lerp(INTRO, intro);
     // 안개 = 바라보는 쪽 지평선색
     scene.fog.color.copy(cHor).lerp(INTRO, intro);
     // 배경색: 낮은 카메라(FIELD) = 지평선색, 높은 카메라(SELECT) = 하늘 가운데색 (화면 위쪽 띠가 하늘 그라디언트처럼)
@@ -231,6 +236,8 @@ export function createSky(scene) {
   return {
     setBlend,
     setCameraHeight,
+    /** 마지막 setBlend의 { hor, mid } (THREE.Color, 읽기 전용) — 구름 바다가 하늘을 따라가게 */
+    colors: Object.freeze({ hor: hubHor, mid: hubMid }),
     /** 작품용: { top?, bottom?, sunElev?, sunIntensity?, weather?(0..1 공용 날씨 배율), weight? } 또는 null */
     override(params) { override = params; },
   };

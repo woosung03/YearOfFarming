@@ -55,10 +55,33 @@ export const MONTHS = Object.freeze([
     algoNote: '두 물질이 서로 번지고 반응하며 얼룩과 줄무늬를 만듭니다. 눈이 녹는 모양이 그 무늬를 따릅니다.' },
 ]);
 
-/** 입구 텍스트 (design-ui §2 C안 — v3 §6 초안) */
+/** 입구 텍스트 (design-ui §2 C안 — v3 §6 초안). guide2 = 배치 7 wt-d MAY: 마우스 조작 한 줄 더 */
 export const ENTRY = Object.freeze({
   sub: '2026년, 여덟 달의 마음을 한 해 농사로',
   guide: '← → 로 밭을 고르고 Enter로 내려가세요 · 밭에서는 Esc로 마당, ← → 로 옆 달',
+  guide2: '마우스: 밭이나 문을 클릭 · 끌거나 휠로 돌리기 · 헛간을 누르면 한 해 요약',
+});
+
+/** SELECT 하단 안내 둘째 줄 (배치 7: index.html 하드코딩에서 옮김) */
+export const HINT = Object.freeze({
+  sub: 'Enter로 내려가기',
+});
+
+/** 받침에 따라 '로'/'으로' (받침 없음·ㄹ = 로) */
+function euro(word) {
+  const c = word.charCodeAt(word.length - 1) - 0xAC00;
+  if (c < 0 || c > 11171) return '로';
+  const jong = c % 28;
+  return jong === 0 || jong === 8 ? '로' : '으로';
+}
+
+/** 로딩 막 (배치 7 §12-2 로딩 B). index.html #gate에도 같은 기본 문구가 있음 (JS 전에 보여야 해서) */
+export const LOADING = Object.freeze({
+  gate: '마당으로 가는 중',
+  gateFail: '불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
+  stage: (keyword) => `${keyword}${euro(keyword)} 가는 중`,
+  stageFail: '이 달을 불러오지 못했어요.',
+  retry: '다시 시도',
 });
 
 // 엔딩 문구 (기획서 v3 §8-3 — 초안 그대로 확정)
