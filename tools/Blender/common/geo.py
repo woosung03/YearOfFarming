@@ -162,7 +162,9 @@ def bevel_added_edges(bm, verts, offset, material_index, segments=2):
     edges = set()
     for v in verts:
         edges.update(v.link_edges)
-    bmesh.ops.bevel(bm, geom=list(edges), offset=offset, segments=segments, affect='EDGES', material=material_index)
+    bm.edges.index_update()   # batch 7: stable order (a set iterates by memory address -> glb changed every rebuild)
+    bmesh.ops.bevel(bm, geom=sorted(edges, key=lambda e: e.index), offset=offset, segments=segments,
+                    affect='EDGES', material=material_index)
 
 
 def poke_faces(bm, faces, offset=0.0):

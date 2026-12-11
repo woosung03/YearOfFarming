@@ -24,7 +24,7 @@ from . import materials as materials_mod
 from . import overlap as overlap_mod
 
 
-def finalize_child(bm, name, preview_materials, parent, pivot=(0.0, 0.0, 0.0)):
+def finalize_child(bm, name, preview_materials, parent, pivot=(0.0, 0.0, 0.0), sort_verts=True):
     """bmesh (built in build space) -> object `name` parented to `parent`,
     origin at `pivot`. preview_materials = [(name, rgba)] in material-index order."""
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -34,6 +34,8 @@ def finalize_child(bm, name, preview_materials, parent, pivot=(0.0, 0.0, 0.0)):
     offset = Vector(pivot)
     for v in bm.verts:
         v.co -= offset
+    from .generator import canonical_order
+    canonical_order(bm, sort_verts)
 
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)

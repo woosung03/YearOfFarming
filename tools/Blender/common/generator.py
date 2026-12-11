@@ -70,7 +70,73 @@ def orient_islands(bm):
     return flipped
 
 
-def finalize_single(bm, name, preview_materials):
+def canonical_order(bm, sort_verts=True):
+    """Fix edge/face order and each face's first loop so a rebuild writes the same bytes.
+
+    bmesh.ops.bevel hands back new faces in hash (memory address) order, so two
+    runs of the same generator give the same faces in a different order and with
+    another first loop -> different glb bytes, triangles and vertex splits.
+    Verts are sorted by rounded position too (bevel can also shuffle them);
+    pass sort_verts=False where a generator addresses vertices by index after
+    finalize (m03_sprout shape keys + midrib sharp pairs - built without bevel,
+    so its order is already stable).
+    """
+    def key_co(co):
+        return (round(co.z, 5), round(co.y, 5), round(co.x, 5))
+
+    def sort_by(seq, key):
+        # BMElemSeq.sort() wants a number -> rank the elements by `key` first.
+        rank = {e: i for i, e in enumerate(sorted(seq, key=key))}
+        seq.sort(key=lambda e: rank[e])
+        seq.index_update()
+
+    bm.verts.index_update()
+    bm.edges.index_update()
+    bm.faces.index_update()
+    if sort_verts:
+        # ties (touching parts share a position): neighbours' positions, then
+        # linked materials decide before the (unstable) creation index does
+        sort_by(bm.verts, lambda v: (key_co(v.co),
+                                     tuple(sorted(key_co(e.other_vert(v).co) for e in v.link_edges)),
+                                     tuple(sorted(f.material_index for f in v.link_faces)),
+                                     v.index))
+    sort_by(bm.edges, lambda e: tuple(sorted(v.index for v in e.verts)))
+    # Loop start: n-gons are fanned/polyfilled from their first loop at export,
+    # so a face that starts at another vertex gives other triangles. Re-make
+    # each face so it starts at its lowest vertex index (same winding).
+    loop_layers = [lay for kind in ("uv", "color", "float_color", "int", "float")
+                   for lay in getattr(bm.loops.layers, kind).values()]
+    face_layers = [lay for kind in ("int", "float", "bool")
+                   for lay in getattr(bm.faces.layers, kind, {}).values()]
+
+    def loop_value(x):
+        if hasattr(x, "uv"):
+            return tuple(x.uv)
+        return tuple(x) if hasattr(x, "__len__") else x
+    for f in list(bm.faces):
+        vs = [l.vert for l in f.loops]
+        k = min(range(len(vs)), key=lambda i: vs[i].index)
+        if k == 0:
+            continue
+        data = {l.vert: [loop_value(l[lay]) for lay in loop_layers] for l in f.loops}
+        mat, smooth = f.material_index, f.smooth
+        fvals = [f[lay] for lay in face_layers]
+        bm.faces.remove(f)          # remove first: faces.new() refuses a duplicate
+        nf = bm.faces.new(vs[k:] + vs[:k])
+        nf.material_index, nf.smooth = mat, smooth
+        for lay, val in zip(face_layers, fvals):
+            nf[lay] = val
+        for l in nf.loops:
+            for lay, val in zip(loop_layers, data[l.vert]):
+                if hasattr(l[lay], "uv"):
+                    l[lay].uv = val
+                else:
+                    l[lay] = val
+    bm.faces.index_update()
+    sort_by(bm.faces, lambda f: (f.material_index, tuple(sorted(v.index for v in f.verts)), f.index))
+
+
+def finalize_single(bm, name, preview_materials, sort_verts=True):
     """Convert `bm` to one linked object named `name` and append its preview
     materials.
 
@@ -81,6 +147,7 @@ def finalize_single(bm, name, preview_materials):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     orient_islands(bm)
     overlap_mod.resolve_and_log(bm, name)   # coplanar same-facing faces -> push the small part out (z-fight)
+    canonical_order(bm, sort_verts)
 
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -93,6 +160,27 @@ def finalize_single(bm, name, preview_materials):
         mesh.materials.append(materials_mod.get_or_create_flat_material(mat_name, rgba))
 
     return obj
+
+
+def quantize_positions(meshes, step=1e-6):
+    """Snap vertex (and shape key) positions to a 1e-6 m grid.
+
+    Some steps (overlap push-out, parallel mesh evaluation) leave ~1e-9 float
+    noise that differs run to run -> different glb bytes for the same model.
+    1 micrometre is far below anything visible.
+    """
+    for o in meshes:
+        me = o.data
+        n = len(me.vertices)
+        co = [0.0] * (n * 3)
+        me.vertices.foreach_get("co", co)
+        me.vertices.foreach_set("co", [round(c / step) * step for c in co])
+        if me.shape_keys:
+            for kb in me.shape_keys.key_blocks:
+                kco = [0.0] * (n * 3)
+                kb.data.foreach_get("co", kco)
+                kb.data.foreach_set("co", [round(c / step) * step for c in kco])
+        me.update()
 
 
 def run_generator(item, build_fn, *, expected_dims, max_tris=150,
@@ -177,6 +265,7 @@ def run_generator(item, build_fn, *, expected_dims, max_tris=150,
 
     objs = [bpy.data.objects[n] for n in names if bpy.data.objects.get(n) is not None]
     meshes = [o for o in objs if o.type == 'MESH']
+    quantize_positions(meshes)
     if smooth_angle is not None:
         sharp = 0
         for o in meshes:

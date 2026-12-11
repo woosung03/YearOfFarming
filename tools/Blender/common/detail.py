@@ -308,7 +308,8 @@ def chamfer_cylinder(bm, radius, start, end, idx, bevel=0.015, segments=10, ends
     axis = (e - s).normalized()
     length = (e - s).length
     want = []
-    for edge in {ed for v in verts for ed in v.link_edges}:
+    bm.edges.index_update()   # stable order (see geo.bevel_added_edges)
+    for edge in sorted({ed for v in verts for ed in v.link_edges}, key=lambda ed: ed.index):
         t = [axis.dot(v.co - s) for v in edge.verts]
         for k, plane in ((0, 0.0), (1, length)):
             if ends[k] and abs(t[0] - plane) < 1e-5 and abs(t[1] - plane) < 1e-5:
@@ -317,6 +318,7 @@ def chamfer_cylinder(bm, radius, start, end, idx, bevel=0.015, segments=10, ends
                     want.append(edge)
     b = min(bevel, 0.4 * radius, 0.4 * length)
     if want and b > 1e-4:
-        bmesh.ops.recalc_face_normals(bm, faces=list({f for v in verts for f in v.link_faces}))   # create_cone normals can point inwards -> bevel would grow the part
+        bm.faces.index_update()
+        bmesh.ops.recalc_face_normals(bm, faces=sorted({f for v in verts for f in v.link_faces}, key=lambda f: f.index))   # create_cone normals can point inwards -> bevel would grow the part
         bmesh.ops.bevel(bm, geom=want, offset=b, segments=1, affect='EDGES', material=idx)
     return verts

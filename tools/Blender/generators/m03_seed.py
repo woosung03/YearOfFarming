@@ -174,12 +174,13 @@ def build():
             h = p.co.z / (SEED_R * SEED_STRETCH * 2)
             p.co.y -= math.copysign(SEAM_D * math.sin(math.pi * min(1.0, max(0.0, h))) ** 0.7, p.co.y)
     _fit_box(vs, SEED_DIMS)
-    seed = finalize_single(bm, "m03_seed", [mat("m03_seed_glow", SEED_GLOW)])
+    seed = finalize_single(bm, "m03_seed", [mat("m03_seed_glow", SEED_GLOW)], sort_verts=False)
 
     coords = {k: sprout_coords(s) for k, s in SHAPES.items()}
     bm2 = bmesh.new()
     build_sprout_mesh(bm2, coords["basis"])
-    sprout = finalize_child(bm2, "m03_sprout", [mat("m03_sprout", SPROUT)], seed, pivot=SPROUT_PIVOT)
+    sprout = finalize_child(bm2, "m03_sprout", [mat("m03_sprout", SPROUT)], seed, pivot=SPROUT_PIVOT,
+                            sort_verts=False)   # shape keys + midrib_pairs() address verts by index
     n = len(sprout.data.vertices)
     if n != len(coords["basis"]):
         raise ValueError(f"m03_sprout: vertex count changed {len(coords['basis'])} -> {n}")
