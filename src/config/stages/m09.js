@@ -42,6 +42,9 @@ export default {
     dry: '#A88A56', dead: '#7A6448',   // 마른 색 → 쓰러져 사라질 때 색
     emissive: 0.05,
     shadow: true,           // 배치 7 b1: 포기마다 그림자 (customDepthMaterial — 같은 정점 코드). 해가 옆에서 낮아 이랑에 긴 그림자
+    // 배치 8: 바람에 흔들림 (지금 정지 → 바람결 선과 같은 방향 flow.windAngle). 돌풍 물결이 바람 쪽으로 밭을 건너감 (CPU = 시간 유니폼 하나)
+    //   amp = 꼭대기 흔들림 (m, 키 비율 아님) · speed = 1/s · wave = 물결 촘촘함 (1/m) · gust = 돌풍 세기 · 마른 포기는 dryAmp배 (바스락) · 쓰러지면 멈춤
+    wind: { amp: 0.045, speed: 1.9, wave: 0.42, gust: 0.6, dryAmp: 1.5, flutter: 0.25 },
   },
   // 한붓 균열 (TSP Art #31 — 카드 알고리즘): 밭 가운데(0번 고정)에서 시작하는 열린 경로 = 가까운 점 잇기 → 2-opt.
   //   점 = 땅 전체 원판 안 Poisson Disk. 단계 n에서 경로의 (n / levels)^grow 만큼 갈라짐 → 끝 단계 = 경로 전체
@@ -69,7 +72,10 @@ export default {
     lipSun: '#F2DFB6',      // 해 쪽 입술 (밝게 빛남)
     lipShade: 0.78,         // 해 반대쪽 입술 = lip × 이 값
     // 마른 후광 (땅 셰이더 — 균열에서 거리 w m 안이 바램): 균열 거리장 텍스처 res², 갈라진 머리 앞은 tip m에 걸쳐 들어감
-    halo: { res: 512, w: [0.5, 1.5], tip: 1.2, core: 0.3, color: '#DCCBA4', amount: 0.42, endFade: 0.55 },
+    halo: { res: 512, w: [0.5, 1.5], tip: 1.2, core: 0.3, color: '#DCCBA4', amount: 0.42, endFade: 0.55,
+      // 배치 8 [사용자 고를 것 — 배치 7부터 답 없음]: 세기 배율 = amount × scale. 기본 scale 1 (= 지금 값).
+      //   주소 ?halo=half (또는 tools/shot 포스터의 globalThis.__yofHalo9) → presets 배율로 바꿔 나란히 봄. 고르면 scale만 고치면 됨
+      scale: 1, presets: { now: 1, half: 0.5, off: 0 } },
     fogK: 0.35,             // 안개를 이만큼만 받음 (먼 데서도 선이 읽히게)
   },
   // 배치 7 b1: 클릭마다 균열 머리에서 마른 흙먼지 + 짧은 빛 (Points 1개, 4자리 돌려씀). 크기 = m (원근), 빛은 HDR → 블룸
@@ -79,6 +85,14 @@ export default {
     size: 0.16, color: '#D8C49A', light: 1.0, opacity: 0.75,
     flash: '#FFD49A', flashHdr: 2.4, flashDur: 0.45, flashY: 0.25, flashSize: 1.4,
     fogK: 0.6,
+  },
+  // 배치 8: 고랑(균열) 한 구간이 갈라지는 동안 흙 튐 — 균열 머리에서 every s마다 흙덩이 한 줌이 균열 양옆으로 튀어 떨어져 잠깐 놓였다 사라짐
+  //   (Points 1개, 자리 slots개 돌려씀, CPU = 유니폼). 크기 = m (원근). 땅은 터진 자리 높이로 봄 (흙덩이는 작아서 경사 무시)
+  clods: {
+    seed: 941, slots: 8, count: 14, every: 0.16,   // 자리 · 한 줌 알 수 · 내는 간격 (s, 균열이 번지는 동안만)
+    speed: [1.1, 2.6], up: [1.4, 3.0], spread: 0.55, grav: 9.0,   // 옆으로 (m/s) · 위로 (m/s) · 방향 흩어짐 (rad) · 중력
+    rest: 0.7, fade: 0.5,                          // 떨어진 뒤 놓여 있는 시간 · 사라지는 시간 (s)
+    size: [0.05, 0.11], dark: '#5A3E24', light: '#A9875A', shade: 0.85, fogK: 0.6,
   },
   // 클릭마다 카메라가 천천히 물러남 (ctx.view) — 단계 n(0..levels): 거리 기하 보간, 높이·시선은 같은 곡선.
   //   이동 중 클릭도 받음 → 이동이 끝나면 밀린 단계까지 한 번에 이어 물러남 (이동이 겹치면 순간이동하므로)

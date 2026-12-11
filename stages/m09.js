@@ -15,7 +15,7 @@ import {
   fieldSpots, fieldMatrices,
 } from './_tree.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { buildCrack, crackBurst, patchFromTint, sub01 } from './m09/fx.js';
+import { buildCrack, crackBurst, soilSpray, patchFromTint, sub01 } from './m09/fx.js';
 
 export const month = 9;
 export const assets = ['models/m03_seed.glb'];
@@ -29,6 +29,7 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const DR = S.dry, FD = S.fade, SP = S.sprouts, CK = S.crack, RT = S.retreat, FL = S.flow, IN = S.intro;
+  const SW = SP.wind || { amp: 0, speed: 0, wave: 0, gust: 0, dryAmp: 1, flutter: 0 };
 
   // ---------- 땅 = 공용 9월 땅 (waves) 하나. 착지 = 6월 끝 → 이 달 (intro: 땅색·하늘·안개는 공용이 섞음) ----------
   const st = buildStage(ctx, { land: { ...S.land }, light: { ...S.sun }, intro: { ...IN.stage } });
@@ -45,7 +46,10 @@ export async function load(ctx) {
   const { mesh: crack, openU, total, headAt, haloField } = buildCrack(THREE, { H, fieldR: land.fieldR, CK, widthU: dryU, sun: st.lights.key.position });
   scene.add(crack);
   const openAt = (k) => CK.start + (total - CK.start) * Math.pow(k, CK.grow);   // 메마름 k(0..1) → 갈라진 길이
-  const HL = CK.halo;
+  // 마른 후광 세기 (배치 8 — 사용자가 고를 것): amount × scale. ?halo=half (또는 포스터의 globalThis.__yofHalo9)면 presets 배율로 바꿔 봄
+  const haloMode = globalThis.__yofHalo9 ?? (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('halo') : null);
+  const haloK = CK.halo.presets?.[haloMode] ?? CK.halo.scale ?? 1;
+  const HL = { ...CK.halo, amount: CK.halo.amount * haloK };
   const halo = haloField(HL.res, HL.w[1] + 0.2);
 
   // 땅 색 바램: 공용 땅 재질에 셰이더 고리만 담 (공용 _land.js 수정 없음). 회색빛 먼지색 쪽으로, 멀수록 조금 덜
@@ -101,6 +105,7 @@ export async function load(ctx) {
   // ---------- 밭 새싹 (3월 새싹 모델 stage2를 굳혀 InstancedMesh 1개) — 마름 → 쓰러짐 → 사라짐은 셰이더가 dryU 하나로 ----------
   //   착지 변화: riseU 0 → 1 동안 밭 가운데부터 땅에서 돋아남 (aOff 차례 그대로)
   const riseU = { value: 0 };
+  const windT = { value: 0 };                                     // 배치 8: 새싹 바람 (시간)
   const sproutExtra = [];
   const seed = await loadSeed(ctx);
   const sproutSrc = seed.getObjectByName('m03_sprout');
@@ -143,6 +148,7 @@ export async function load(ctx) {
     const head = `
       uniform float uM09Dry;
       uniform float uM09Rise;
+      uniform float uM09T;
       attribute float aOff;
       varying float vW;
       varying float vF;
@@ -159,11 +165,20 @@ export async function load(ctx) {
       float m09hy = clamp(transformed.y / (${fx(top)} * max(m09r, 0.0001)), 0.0, 1.0);
       transformed.y *= 1.0 - 0.25 * m09w * m09hy;                 // 처짐
       transformed.xz *= 1.0 + 0.18 * m09w * m09hy;
+      {   // 배치 8 바람 (바람결 선과 같은 방향): 돌풍 물결이 밭을 건너감 — 월드 방향 흔들림을 인스턴스 좌표로 (인스턴스 = 회전 × 배율)
+        vec3 m09ip = vec3(instanceMatrix[3]);
+        float m09ph = uM09T * ${fx(SW.speed)} - dot(m09ip.xz, vec2(${fx(Math.cos(FL.windAngle))}, ${fx(Math.sin(FL.windAngle))})) * ${fx(SW.wave)};
+        float m09gu = 1.0 + ${fx(SW.gust)} * sin(m09ph * 0.37 + 1.3);
+        float m09sw = (0.55 + 0.45 * sin(m09ph)) * m09gu + ${fx(SW.flutter)} * sin(uM09T * 7.3 + aOff * 41.0) * m09w;
+        float m09am = ${fx(SW.amp)} * mix(1.0, ${fx(SW.dryAmp)}, m09w) * (1.0 - m09fa) * m09hy * m09hy;
+        vec3 m09wl = transpose(mat3(instanceMatrix)) * vec3(${fx(Math.cos(FL.windAngle))}, 0.0, ${fx(Math.sin(FL.windAngle))});
+        transformed += m09wl / max(dot(m09wl, m09wl), 1e-6) * m09sw * m09am;
+      }
       transformed = m09fall(transformed, m09fa * ${fx(SP.fallAngle)});   // 쓰러짐 (포기마다 방향 = 인스턴스 회전)
       transformed *= max(1.0 - m09g, 0.0001);                     // 가라앉아 사라짐
       transformed.y -= 0.04 * m09g;
       vW = m09w; vF = m09fa;`;
-    const uni = (sh) => { sh.uniforms.uM09Dry = dryU; sh.uniforms.uM09Rise = riseU; };
+    const uni = (sh) => { sh.uniforms.uM09Dry = dryU; sh.uniforms.uM09Rise = riseU; sh.uniforms.uM09T = windT; };
     mat.onBeforeCompile = (sh) => {
       uni(sh);
       sh.vertexShader = sh.vertexShader
@@ -348,6 +363,12 @@ export async function load(ctx) {
   // ---------- 균열 머리 먼지 + 짧은 빛 (배치 7 b1 — 클릭마다, Points 1개) ----------
   const burst = crackBurst(THREE, S.burst);
   scene.add(burst.points);
+  // ---------- 배치 8: 균열이 갈라지는 동안 흙 튐 (머리에서 clods.every s마다 한 줌, 균열 양옆으로) ----------
+  const CL = S.clods;
+  const clods = soilSpray(THREE, CL, 'm09_clods');
+  scene.add(clods.points);
+  const clodP = new THREE.Vector3(), clodQ = new THREE.Vector3(), clodDir = new THREE.Vector3();
+  let clodT = 0;
   const headP = new THREE.Vector3(), dbs = new THREE.Vector2();
   let clock = 0, followSlot = -1;
 
@@ -524,7 +545,10 @@ export async function load(ctx) {
       flow.time.value = t;
       clock += dt;
       ctx.renderer.getDrawingBufferSize(dbs);
-      burst.update(clock, dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2)), scene.fog);
+      const pxScale = dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
+      burst.update(clock, pxScale, scene.fog);
+      clods.update(clock, pxScale, scene.fog);
+      windT.value = t;
       if (!introShown) {
         intro.update(dt);
         applyIntro(intro.k);
@@ -536,6 +560,14 @@ export async function load(ctx) {
         dryU.value = k;
         openU.value = openAt(k);
         if (followSlot >= 0) burst.follow(followSlot, headAt(openU.value, headP));
+        clodT -= dt;                                     // 흙 튐: 갈라지는 머리에서 균열 양옆으로 (방향 = 머리 바로 뒤 → 머리)
+        if (clodT <= 0) {
+          clodT = CL.every;
+          headAt(openU.value, clodP);
+          headAt(openU.value - 0.4, clodQ);
+          clodDir.subVectors(clodP, clodQ).setY(0);
+          if (clodDir.lengthSq() > 1e-6) clods.fire(clodP, clock, clodDir.normalize());
+        }
         if (!stamped && lv >= DR.levels) {                // 마지막 단계가 다 번진 순간
           stamped = true;
           ctx.ui.setHint(`땅이 다 말랐습니다. (${DR.levels} / ${DR.levels})`);

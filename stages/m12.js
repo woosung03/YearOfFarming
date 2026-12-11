@@ -19,6 +19,7 @@ import { createFieldMask } from './_land.js';
 import { loadSeed } from './_tree.js';
 import { furrowPlan, furrowTiles, oldFieldTint, lightState, lightsNow, lightsMix, skyMixer } from './m11.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
+import { soilSpray } from './m09/fx.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const month = 12;
@@ -34,6 +35,7 @@ const easeOutBack = (k, s) => { const b = k - 1; return 1 + (s + 1) * b * b * b 
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
+  const PW = S.powder;
   const PL = S.plot, RD = S.rd, SN = S.snow, SP = S.sprouts, HE = S.hero, SU = S.sun, BA = S.barn, SF = S.snowfall, PI = S.pile, CV = S.sproutCurve, IN = S.intro;
   const S11 = ctx.config.stages[IN.from], LC = ctx.config.land;
   const X0 = PL.cx - PL.hw, X1 = PL.cx + PL.hw, Z0 = PL.cz - PL.hd, Z1 = PL.cz + PL.hd;
@@ -145,6 +147,8 @@ export async function load(ctx) {
     SNU.uFront.value.copy(frontC[0]).lerp(frontC[1], smooth(0.1, 0.6, k));
     snowMat.emissiveIntensity = SN.stormGlow * (1 - smooth(0, 0.7, k));
     for (const m of barnWindows) m.emissiveIntensity = lerp(BA.windowGlow[0], BA.windowGlow[1], smooth(0.15, 0.9, k));
+    pool.U.uAmt.value = BA.pool.amt * smooth(0.15, 0.9, k);           // 창 불빛 웅덩이 (배치 8)
+    powder.U.uLight.value = heroPuff.U.uLight.value = lerp(PW.light[0], PW.light[1], k);
     barnU.uDark.value = lerp(BA.dark, 1, smooth(0.1, 0.8, k));   // 실루엣 → 잦아들며 붉은 헛간 (눈 덮인 지붕은 그대로)
     glitterU.uSun.value = k;
     if (st.post) st.post.vignette.uniforms.uAmount.value = lerp(S.vignette[0], S.vignette[1], k);
@@ -197,6 +201,9 @@ export async function load(ctx) {
   barn.rotation.y = BA.yaw;
   barn.position.set(BA.x, land.heightAt(BA.x, BA.z) - 0.02, BA.z);
   scene.add(barn);
+  // 배치 8: 창 불빛 웅덩이 (데칼 1장 — 창 불빛과 같은 곡선으로 켜짐, applyCalm)
+  const pool = lightPool(THREE, barn, BA, land);
+  scene.add(pool.mesh);
 
   // =====================================================================================
   // 주 Reaction-Diffusion: GPU 핑퐁 렌더 타깃 (RGBA = U · V · 누적 녹음 M · 녹은 시각 T(−1 = 아직))
@@ -476,6 +483,15 @@ export async function load(ctx) {
   const fall = createSnowfall(THREE, SF, mulberry32(1229));
   scene.add(fall.points);
 
+  // ---------- 배치 8: 새싹이 솟을 때 눈 가루 튐 — 작은 새싹 = GPU (녹은 시각 T를 읽음), 큰 새싹 = 클릭 뒤 한 번 크게 ----------
+  const powder = snowPowder(THREE, spr, soilY, PW, stateU, SPU, fall.U.uScale);
+  scene.add(powder.points);
+  const heroPuff = soilSpray(THREE, PW.hero, 'm12_hero_powder');
+  heroPuff.U.uLight.value = PW.light[0];
+  scene.add(heroPuff.points);
+  let heroPuffed = false;
+  const puffP = new THREE.Vector3();
+
   // ---------- MAY 눈밭 반짝임 (둘레 눈 — 잦아든 뒤에만, 금빛으로) ----------
   const GL = S.glitter;
   const glitterU = { uSun: { value: 0 }, uTime: stateU.uTime, uScale: fall.U.uScale, uSize: { value: GL.size }, uOpacity: { value: GL.opacity },
@@ -536,6 +552,8 @@ export async function load(ctx) {
   const TU = tiles.material.userData.u;
   TU.uTau.value = 1e4;
   TU.uSnowCol.value.set(SN.color);
+  // 배치 8 확인 과제: 11월 칸이 20×15로 넓어져 헛간 발자국이 고랑 타일 한가운데 → 벽 안 타일은 숨기고 벽 둘레 능선은 낮춤 (m11 동결 — 정점 속성만)
+  apronTiles(THREE, tiles, barn, BA.apron, BA.scale);
   scene.add(tiles);
   // 11월 달 → ① 어두운 구름 띠가 바람 쪽에서 와 덮음 (MAY — 흐려지는 페이드 대신)
   const MO = S11.moon;
@@ -692,9 +710,16 @@ export async function load(ctx) {
         const n = Math.floor(stepAcc);
         if (n > 0) { stepAcc -= n; rdSteps(n); }
       }
+      powder.U.uFogCol.value.copy(scene.fog.color); powder.U.uFogNear.value = scene.fog.near; powder.U.uFogFar.value = scene.fog.far;
+      pool.U.uFogNear.value = scene.fog.near; pool.U.uFogFar.value = scene.fog.far;
+      heroPuff.update(clock, fall.U.uScale.value, scene.fog);
       if (phase !== 'storm') {
         heroT += dt;
         applyHero();
+        if (!heroPuffed && heroT >= HE.delay + PW.delay) {        // 큰 새싹 닫힌 눈이 눈을 뚫는 순간 (배치 8)
+          heroPuffed = true;
+          heroPuff.fire(puffP.set(hero.position.x, soilY + SN.lift, hero.position.z), clock);
+        }
         readT -= dt;
         if (phase === 'melt' && readT <= 0) { readT = RD.readEvery; readCoverage(); }
         if (phase === 'melt' && coverage >= RD.done && heroT >= HE.delay + HE.dur * 0.6) { phase = 'calm'; calmT = 0; }
@@ -1140,6 +1165,190 @@ function sproutMaterial(THREE, src, SP, CV, HE, stateU, top) {
   };
   mat.customProgramCacheKey = () => 'm12-sprout';
   return mat;
+}
+
+// =====================================================================================
+// 배치 8
+// =====================================================================================
+/**
+ * 확인 과제: 11월 칸(20×15)이 헛간 발자국 밑까지 깔림 → 헛간 벽 안 타일 정점은 숨기고(결정 시각 ∞ → 11월 재질이 버림),
+ * 벽 밖 pad..pad+fade m 동안 능선·흙덩이를 0 → 1로 (헛간 둘레 다진 흙). m11.js는 그대로 — 12월이 받은 메시의 정점 속성만 고침
+ */
+function apronTiles(THREE, tiles, barn, AP, scale) {
+  barn.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(barn.matrixWorld).invert();
+  const g = tiles.geometry;
+  const P = g.getAttribute('position'), R = g.getAttribute('aRidge'), Cl = g.getAttribute('aClod'), Ce = g.getAttribute('aCell');
+  const v = new THREE.Vector3();
+  let hidden = 0, eased = 0;
+  for (let i = 0; i < P.count; i++) {
+    v.set(P.getX(i), 0, P.getZ(i)).applyMatrix4(inv);
+    const sd = rectSd(v.x, v.z, AP.wall[0], AP.wall[1]) * scale;      // 벽까지 거리 (m, 안 = 음수)
+    if (sd < 0) { Ce.array[i * 2] = 1e9; hidden++; continue; }
+    const k = smooth(AP.pad, AP.pad + AP.fade, sd);
+    if (k >= 1) continue;
+    R.array[i] *= k;
+    Cl.array[i] *= lerp(AP.clod, 1, k);
+    eased++;
+  }
+  for (const a of [R, Cl, Ce]) { a.clearUpdateRanges?.(); a.needsUpdate = true; }
+  return { hidden, eased };
+}
+
+/** 사각형(반폭 hx·hz, 가운데 0)까지 부호 거리 — 안 = 음수 */
+function rectSd(x, z, hx, hz) {
+  const qx = Math.abs(x) - hx, qz = Math.abs(z) - hz;
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0);
+}
+
+/**
+ * 작은 새싹이 솟을 때 눈 가루 (Points 하나, 새싹마다 per알) — 그 칸이 녹은 시각 T(상태 텍스처 w)부터 delay 뒤 튐.
+ * 위치 = 새싹 자리(정점 속성), 시각 = GPU → CPU 0. 큰 새싹 둘레(uHero, clear)는 새싹처럼 비움
+ */
+function snowPowder(THREE, spr, soilY, PW, stateU, SPU, scaleU) {
+  const n = spr.length * PW.per;
+  const pos = new Float32Array(n * 3), aR = new Float32Array(n * 4);
+  const r = mulberry32(1231);
+  spr.forEach((s, i) => {
+    for (let k = 0; k < PW.per; k++) {
+      const j = i * PW.per + k;
+      pos.set([s.x, soilY, s.z], j * 3);
+      aR.set([(k + r() * 0.8) / PW.per, r(), r(), r()], j * 4);    // 둘레 각 (고르게 + 흔들림) · 빠르기 · 크기 · 늦음
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aR', new THREE.BufferAttribute(aR, 4));
+  const U = {
+    ...stateU, uHero: SPU.uHero, uHeroClear: SPU.uHeroClear, uScale: scaleU,
+    uLight: { value: PW.light[0] }, uColor: { value: new THREE.Color(PW.color) },
+    uFogCol: { value: new THREE.Color() }, uFogNear: { value: 10 }, uFogFar: { value: 100 },
+  };
+  const f = (x) => Number(x).toFixed(4);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    vertexShader: STATE_GLSL + /* glsl */`
+      attribute vec4 aR;
+      uniform vec3 uHero; uniform float uHeroClear, uScale, uFogNear, uFogFar;
+      varying float vA; varying float vFog; varying float vC;
+      void main() {
+        float tb = m12at(m12uv(position.xz)).w;
+        float t = uTime - tb - ${f(PW.delay)} - aR.w * 0.25;
+        float on = (tb < 0.0 || distance(position.xz, uHero.xz) < uHeroClear) ? 0.0 : 1.0;
+        float tc = max(t, 0.0);
+        float ang = aR.x * 6.2832;
+        float sp = mix(${f(PW.speed[0])}, ${f(PW.speed[1])}, aR.y);
+        float vu = mix(${f(PW.up[0])}, ${f(PW.up[1])}, fract(aR.y * 5.17 + aR.z));
+        float e = (1.0 - exp(-${f(PW.drag)} * tc)) / ${f(PW.drag)};     // 공기 저항: 지나간 거리 = v0 · e
+        float g = ${f(PW.grav / PW.drag)};
+        float y = max((vu + g) * e - g * tc, 0.0);
+        vec3 p = position + vec3(cos(ang) * sp * e, y + 0.02, sin(ang) * sp * e);
+        vA = on * step(0.0, t) * (1.0 - smoothstep(${f(PW.life * 0.45)}, ${f(PW.life)}, t));
+        vC = aR.z;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float depth = -mv.z;
+        vFog = smoothstep(uFogNear, uFogFar, depth);
+        float sz = mix(${f(PW.size[0])}, ${f(PW.size[1])}, aR.z);
+        gl_PointSize = vA > 0.003 ? clamp(sz * uScale / max(depth, 0.3), 0.0, 32.0) : 0.0;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor, uFogCol; uniform float uLight;
+      varying float vA; varying float vFog; varying float vC;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        vec3 c = mix(uColor * uLight, uFogCol, vFog * ${f(PW.fogK)});
+        gl_FragColor = vec4(c, vA * ${f(PW.opacity)} * (1.0 - smoothstep(0.4, 1.0, d)));
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.name = 'm12_sprout_powder';
+  points.frustumCulled = false;
+  points.renderOrder = 3;
+  return { points, U };
+}
+
+/**
+ * 창 불빛 웅덩이 (데칼 1장): 헛간 옆벽 밖 땅 위 격자 메시 — 창 셋 아래로 퍼지는 빛 자국 + 벽 가 은은한 빛, 가산.
+ * 세기 uAmt = 창 불빛과 같은 곡선 (applyCalm). 항상 보임(uAmt 0 = 0 기여) → 착지 때 컴파일
+ */
+function lightPool(THREE, barn, BA, land) {
+  const PO = BA.pool, AP = BA.apron;
+  barn.updateMatrixWorld(true);
+  const o = barn.localToWorld(new THREE.Vector3(PO.side * AP.wall[0], 0, 0));
+  const c = barn.localToWorld(new THREE.Vector3(0, 0, 0));
+  const nrm = o.clone().sub(c).setY(0).normalize();                         // 벽에서 밖으로
+  const along = barn.localToWorld(new THREE.Vector3(0, 0, 1)).sub(c).setY(0).normalize();   // glb +z 쪽
+  const [sa, so] = PO.seg;
+  const pos = [], uv = [], idx = [];
+  for (let j = 0; j <= so; j++) {
+    for (let i = 0; i <= sa; i++) {
+      const a = (i / sa - 0.5) * PO.len, b = (j / so) * PO.out;
+      const x = o.x + along.x * a + nrm.x * b, z = o.z + along.z * a + nrm.z * b;
+      pos.push(x, land.heightAt(x, z) + PO.lift, z);
+      uv.push(a, b);
+    }
+  }
+  for (let j = 0; j < so; j++) {
+    for (let i = 0; i < sa; i++) {
+      const p = j * (sa + 1) + i;
+      idx.push(p, p + sa + 1, p + 1, p + 1, p + sa + 1, p + sa + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aAO', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const W = PO.win.length;
+  const U = {
+    uAmt: { value: 0 }, uColor: { value: new THREE.Color(PO.color) },
+    uWin: { value: PO.win.map((z) => z * BA.scale) },
+    uFogNear: { value: 10 }, uFogFar: { value: 100 },
+  };
+  const f = (x) => Number(x).toFixed(4);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    vertexShader: /* glsl */`
+      attribute vec2 aAO;
+      varying vec2 vAO; varying float vDepth;
+      void main() {
+        vAO = aAO;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uAmt, uWin[${W}], uFogNear, uFogFar; uniform vec3 uColor;
+      varying vec2 vAO; varying float vDepth;
+      void main() {
+        float u = vAO.y / ${f(PO.out)};                                  // 벽 0 → 끝 1
+        float hw = ${f(PO.winHalf)} * (1.0 + ${f(PO.spread)} * u);       // 멀어질수록 넓게 퍼지는 창 빛
+        float pr = smoothstep(0.0, ${f(PO.peak[0])}, u) * (1.0 - smoothstep(${f(PO.peak[1])}, 1.0, u));
+        float I = 0.0;
+        for (int i = 0; i < ${W}; i++) {
+          float d = abs(vAO.x - uWin[i]);
+          I += (1.0 - smoothstep(hw * 0.55, hw * 1.35, d)) * pr / (1.0 + 0.6 * ${f(PO.spread)} * u);
+        }
+        I += ${f(PO.wall)} * exp(-vAO.y / 0.35) * (1.0 - smoothstep(${f(PO.len * 0.3)}, ${f(PO.len * 0.5)}, abs(vAO.x)));
+        I *= 1.0 - smoothstep(${f(PO.len * 0.42)}, ${f(PO.len * 0.5)}, abs(vAO.x));
+        float fog = 1.0 - ${f(PO.fogK)} * smoothstep(uFogNear, uFogFar, vDepth);
+        float a = I * uAmt * fog;
+        if (a < 0.002) discard;
+        gl_FragColor = vec4(uColor * a, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'm12_window_pool';
+  mesh.frustumCulled = false;
+  mesh.raycast = () => {};
+  mesh.renderOrder = 1;
+  return { mesh, U };
 }
 
 function glowTexture(THREE) {
