@@ -13,7 +13,7 @@
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m05.js (ctx.config.stages[5]) · 나무 골격 = stages[4].oneTree
 import { buildStage } from './_stage.js';
 import {
-  barkMaterial, leafMaterial, createBranches, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpMaterial,
+  barkMaterial, leafMaterial, createBranches, roundCapGeometry, roundCapMaterial, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpMaterial,
   fieldSpots, fieldMatrices, mergeClumps, buildPath, pathPoint, vineGeometry, vineMaterial,
   fieldGrowBranches, fieldGrowUniforms, fieldGrowMaterial, fieldGrowDepth, clumpTrackChain, segParam, fieldLag,
 } from './_tree.js';
@@ -253,8 +253,11 @@ export async function load(ctx) {
   // ---------- 그리기 준비 ----------
   const vr = V.radius;
   const segCap = (V.maxVines + 8) * (V.groundMax + 50);
-  const vineMat = new THREE.MeshStandardMaterial({ name: 'm05_vine', color: '#FFFFFF', roughness: 0.78 });
-  const tubes = createBranches(THREE, { branch: { radial: 8, minR: 0.02 } }, { capacity: segCap, material: vineMat });
+  // (배치 7 a5) 마디 = 둥근 끝 원통 — 꺾인 곳·굵기 바뀌는 곳 이음매를 앞 마디의 반구가 덮음 (마디 늘리기 없음)
+  const vineMat = roundCapMaterial(new THREE.MeshStandardMaterial({ name: 'm05_vine', color: '#FFFFFF', roughness: 0.78 }));
+  const tubes = createBranches(THREE, { branch: { radial: 8, minR: 0.02 } }, {
+    capacity: segCap, material: vineMat, geometry: roundCapGeometry(THREE, V.capRadial, V.capRings),
+  });
   tubes.mesh.name = 'm05_vines';
   tubes.mesh.frustumCulled = false;
   tubes.mesh.raycast = () => {};
@@ -492,12 +495,11 @@ export async function load(ctx) {
         const taper = upTo < ns.length ? Math.min(1, V.growTip[0] + (end - 1 - i) / V.growTip[1])   // (3라운드) 자라는 끝: 더 뾰족하게
           : Math.min(1, 0.4 + (end - 1 - i) / V.taper);
         const r = vr * taper * (1 - wither * 0.6);
-        // 마디 양 끝을 반지름 절반만큼 늘려 꺾인 곳 틈을 덮음
-        let dx = x - px, dy = y - py, dz = z - pz;
-        const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
-        const e = r * 0.55;
-        seg.a[0] = px - dx * e; seg.a[1] = py - dy * e; seg.a[2] = pz - dz * e;
-        seg.b[0] = x + dx * e; seg.b[1] = y + dy * e; seg.b[2] = z + dz * e;
+        // (배치 7 a5) 마디 = 점 → 점 그대로. 이음매는 앞 마디 끝 반구가 덮음 (예전: 양 끝을 반지름 0.55배 늘려 덮음 → 꺾인 곳 납작 뚜껑이 보였음)
+        let dx = x - px, dz = z - pz;
+        const dl = Math.hypot(dx, y - py, dz) || 1; dx /= dl; dz /= dl;   // 잎 방향용 (수평 성분)
+        seg.a[0] = px; seg.a[1] = py; seg.a[2] = pz;
+        seg.b[0] = x; seg.b[1] = y; seg.b[2] = z;
         seg.r = r;
         tubes.writeAt(nSeg, seg);
         tubes.mesh.setColorAt(nSeg, col);

@@ -22,6 +22,7 @@ export default {
   vine: {
     count: 12, maxVines: 14, ringR: [5, 8.5],            // 처음 줄기 수 · 살아 있는 상한 · 뿌리 둘레 반지름 (m)
     radius: 0.15, taper: 9, lift: 0.85,                     // 튜브 반지름 (m) · 끝이 가늘어지는 점 수 · 땅 위 높이 (반지름 배)
+    capRadial: 8, capRings: 1,                              // (배치 7 a5) 마디 = 둥근 끝 원통: 둘레 · 반구 고리 수 (1 = 45°) — 마디당 48 tri (예전 원통 32)
     bury: [3, 2.4], growTip: [0.15, 5],                     // (피드백 3라운드) 뿌리 끝 점 수만큼 흙 속으로 (반지름 배) · 변화 중 자라는 끝 가늘기 (끝 반지름 비 · 점 수)
     restLen: 0.45, maxEdge: 0.72,                           // 이웃 점 쉬는 길이 / 이보다 길면 점 끼움
     repelR: 1.0, repel: 0.45, attract: 0.35, align: 0.16, maxStep: 0.07,
