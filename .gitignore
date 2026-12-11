@@ -12,3 +12,4 @@ tools/shot/out/
 # setup copy (duplicate of .claude/)
 _setup/
 tools/Blender/out_blend/
+tools/shot/baseline_*/

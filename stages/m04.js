@@ -806,6 +806,8 @@ export async function load(ctx) {
 
   return {
     scene,
+    /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
+    get poster() { return { hovered, lit: litCount(), fatigue, stamped }; },
     camera: {
       pose: { position: [...C.position], target: [...C.target] },
       orbit: { ...C.orbit },

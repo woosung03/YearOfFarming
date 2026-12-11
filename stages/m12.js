@@ -640,6 +640,8 @@ export async function load(ctx) {
   const C = S.camera;
   return {
     scene,
+    /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
+    get poster() { return { phase, coverage, heroT, rdOn, calmT }; },
     camera: { pose: { position: [...C.position], target: [...C.target] }, orbit: { ...C.orbit } },
     update(dt, t) {
       const end = ctx.perf.time('m12');

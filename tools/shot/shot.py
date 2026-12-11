@@ -13,12 +13,22 @@ index.html?shot 을 열어 INTRO·SELECT 각 달·FIELD 각 달을 찍는다.
   python tools/shot/shot.py --perf          # 허브 + 무대마다 5초 fps·renderer.info 표 + 진입·이탈 반복 누수 검사
                                             #  → tools/shot/out/perf.json (헤드리스 fps는 참고값, 사용자 PC ?perf로 확인)
   python tools/shot/shot.py --base https://woosung03.github.io/YearOfFarming   # 배포본 검사
+
+배치 7 (계획서 §2 H1–H6):
+  --poster                  달마다 상호작용 스크립트(tools/shot/poster.js) 중간·끝 두 장 (시간 고정 ?shot&freeze&seed)
+  --intro-ks 0 .25 .5 .75 1 달마다 이전 달 → 이 달 변화를 k별로 찍어 한 장으로 (intro_mXX.png)
+  --size 1920x1080 --dpr 2  창 크기·픽셀 배율 (기본 1920x1080, 1)
+  --save-baseline DIR       이번에 찍은 png를 DIR에 기준으로 저장
+  --compare DIR             이번 png를 DIR 기준과 비교 → | shot | diff% | 표, out/compare_<shot>.png, out/contact.png
+  --perf                    무대마다 idle(intro 뒤) + act(10월 놓아주기·11월 구획·12월 녹임) 창
+  기준 저장 예: python tools/shot/shot.py --gpu --poster --save-baseline tools/shot/baseline_b7
 출력: tools/shot/out/*.png (gitignore)
 """
 import argparse
 import functools
 import http.server
 import json
+import shutil
 import socketserver
 import sys
 import threading
@@ -32,7 +42,10 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "out"
 MONTHS = [3, 4, 5, 6, 9, 10, 11, 12]
-VIEW = {"width": 1280, "height": 720}
+VIEW = {"width": 1920, "height": 1080}
+POSTER_JS = Path(__file__).resolve().parent / "poster.js"
+FREEZE_Q = "shot&freeze&seed=7"   # 시간 고정 + Math.random 고정 (H1)
+SHOTS = []                         # 이번 실행에서 찍은 png 이름 (기준 저장·비교용)
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
@@ -66,10 +79,18 @@ def launch(p, gpu=False):
     raise last
 
 
+def snap(page, name):
+    page.screenshot(path=str(OUT / f"{name}.png"))
+    SHOTS.append(name)
+    print(f"  shot {name}")
+
+
 def attach_log(page, errors):
     def on_console(msg):
         if msg.type == "error":
             errors.append(f"console: {msg.text}")
+        elif msg.type == "warning" and ("THREE.WebGLProgram" in msg.text or "shader" in msg.text.lower()):
+            errors.append(f"console warn: {msg.text.splitlines()[0]}")   # 셰이더 경고도 오류로 (H6)
         elif msg.text.startswith("[shot]"):
             print("   ", msg.text)
     page.on("console", on_console)
@@ -97,12 +118,10 @@ def run_states(page, base, only, months, errors):
         if state == "FIELD":   # 무대 load가 끝나야 FIELD
             page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
             if page.evaluate("window.__yof.introK") is not None:   # 이전 달 → 이 달: 착지 직후(이전 달)도 한 장, 변화가 끝난 뒤를 본 샷으로
-                page.screenshot(path=str(OUT / f"{name}_from.png"))
-                print(f"  shot {name}_from")
+                snap(page, f"{name}_from")
                 page.wait_for_function("window.__yof.introK === null || window.__yof.introK >= 1", timeout=90000)
         settle(page)
-        page.screenshot(path=str(OUT / f"{name}.png"))
-        print(f"  shot {name}")
+        snap(page, name)
     if only in (None, "door"):
         # 문 진입: SELECT에서 Enter → 문이 열리고 덮개가 아직 옅을 때 (문 앞 눈높이) → 무대 착지까지 기다림
         for m in months:
@@ -111,8 +130,7 @@ def run_states(page, base, only, months, errors):
             page.keyboard.press("Enter")
             i = f"window.__yof.config.layout.months.indexOf({m})"
             page.wait_for_function(f"window.__yof.state !== 'DROP' || (window.__yof.doors[{i}] > 0.6 && window.__yof.veil < 0.25)", timeout=120000)
-            page.screenshot(path=str(OUT / f"door_m{m:02d}.png"))
-            print(f"  shot door_m{m:02d}")
+            snap(page, f"door_m{m:02d}")
             page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
 
 
@@ -237,16 +255,34 @@ def run_perf(page, base, months, errors, secs=5.0, cycles=10):
         page.evaluate(f"window.__yof.goto('FIELD', {m})")
         page.wait_for_function(f"window.__yof.state === 'FIELD' && window.__yof.stageMonth === {m}", timeout=120000)
 
+    def after_intro():
+        page.wait_for_function("window.__yof.introK === null || window.__yof.introK >= 1", timeout=120000)
+
+    # act 창: 가장 무거운 순간 (계획서 H5) — 입력은 __yof.pointer (OrbitControls 거치지 않음)
+    acts = {
+        10: "(() => { const c = [innerWidth / 2, innerHeight / 2]; __yof.pointer('down', ...c, 1);"
+            " setTimeout(() => __yof.pointer('up', ...c, 0), 3500); })()",
+        11: "(() => { const [x, y] = __yof.project(11, [0, 0, 0]); __yof.pointer('down', x, y, 1); __yof.pointer('up', x, y, 0); })()",
+        12: "(() => { const P = __yof.config.stages[12].plot; const [x, y] = __yof.project(12, [P.cx, P.raise, P.cz]);"
+            " __yof.pointer('down', x, y, 1); __yof.pointer('up', x, y, 0); })()",
+    }
+    act_wait = {10: 4000, 11: 500, 12: 1500}
+
     hub(3)
     settle(page, 1500)
     rows.append({"scene": "hub", **measure(page, secs)})
     page.screenshot(path=str(OUT / "perf_hub.png"))
     for m in months:
         stage(m)
+        after_intro()
         settle(page, 1000)
         rows.append({"scene": f"m{m:02d}", **measure(page, secs)})
         if m == months[0]:
             page.screenshot(path=str(OUT / f"perf_m{m:02d}.png"))
+        if m in acts:
+            page.evaluate(acts[m])
+            settle(page, act_wait[m])
+            rows.append({"scene": f"m{m:02d} act", **measure(page, secs)})
     pair = months[:2] or [3]
     for m in pair:              # 예열: 허브에서 그 달 쪽 날씨 등이 처음 보일 때 올라가는 지오메트리를 기준에 넣음
         stage(m)                #   (무대 땅 생성이 무거워 헤드리스 프레임이 드묾 → 허브에 1.5 s 머물러 처음 보이는 것까지 올림)
@@ -271,7 +307,7 @@ def run_perf(page, base, months, errors, secs=5.0, cycles=10):
     print("  | scene | fps | 최악 ms | draw | tri | geo | tex | cpu ms |")
     print("  |---|---|---|---|---|---|---|---|")
     for r in rows:
-        lim = b["hub"] if r["scene"] == "hub" else b["stage"]
+        lim = b["hub"] if r["scene"] == "hub" else b["stage"]   # "mXX act" 줄도 무대 예산
         over = []
         if r["calls"] > lim["calls"]:
             over.append("draw")
@@ -299,6 +335,113 @@ def run_calibration(page, base, errors):
         errors.append(f"calibration check failed: {result}")
 
 
+def open_frozen(page, base):
+    page.goto(f"{base}/index.html?{FREEZE_Q}")
+    page.wait_for_function("window.__yof && window.__yof.ready && window.__yof.freeze", timeout=90000)
+    page.add_script_tag(path=str(POSTER_JS))
+    page.wait_for_function("window.__yofPoster", timeout=10000)
+
+
+def run_poster(page, base, months, errors):
+    """H3: 달마다 상호작용 중간·끝 (poster.js, 시간 고정). 같은 명령 = 같은 화면 (H1)."""
+    open_frozen(page, base)
+    for m in months:
+        page.evaluate(f"() => {{ window.__yofPoster.run({m}, 'pause'); }}")
+        while True:
+            page.wait_for_function("window.__yofPoster.waiting || window.__yofPoster.done", timeout=600000)
+            name = page.evaluate("window.__yofPoster.waiting")
+            if not name:
+                break
+            snap(page, f"poster_m{m:02d}_{name}")
+            page.evaluate("window.__yofPoster.resume()")
+        err = page.evaluate("window.__yofPoster.error")
+        log = page.evaluate("window.__yofPoster.log")
+        print(f"   m{m:02d}: " + ", ".join(f"{e['name']} t={e['t']:.1f}s" for e in log))
+        if err:
+            errors.append(f"poster m{m:02d}: {err}")
+
+
+def run_intro_ks(page, base, months, ks, errors):
+    """H4: 이전 달 → 이 달 변화를 introK별로 찍어 달마다 한 장 (out/intro_mXX.png). 3월은 intro 없음."""
+    from PIL import Image
+    open_frozen(page, base)
+    for m in months:
+        page.evaluate(f"window.__yof.goto('FIELD', {m})")
+        page.evaluate(f"window.__yof.until(() => __yof.state === 'FIELD' && __yof.stageMonth === {m} && !__yof.busy, {{ max: 120 }})")
+        if page.evaluate("window.__yof.introK") is None:
+            print(f"   m{m:02d}: intro 없음")
+            continue
+        frames = []
+        for k in ks:
+            page.evaluate(f"window.__yof.until(() => __yof.introK >= {k}, {{ max: 40, stepSec: 1 / 60 }})")
+            name = f"intro_m{m:02d}_k{int(round(k * 100)):03d}"
+            snap(page, name)
+            frames.append(OUT / f"{name}.png")
+        ims = [Image.open(f) for f in frames]
+        w, h = ims[0].size
+        tw = w // 3
+        th = h * tw // w
+        sheet = Image.new("RGB", (tw * len(ims), th), "black")
+        for i, im in enumerate(ims):
+            sheet.paste(im.convert("RGB").resize((tw, th)), (i * tw, 0))
+        sheet.save(OUT / f"intro_m{m:02d}.png")
+        print(f"   intro_m{m:02d}.png ({len(ims)}칸)")
+
+
+def save_baseline(dirpath):
+    d = Path(dirpath)
+    d.mkdir(parents=True, exist_ok=True)
+    for name in SHOTS:
+        shutil.copy2(OUT / f"{name}.png", d / f"{name}.png")
+    print(f"baseline: {len(SHOTS)}장 → {d}")
+
+
+def compare(dirpath, thresh=8):
+    """H2: 이번 png vs 기준. 픽셀 최대 채널 차가 thresh보다 큰 비율 = diff%. 기준 | 지금 | 차이 열지도 몽타주."""
+    from PIL import Image, ImageChops
+    d = Path(dirpath)
+    rows, tiles = [], []
+    for name in SHOTS:
+        ref = d / f"{name}.png"
+        if not ref.exists():
+            rows.append((name, None))
+            continue
+        a = Image.open(ref).convert("RGB")
+        b = Image.open(OUT / f"{name}.png").convert("RGB")
+        if a.size != b.size:
+            b = b.resize(a.size)
+        diff = ImageChops.difference(a, b)
+        mx = Image.eval(diff.split()[0], lambda v: v)
+        for ch in diff.split()[1:]:
+            mx = ImageChops.lighter(mx, ch)
+        hist = mx.histogram()
+        changed = sum(hist[thresh + 1:])
+        pct = 100 * changed / (a.size[0] * a.size[1])
+        rows.append((name, pct))
+        heat = mx.point(lambda v: 0 if v <= thresh else min(255, 64 + v * 4))
+        heat = Image.merge("RGB", (heat, Image.new("L", a.size, 0), Image.new("L", a.size, 0)))
+        heat = Image.blend(b, heat, 0.6)
+        w, h = a.size
+        tw, th = w // 3, h // 3
+        trip = Image.new("RGB", (tw * 3, th), "black")
+        for i, im in enumerate((a, b, heat)):
+            trip.paste(im.resize((tw, th)), (i * tw, 0))
+        trip.save(OUT / f"compare_{name}.png")
+        tiles.append(trip)
+    if tiles:
+        tw, th = tiles[0].size
+        sheet = Image.new("RGB", (tw, th * len(tiles)), "black")
+        for i, t in enumerate(tiles):
+            sheet.paste(t.resize((tw, th)), (0, i * th))
+        cw = 1500
+        sheet.resize((cw, sheet.size[1] * cw // tw)).save(OUT / "contact.png")
+    print("  | shot | diff% |")
+    print("  |---|---|")
+    for name, pct in rows:
+        print(f"  | {name} | {'기준 없음' if pct is None else f'{pct:.2f}'} |")
+    (OUT / "compare.json").write_text(json.dumps(dict(rows), ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["intro", "select", "field", "door", "calibration", "ending"])
@@ -307,7 +450,15 @@ def main():
     ap.add_argument("--perf", action="store_true")
     ap.add_argument("--gpu", action="store_true", help="swiftshader 대신 실제 GPU(d3d11)로 — --perf 수치용")
     ap.add_argument("--base", help="로컬 서버 대신 이 주소를 검사 (예: 배포된 GitHub Pages)")
+    ap.add_argument("--poster", action="store_true", help="달마다 상호작용 중간·끝 (시간 고정)")
+    ap.add_argument("--intro-ks", type=float, nargs="+", help="introK 값들 (예: 0 .25 .5 .75 1)")
+    ap.add_argument("--size", default="1920x1080", help="창 크기 WxH")
+    ap.add_argument("--dpr", type=float, default=1, help="devicePixelRatio")
+    ap.add_argument("--save-baseline", metavar="DIR")
+    ap.add_argument("--compare", metavar="DIR")
     a = ap.parse_args()
+    w, h = (int(v) for v in a.size.lower().split("x"))
+    VIEW.update(width=w, height=h)
     OUT.mkdir(parents=True, exist_ok=True)
 
     httpd, base = (None, a.base.rstrip("/")) if a.base else serve()
@@ -316,11 +467,16 @@ def main():
         with sync_playwright() as p:
             browser = launch(p, a.gpu)
             print(f"browser: {browser.browser_type.name} {browser.version}")
-            page = browser.new_page(viewport=VIEW)
+            page = browser.new_page(viewport=VIEW, device_scale_factor=a.dpr)
             attach_log(page, errors)
             try:
                 if a.flow:
                     run_flow(page, base, errors)
+                elif a.poster or a.intro_ks:
+                    if a.poster:
+                        run_poster(page, base, a.months, errors)
+                    if a.intro_ks:
+                        run_intro_ks(page, base, a.months, a.intro_ks, errors)
                 elif a.perf:
                     run_perf(page, base, a.months, errors)
                 else:
@@ -337,6 +493,10 @@ def main():
         if httpd:
             httpd.shutdown()
 
+    if a.save_baseline:
+        save_baseline(a.save_baseline)
+    if a.compare:
+        compare(a.compare)
     print(f"out: {OUT}")
     if errors:
         print(f"console errors: {len(errors)}")

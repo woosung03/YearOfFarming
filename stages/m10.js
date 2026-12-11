@@ -482,6 +482,8 @@ export async function load(ctx) {
 
   return {
     scene,
+    /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
+    get poster() { return { phase, gauge, holding }; },
     camera: {
       pose: { position: [...S.camera.position], target: [...S.camera.target] },
       orbit: { ...S.camera.orbit },

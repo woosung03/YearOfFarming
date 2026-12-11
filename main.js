@@ -226,11 +226,7 @@ function veilColor(f) {
 // ---------- 루프 ----------
 const timer = new THREE.Timer();
 timer.connect(document);   // 탭이 숨겨졌다 돌아올 때 dt 튐 방지
-function frame() {
-  timer.update();
-  const dt = Math.min(timer.getDelta(), 0.1);
-  const t = timer.getElapsed();
-  perf.begin();
+function step(dt, t) {
   director.update(dt);
   updateEnding(dt);
   ui.setVeil(director.veil, veilColor(director.blend));
@@ -239,20 +235,34 @@ function frame() {
   if (host.active) {
     // 무대만 존재: 허브는 갱신도 그리기도 멈춤 (원칙 1)
     host.update(dt, t);
-    host.render();
-    perf.end('stage');
   } else {
     sky.setCameraHeight(camera.position.y);
     sky.setBlend(director.blend, director.introMix);
     barn.setBlend(director.blend);
     doors.update(director.doors);
     island.update(dt, director.blend);
-    renderer.render(scene, camera);
-    perf.end('hub');
   }
 }
+/** 그리기만 — 무대면 'stage', 허브면 'hub' */
+function draw() {
+  if (host.render()) return 'stage';
+  renderer.render(scene, camera);
+  return 'hub';
+}
+function frame() {
+  timer.update();
+  const dt = Math.min(timer.getDelta(), 0.1);
+  const t = timer.getElapsed();
+  perf.begin();
+  step(dt, t);
+  perf.end(draw());
+}
 
-renderer.setAnimationLoop(frame);
+// ?shot&freeze = 시간 고정 (tools/shot H1): 루프를 멈추고 __yof.advance(초)만 시간을 민다.
+// index.html의 shot 전용 인라인 스크립트가 performance.now를 가상 시계(__yofClock)로 바꿔 둠 → 무대의 실시간 시계도 같이 멈춘다.
+const FREEZE = SHOT && params.has('freeze') && !!window.__yofClock;
+let vt = 0;
+renderer.setAnimationLoop(FREEZE ? null : frame);
 
 if (SHOT) {
   if (!params.has('flow')) ui.hideEntry();   // ?shot&flow = 입구부터 실제 입력으로
@@ -290,5 +300,58 @@ if (SHOT) {
     },
     /** 성능 창 통계 (tools/shot --perf): reset() → n초 → read() */
     perf: { reset: () => perf.reset(), read: () => perf.read() },
+    /** 지금 무대 객체 (그 달 무대가 보일 때만) — stage.poster로 내부 진행 상태를 읽는다 */
+    stage(month) { return host.active?.month === month ? host.active.stage : null; },
+    /** 무대 내부 진행 상태 { phase, … } (무대가 poster를 돌려줄 때만) */
+    poster(month) { return host.active?.month === month ? (host.active.stage.poster ?? null) : null; },
+    /** OrbitControls를 거치지 않고 무대에 바로 포인터 (화면 픽셀 x, y) — buttons: 누른 상태 1, 뗀 상태 0 */
+    pointer(type, x, y, buttons = type === 'up' ? 0 : 1) {
+      const native = { clientX: x, clientY: y, button: 0, buttons, pointerType: 'mouse' };
+      setNdc(native);
+      if (director.state === STATE.FIELD) host.pointer(type, native, ndc);
+    },
+    /** 시간 고정 모드인지 (?shot&freeze) */
+    freeze: FREEZE,
+    /** 고정 모드의 가상 시간(초) */
+    get time() { return vt; },
+    /**
+     * 고정 모드: sec초를 1/fps 고정 간격으로 진행. every 스텝마다 한 번 그리고 한 틱 양보(비동기 GPU 읽기·로드가 돌게).
+     * 같은 명령 = 같은 화면 (H1). 고정 모드가 아니면 실제 시간으로 sec초 기다림.
+     */
+    async advance(sec, { fps = 60, every = 1 } = {}) {
+      if (!FREEZE) { await new Promise((r) => setTimeout(r, sec * 1000)); return null; }
+      const h = 1 / fps;
+      let n = Math.max(1, Math.round(sec * fps));
+      while (n > 0) {
+        const k = Math.min(n, every);
+        for (let i = 0; i < k; i++) { vt += h; window.__yofClock.set(vt * 1000); step(h, vt); }
+        n -= k;
+        perf.begin();
+        perf.end(draw());
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      return vt;
+    },
+    /** 조건이 참이 될 때까지 진행 (고정 모드면 가상 시간, 아니면 실제 시간) — 시간 초과면 false */
+    async until(pred, { max = 60, stepSec = 0.1, ...o } = {}) {
+      for (let s = 0; s < max; s += stepSec) {
+        if (pred()) return true;
+        await this.advance(stepSec, o);
+      }
+      return !!pred();
+    },
+    /** 화면 비율로 본 주인공 상자 (H7): 무대 좌표 상자 [min, max] → { h, cx, cy } (화면 높이·폭 대비) */
+    heroBox(month, min, max) {
+      if (host.active?.month !== month) return null;
+      const r = canvas.getBoundingClientRect();
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        const v = new THREE.Vector3(i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]).project(camera);
+        const x = (v.x + 1) / 2, y = (1 - v.y) / 2;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      return { h: y1 - y0, w: x1 - x0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, px: [r.width, r.height] };
+    },
   };
+  if (FREEZE) draw();
 }

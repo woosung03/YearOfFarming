@@ -503,6 +503,8 @@ export async function load(ctx) {
   const C = S.camera;
   return {
     scene,
+    /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
+    get poster() { return { phase, growP, growing, done }; },
     camera: {
       pose: { position: [...C.position], target: [...C.target] },
       orbit: { ...C.orbit },
