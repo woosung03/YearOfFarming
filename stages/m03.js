@@ -8,7 +8,8 @@
 import { buildStage } from './_stage.js';
 import { loadSeed, createBranches, lsystem, turtle, pipeRadii } from './_tree.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
-import { glowTexture, strataColor, soilFaceMaterial, createRain, createGlowPoints } from './m03/fx.js';
+import { strataColor, soilFaceMaterial, createRain } from './m03/fx.js';
+import { glowTexture, createGlowPoints } from './_fx.js';
 
 export const month = 3;
 export const assets = ['models/m03_seed.glb'];
@@ -122,6 +123,14 @@ export async function load(ctx) {
   const { scene, land } = st;
   const tex = glowTexture(THREE);
 
+  // ---------- (배치 7 a1) 유령 뿌리: 심기 전 벽 안 희미한 빛 = 같은 문법의 첫 세대를 다 자란 크기(마디 × 2^(gens−1))로 ----------
+  //   뿌리 원점과 같은 높이, 씨앗이 떠 있는 x. 첫 세대 20마디 → 4세대 뿌리와 거의 같은 폭·깊이 (앞으로 자랄 큰 줄기 미리보기)
+  const GH = S.ghost;
+  const ghostSegs = turtle(lsystem(R.axiom, R.rule, GH.gens), {
+    origin: [GH.x, SD.y + SEED_H * SD.scale * 0.15, 0], heading: [0, -1, 0], normal: [0, 0, 1],
+    angle: R.angle, seg: R.seg * 2 ** (R.gens - GH.gens), jitter: R.jitter, tropism: { dir: [0, -1, 0], k: R.tropism },
+  }).segs;
+
   // ---------- 벽 단면 판 (무대 좌표 그대로, 열마다 윗변 = 벽 바로 뒤 지면 높이 — 땅 격자 0.25 m 열에 맞춤) ----------
   function buildFace() {
     const step = 0.25;
@@ -140,13 +149,17 @@ export async function load(ctx) {
     g.setAttribute('aTop', new THREE.BufferAttribute(top, 1));
     g.setIndex(idx);
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, soilFaceMaterial(THREE, F));
+    const m = new THREE.Mesh(g, soilFaceMaterial(THREE, F, ghostSegs.length));
     m.name = 'm03_face';
     return m;
   }
   const face = buildFace();
   scene.add(face);
   const FU = face.material.uniforms;
+  ghostSegs.forEach((sg, i) => FU.uGhostSeg.value[i].set(sg.a[0], sg.a[1], sg.b[0], sg.b[1]));
+  FU.uGhostW.value = GH.width;
+  FU.uGhostWave.value = GH.wave;
+  FU.uGhostColor.value.set(GH.color);
 
   // ---------- 씨앗 (1학기 공용 _tree.js — 메시 이름 m03_seed 유지) ----------
   const seed = await loadSeed(ctx);
@@ -369,6 +382,7 @@ export async function load(ctx) {
     fallT = 0;
     fallFrom.copy(seed.position);
     fallTo.set(px, SD.y, zW + SD.zOut);
+    ctx.ui.setHint('씨앗이 흙에 묻히는 중…');   // (배치 7 a1) 낙하·카메라 이동 동안 — 착지 안내("밭을 클릭…")가 남아 있지 않게
     toSection().then((ok) => { if (ok) { growing = true; growDelay = R.startDelay; hint(); } });
   }
 
@@ -522,6 +536,10 @@ export async function load(ctx) {
       const sc = dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
       tips.uniforms.uScale.value = water.uniforms.uScale.value = sc;
 
+      // 유령 뿌리: 공중에서 박동과 함께 숨 쉬고, 떨어지는 동안 사라짐 (심은 뒤 = 0 — 진짜 뿌리가 자람)
+      const ghostK = phase === 'hover' ? 1 : (phase === 'falling' ? 1 - easeInOut(fallT) : 0);
+      FU.uGhost.value = GH.opacity * ghostK * (1 - GH.pulse + GH.pulse * hb);
+      FU.uGhostT.value = t * GH.flow;
       if (phase === 'hover') {
         seed.position.set(hoverPos.x, hoverPos.y + Math.sin(t * 1.1) * SD.hoverBob, hoverPos.z);
         seed.rotation.y = t * 0.3;

@@ -114,10 +114,80 @@ export function leafMaterial(THREE, cfg, state = 'fresh') {
   });
 }
 
-/** 가지 선분 → 원통 InstancedMesh. 원통 = 높이 1, 바닥이 원점, +Y 방향 */
-export function createBranches(THREE, cfg, { capacity, material, radial = cfg.branch.radial, open = false }) {
-  const geo = new THREE.CylinderGeometry(1, 1, 1, radial, 1, open);   // (배치 6) radial·open(뚜껑 없음 — 삼각형 절반) 덮어쓰기
-  geo.translate(0, 0.5, 0);
+/**
+ * (배치 7 a5) 둥근 끝 원통 — 덩굴 마디 이음매 없애기. 옆면(높이 1, 바닥 = 원점, +Y) + 바닥 납작 뚜껑 + 위 반구.
+ * 반구 정점은 y = 1에 두고 aCap = 위로 솟는 높이(반지름 배) → roundCapMaterial이 셰이더에서 인스턴스 반지름/길이로 펴서
+ * 길게 늘인 마디에서도 둥근 반구. 다음 마디(반지름 ≤ 이 마디 — 끝으로 갈수록 가늘어짐)의 납작 바닥은 이 반구 안에 숨음.
+ * rings = 적도와 극 사이 고리 수 (1 = 45°)
+ */
+export function roundCapGeometry(THREE, radial = 8, rings = 1) {
+  const pos = [], nor = [], cap = [], idx = [];
+  const ring = (y, rr, ny, a) => {
+    const base = pos.length / 3;
+    for (let j = 0; j < radial; j++) {
+      const th = (j / radial) * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
+      pos.push(c * rr, y, s * rr); nor.push(c * Math.sqrt(Math.max(0, 1 - ny * ny)), ny, s * Math.sqrt(Math.max(0, 1 - ny * ny))); cap.push(a);
+    }
+    return base;
+  };
+  const band = (b0, b1) => {
+    for (let j = 0; j < radial; j++) {
+      const j1 = (j + 1) % radial;
+      idx.push(b0 + j, b1 + j, b0 + j1, b0 + j1, b1 + j, b1 + j1);
+    }
+  };
+  const fan = (b, c, flip) => {
+    for (let j = 0; j < radial; j++) { const j1 = (j + 1) % radial; if (flip) idx.push(c, b + j, b + j1); else idx.push(c, b + j1, b + j); }
+  };
+  // 옆면
+  const r0 = ring(0, 1, 0, 0), r1 = ring(1, 1, 0, 0);
+  band(r0, r1);
+  // 바닥 납작 뚜껑 (아래 = −Y)
+  const d0 = ring(0, 1, -1, 0);
+  pos.push(0, 0, 0); nor.push(0, -1, 0); cap.push(0);
+  fan(d0, pos.length / 3 - 1, true);
+  // 위 반구
+  let prev = r1;
+  for (let k = 1; k <= rings; k++) {
+    const ph = (k / (rings + 1)) * Math.PI / 2;
+    const cur = ring(1, Math.cos(ph), Math.sin(ph), Math.sin(ph));
+    band(prev, cur);
+    prev = cur;
+  }
+  pos.push(0, 1, 0); nor.push(0, 1, 0); cap.push(1);
+  fan(prev, pos.length / 3 - 1, false);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('aCap', new THREE.Float32BufferAttribute(cap, 1));
+  g.setIndex(idx);
+  return g;
+}
+/** roundCapGeometry용 재질 패치 (onBeforeCompile — 인스턴스 행렬의 반지름/길이 비로 반구를 펴고 법선을 고침). 그림자 깊이는 원통 그대로 */
+export function roundCapMaterial(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r);
+    sh.vertexShader = 'attribute float aCap;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        #ifdef USE_INSTANCING
+          float yofCapK = length( instanceMatrix[ 0 ].xyz ) / max( length( instanceMatrix[ 1 ].xyz ), 1e-6 );
+        #else
+          float yofCapK = 0.0;
+        #endif
+        objectNormal.y /= max( yofCapK, 1e-3 );`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed.y += aCap * yofCapK;`);
+  };
+  const key = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () => `${key ? key() : ''}|yofRoundCap`;
+  return mat;
+}
+
+/** 가지 선분 → 원통 InstancedMesh. 원통 = 높이 1, 바닥이 원점, +Y 방향. geometry = 그 모양으로 바꿔 씀 (배치 7 — roundCapGeometry) */
+export function createBranches(THREE, cfg, { capacity, material, radial = cfg.branch.radial, open = false, geometry = null }) {
+  const geo = geometry || new THREE.CylinderGeometry(1, 1, 1, radial, 1, open);   // (배치 6) radial·open(뚜껑 없음 — 삼각형 절반) 덮어쓰기
+  if (!geometry) geo.translate(0, 0.5, 0);
   const mesh = new THREE.InstancedMesh(geo, material, capacity);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.castShadow = true;
@@ -175,8 +245,6 @@ export function createLeaves(THREE, cfg, { capacity, material }) {
   const col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
   const q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  let seed = 1;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const api = {
     mesh,
     /** tint 0 = fresh, 0.5 = dry, 1 = dead */
@@ -188,7 +256,8 @@ export function createLeaves(THREE, cfg, { capacity, material }) {
       m.compose(pos, q, s);
       mesh.setMatrixAt(i, m);
       if (tint <= 0.5) col.copy(fresh).lerp(dry, tint * 2); else col.copy(dry).lerp(dead, (tint - 0.5) * 2);
-      const j = (rand() - 0.5) * cfg.leaf.jitter;
+      const hj = Math.sin((i + 1) * 12.9898) * 43758.5453;   // (배치 7 MAY) 잎 i마다 같은 흔들림 — 다시 써도 색이 깜빡이지 않게
+      const j = (hj - Math.floor(hj) - 0.5) * cfg.leaf.jitter;
       col.offsetHSL(0, 0, j);
       mesh.setColorAt(i, col);
     },
