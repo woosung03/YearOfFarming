@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>webgl-check</title></head>
+<body style="font:16px monospace;background:#111;color:#eee;padding:20px">
+<pre id="o">checking…</pre>
+<script>
+  const out = [];
+  const log = (s) => { out.push(s); document.getElementById('o').textContent = out.join('\n'); };
+  window.addEventListener('error', (e) => log('window error: ' + e.message + ' @' + (e.filename || '') + ':' + (e.lineno || '')));
+  window.addEventListener('unhandledrejection', (e) => log('rejection: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  for (const kind of ['webgl2', 'webgl']) {
+    const c = document.createElement('canvas');
+    let gl = null;
+    try { gl = c.getContext(kind); } catch (err) { log(kind + ' threw ' + err.message); }
+    if (!gl) { log(kind + ': none'); continue; }
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    log(kind + ': ok · ' + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) + ' · maxSamples ' + (kind === 'webgl2' ? gl.getParameter(gl.MAX_SAMPLES) : '-'));
+  }
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+  const log = (s) => { const o = document.getElementById('o'); o.textContent += '\n' + s; };
+  try {
+    const THREE = await import('three');
+    log('three ' + THREE.REVISION + ' loaded');
+    const r = new THREE.WebGLRenderer();
+    log('WebGLRenderer ok');
+    r.dispose();
+  } catch (e) { log('three fail: ' + e.message); }
+  try { await import('../../src/config.js'); log('src/config.js import ok'); }
+  catch (e) { log('config import fail: ' + e.message); }
+  try { await import('../../main.js'); log('main.js import resolved'); }
+  catch (e) { log('main.js import fail: ' + (e.stack || e.message)); }
+</script>
+</body></html>
