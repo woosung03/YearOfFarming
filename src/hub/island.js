@@ -9,7 +9,6 @@ import { BACKDROP } from '../world.js';
 
 const I = CONFIG.island;
 const L = CONFIG.layout;
-const SKY = CONFIG.sky.colors;
 const WHITE = new THREE.Color('#FFFFFF');
 
 /** 결정적 난수 (스크린샷이 매번 같도록) */
@@ -254,19 +253,11 @@ export function createIsland(scene) {
   clouds.frustumCulled = false;
   clouds.renderOrder = 0;
 
-  const hor = SKY.map((c) => new THREE.Color(c[2]));
-  const mid = SKY.map((c) => new THREE.Color(c[1]));
-  const _a = new THREE.Color();
-  /** blend = 연속 달 인덱스 (camera director) */
-  function update(dt, blend) {
+  /** 배치 7 d4: colors = sky.js가 이번 프레임 쓴 { hor, mid } (INTRO 중립색·엔딩 금빛 포함) */
+  function update(dt, colors) {
     uniforms.uTime.value += dt * C.speed;
-    const n = hor.length;
-    const fl = Math.floor(blend);
-    const i0 = ((fl % n) + n) % n, i1 = (i0 + 1) % n;
-    const x = blend - fl, k = x * x * (3 - 2 * x);
-    uniforms.uLight.value.copy(hor[i0]).lerp(hor[i1], k).lerp(WHITE, C.light);
-    _a.copy(mid[i0]).lerp(mid[i1], k);
-    uniforms.uShade.value.copy(_a).multiplyScalar(1 - C.shade);
+    uniforms.uLight.value.copy(colors.hor).lerp(WHITE, C.light);
+    uniforms.uShade.value.copy(colors.mid).multiplyScalar(1 - C.shade);
   }
 
   return { group, update };
