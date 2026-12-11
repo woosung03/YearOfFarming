@@ -467,7 +467,7 @@ export async function load(ctx) {
   // ---- (배치 8) 물기 번짐: 젖은 점 NW개가 뿌리 끝을 하나씩 맡아 따라감 (단면 셰이더 uWetPts — 무대 좌표 = 끝 + 이랑 x) ----
   //   점마다 가까운(아직 다른 점이 맡지 않은) 끝을 every초마다 다시 고름. jump보다 멀면 따라가지 않고 그 자리 젖은 자국으로 남음 →
   //   남은 점이 없을 때만 가장 오래 남은 자국을 거둬(세기 → 0) 새 끝으로. 다 자란 뒤엔 그대로 (젖은 자국이 남음)
-  const wX = new Float32Array(NW), wY = new Float32Array(NW), wR = new Float32Array(NW), wA = new Float32Array(NW), wAge = new Float32Array(NW);
+  const wX = new Float32Array(NW), wY = new Float32Array(NW), wR = new Float32Array(NW), wA = new Float32Array(NW), wetAge = new Float32Array(NW);
   const wTip = new Int32Array(NW).fill(-1), wOn = new Uint8Array(NW), wGo = new Uint8Array(NW);   // 맡은 끝 (−1 = 없음) · 쓰는 점 · 거두는 중
   const claimed = new Uint8Array(RT.segs.length);
   let wetClock = 0;
@@ -497,13 +497,13 @@ export async function load(ctx) {
       let k = wOn.indexOf(0);
       if (k < 0) {
         let old = -1, oa = -1;
-        for (let j = 0; j < NW; j++) if (wTip[j] < 0 && !wGo[j] && wAge[j] > oa) { oa = wAge[j]; old = j; }
+        for (let j = 0; j < NW; j++) if (wTip[j] < 0 && !wGo[j] && wetAge[j] > oa) { oa = wetAge[j]; old = j; }
         if (old >= 0) wGo[old] = 1;
         break;
       }
       wOn[k] = 1; wGo[k] = 0; wTip[k] = t; claimed[t] = 1;
       wX[k] = tipXY[t * 2] + px; wY[k] = tipXY[t * 2 + 1];
-      wR[k] = WT.r[0]; wA[k] = 0; wAge[k] = 0;
+      wR[k] = WT.r[0]; wA[k] = 0; wetAge[k] = 0;
     }
   }
   function stepWet(dt) {
@@ -517,12 +517,12 @@ export async function load(ctx) {
       if (!wOn[k]) { U4.w = 0; continue; }
       const t = wTip[k];
       if (t >= 0 && t < tipN && !done) { wX[k] += (tipXY[t * 2] + px - wX[k]) * kf; wY[k] += (tipXY[t * 2 + 1] - wY[k]) * kf; }
-      wAge[k] += dt;
+      wetAge[k] += dt;
       if (wGo[k]) {
         wA[k] = Math.max(0, wA[k] - dt / WT.fadeIn);
         if (wA[k] <= 0) { wOn[k] = 0; wGo[k] = 0; wTip[k] = -1; }
       } else wA[k] = Math.min(1, wA[k] + dt / WT.fadeIn);
-      wR[k] = WT.r[0] + (WT.r[1] - WT.r[0]) * easeOutCubic(clamp01(wAge[k] / WT.grow));
+      wR[k] = WT.r[0] + (WT.r[1] - WT.r[0]) * easeOutCubic(clamp01(wetAge[k] / WT.grow));
       U4.set(wX[k], wY[k], wR[k], wA[k]);
     }
     FU.uWetSeed.value.set(WT.seedR[0] + (WT.seedR[1] - WT.seedR[0]) * easeOutCubic(growP / G), clamp01(growP * 2));
