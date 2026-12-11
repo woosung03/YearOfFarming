@@ -1,25 +1,9 @@
 // 3월 무대 효과 부품 (stages/m03.js 전용 — 배치 6). 만든 것은 전부 무대 scene 안에 들어가 buildStage dispose가 해제한다.
-//   glowTexture(THREE)                 → CanvasTexture (가운데 밝은 원, 무대마다 새로 — 공유 캐시 없음)
 //   strataColor(THREE, F, d, out)      → 깊이 d(m)의 흙 층 색 (구덩이 옆 벽·바닥 tint = 벽 단면 셰이더와 같은 층 경계)
-//   soilFaceMaterial(THREE, F)         → 벽 단면 ShaderMaterial (조명 없는 가짜 빛: 층·알갱이·습기·돌·씨앗 빛 번짐·빛 고리)
+//   soilFaceMaterial(THREE, F, ghostN) → 벽 단면 ShaderMaterial (조명 없는 가짜 빛: 층·알갱이·습기·돌·씨앗 빛 번짐·빛 고리 · 배치 7 유령 뿌리 선분 ghostN개)
 //   createRain(THREE, R)               → { mesh, uniforms }  봄비 = GPU 선분 (정점 셰이더가 떨어뜨림, CPU 0)
-//   createGlowPoints(THREE, opts)      → { points, pos, alpha, uniforms, setCount(n), commit() }  가산 빛 점 (뿌리 끝·물기)
+//   (glowTexture · createGlowPoints = stages/_fx.js — 4·6월도 씀, 배치 7 a2)
 import * as THREE_NS from 'three';
-
-export function glowTexture(THREE) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.3, 'rgba(255,255,255,0.5)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 const smooth = (a, b, x) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -41,11 +25,17 @@ export function strataColor(THREE, F, d, out) {
  * 벽 단면: 무대 좌표 세로 판(앞면 +Z). 정점 속성 aTop = 그 열의 지면 높이 → 깊이 = aTop − y.
  * 조명을 받지 않는 가짜 빛(위가 조금 밝음) — 단면이 키 빛(왼쪽 뒤)의 그늘 쪽이라 조명을 받으면 검어짐.
  */
-export function soilFaceMaterial(THREE, F) {
+export function soilFaceMaterial(THREE, F, ghostN = 0) {
   const col = (c) => new THREE.Color(c);
+  const n = Math.max(1, ghostN);
   return new THREE.ShaderMaterial({
     name: 'm03_face',
+    defines: { GHOST_N: n },
     uniforms: {
+      // (배치 7 a1) 유령 뿌리: 심기 전 벽 안 희미한 빛 줄 — 선분 GHOST_N개 (xy a, xy b · 무대 좌표), 세기(≤ 0.25)·반폭(m)·흐름 시간
+      uGhostSeg: { value: Array.from({ length: n }, () => new THREE.Vector4(1e3, 1e3, 1e3, 1e3)) },
+      uGhost: { value: 0 }, uGhostW: { value: 0.04 }, uGhostT: { value: 0 }, uGhostWave: { value: 6 },
+      uGhostColor: { value: col(F.glowColor) },
       uS0: { value: col(F.strata[0]) }, uS1: { value: col(F.strata[1]) },
       uS2: { value: col(F.strata[2]) }, uS3: { value: col(F.strata[3]) },
       uBands: { value: new THREE.Vector4(F.bands[0], F.bands[1], F.bands[2], F.soft) },
@@ -67,7 +57,14 @@ export function soilFaceMaterial(THREE, F) {
       uniform vec4 uBands;
       uniform float uStoneCell, uWet, uLight, uTopLight, uGlow, uGlowR, uPulse, uPulseA, uPulseW;
       uniform vec2 uSeed;
+      uniform vec4 uGhostSeg[GHOST_N];
+      uniform float uGhost, uGhostW, uGhostT, uGhostWave; uniform vec3 uGhostColor;
       varying vec2 vP; varying float vTop;
+      float segDist(vec2 p, vec4 s) {
+        vec2 ba = s.zw - s.xy;
+        float h = clamp(dot(p - s.xy, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+        return length(p - s.xy - ba * h);
+      }
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       vec2 h22(vec2 p) { float n = h21(p); return vec2(n, h21(p + n + 17.1)); }
       float vnoise(vec2 p) {
@@ -115,6 +112,15 @@ export function soilFaceMaterial(THREE, F) {
         c += uGlowColor * uGlow * 0.12 * exp(-(r * r) / (uGlowR * uGlowR * 0.08));
         float ring = exp(-pow((r - uPulse) / uPulseW, 2.0));
         c += uGlowColor * ring * uPulseA * 0.3;
+        // 유령 뿌리 (심기 전): 가는 빛 줄 + 넓은 번짐, 아래로 흐르는 물결
+        if (uGhost > 0.001) {
+          float dm = 1e3;
+          for (int i = 0; i < GHOST_N; i++) dm = min(dm, segDist(vP, uGhostSeg[i]));
+          float w2 = uGhostW * uGhostW;
+          float g = max(exp(-dm * dm / w2), 0.35 * exp(-dm * dm / (w2 * 9.0)));
+          g *= 0.6 + 0.4 * sin(vP.y * uGhostWave + uGhostT);
+          c = mix(c, uGhostColor, uGhost * g);                     // 불투명도 = uGhost × g ≤ uGhost (config ≤ 0.25)
+        }
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -168,45 +174,4 @@ export function createRain(THREE, R) {
   mesh.raycast = () => {};
   mesh.renderOrder = 5;
   return { mesh, uniforms };
-}
-
-/** 가산 빛 점 (크기 = m, 거리 감쇠). alpha 속성 0이면 안 그림 */
-export function createGlowPoints(THREE, { capacity, color, size, opacity, map }) {
-  const pos = new Float32Array(capacity * 3);
-  const alpha = new Float32Array(capacity);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
-  geo.setDrawRange(0, 0);
-  const uniforms = {
-    uAlpha: { value: opacity }, uSize: { value: size }, uScale: { value: 800 },
-    uColor: { value: new THREE.Color(color) }, uMap: { value: map },
-  };
-  const points = new THREE.Points(geo, new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */`
-      attribute float aAlpha; uniform float uSize, uScale; varying float vA;
-      void main() {
-        vA = aAlpha;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = max(1.5, uSize * uScale / -mv.z);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */`
-      uniform float uAlpha; uniform vec3 uColor; uniform sampler2D uMap; varying float vA;
-      void main() {
-        if (vA <= 0.01) discard;
-        gl_FragColor = vec4(uColor, uAlpha * vA * texture2D(uMap, gl_PointCoord).a);
-      }`,
-  }));
-  points.frustumCulled = false;
-  points.raycast = () => {};
-  return {
-    points, pos, alpha, uniforms,
-    setCount(n) { geo.setDrawRange(0, Math.min(n, capacity)); },
-    commit() {
-      geo.attributes.position.needsUpdate = true;
-      geo.attributes.aAlpha.needsUpdate = true;
-    },
-  };
 }

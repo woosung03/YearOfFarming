@@ -33,14 +33,19 @@ export default {
   },
   // 씨앗 (stages/_tree.js loadSeed = m03_seed, 이름 유지 — 12월이 "3월 씨앗 모양"으로 씀)
   seed: {
-    hover: [0, 2.1, -1.35], hoverScale: 3.2, hoverBob: 0.14,  // 심기 전: 구덩이 가장자리 위 공중에서 맥동
+    // (배치 7 a1 — 착지 포스터) 공중 씨앗 ×3.2 → ×9: 대표 구도에서 화면 높이 ≈ 0.35 (상자 기준) (예전 0.11). 바닥이 벽 윗선 바로 위·구덩이 앞쪽 공중
+    //   → 씨앗 아래로 벽 안 유령 뿌리가 이어짐 (씨앗 + 유령 뿌리 ≈ 0.55). 카메라·심기 자리는 그대로
+    hover: [0, 0.6, 0.4], hoverScale: 9, hoverBob: 0.14,  // 심기 전: 구덩이 입구 위 공중에서 맥동
     scale: 1.3, y: -0.72, zOut: 0.03,                        // 묻힌 씨앗: 배율 · 바닥 높이 · 벽 앞으로 (반쯤 흙 밖)
     ridges: [-1, 0, 1],                                      // 심을 수 있는 이랑 x (클릭 x에 가장 가까운 것)
     fallDur: 1.6, arc: 1.2,                                  // 떨어지는 시간 (s) · 포물선 높이 (m)
-    pulsePeriod: 1.3, glowBase: 0.45, glowAmp: 1.3,          // 심장 박동 (공중)
+    pulsePeriod: 1.3, glowBase: 0.15, glowAmp: 0.5,          // 심장 박동 (공중) — 배치 7 a1: 커진 씨앗이 앞 키광 + 블룸에 하얗게 타지 않게 0.45 + 1.3 → 0.15 + 0.5
     plantedGlow: [0.1, 0.3],                                // 묻힌 뒤 emissive (흙 속에서 하얗게 타지 않게)
-    halo: { color: '#FFD9A0', size: 2.6, opacity: 0.5, pulse: 0.25, planted: 1.4, plantedOpacity: 0.22 },   // 빛 스프라이트 (묻힌 뒤 크기·세기)
+    halo: { color: '#FFD9A0', size: 5.9, opacity: 0.28, pulse: 0.25, planted: 1.4, plantedOpacity: 0.22 },   // 빛 스프라이트 (공중 크기 = 씨앗 ×9에 맞춤 · 묻힌 뒤 크기·세기)
   },
+  // (배치 7 a1) 유령 뿌리: 심기 전 벽 단면 안 희미한 빛 줄 = 뿌리 문법 첫 세대(gens)를 다 자란 크기로 (마디 × 2^(roots.gens − gens)).
+  //   x = 씨앗이 떠 있는 이랑 · opacity ≤ 0.25 (가산, 단면 셰이더 안 — draw 0) · width = 빛 줄 반폭 (m) · wave·flow = 아래로 흐르는 물결 (rad/m · rad/s) · pulse = 박동 몫
+  ghost: { gens: 1, x: 0, opacity: 0.22, width: 0.035, color: '#FFC98A', wave: 5, flow: 2.2, pulse: 0.3 },
   // L-System (#09) 뿌리 — m03.md §배치 3 결정의 문법 그대로, 크기만 무대 스케일로 (4세대 깊이 ≈ 2 m · 폭 ≈ 3.3 m, 2,045마디)
   roots: {
     axiom: '[--F][-F][F][+F][++F]', rule: 'F[-F]F[+F]', angle: 30, seg: 0.085,   // 피드백 2라운드(사용자 2026-12-10 "선이 짧아 빽빽"): 마디 0.066 → 0.085, 곧은 곁가지 [F] 뺌

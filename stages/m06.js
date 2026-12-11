@@ -13,7 +13,7 @@
 //   가라앉음 → 마른 뭉치가 잎으로 터져 흩날리고 같은 가지 끝에 초록 뭉치가 돋음 → 나무 폭발 성장(불티) → 초록이 나무에서 바깥으로 물결처럼
 //   번짐(땅색·균열 닫힘·작물·둘레 풀) → 빛 점(커밋)이 수관에서 솟아 제자리로.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m06.js (ctx.config.stages[6]) · 나무 골격 = stages[4].oneTree
-import { buildStage, skyColors } from './_stage.js';
+import { buildStage, skyColors, createLights } from './_stage.js';
 import {
   barkMaterial, createBranches, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpMaterial,
   fieldSpots, fieldMatrices, mergeBranches, mergeClumps, fieldGrowUniforms, fieldGrowMaterial, fieldGrowDepth,
@@ -21,7 +21,7 @@ import {
 } from './_tree.js';
 import { ramp, tuftIntro, landCracks, envIntro, landWave } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { glowTexture, createGlowPoints } from './m03/fx.js';
+import { glowTexture, createGlowPoints } from './_fx.js';
 
 export const month = 6;
 
@@ -180,17 +180,20 @@ export async function load(ctx) {
   const rnd = (a, b) => a + rand() * (b - a);
   const C = S.camera;
 
-  // (피드백 3라운드) 먼 나무 수관도 5월 → 6월 (공용 opt-in, 섞는 시점은 envIntro로 '초록 번짐' 단계). 빛은 처음부터 6월 (applySky가 6월 빛을 읽음)
-  const st = buildStage(ctx, { land: { clear: [{ x: 0, z: 0, r: S.clear.r }] }, light: S.light, intro: { dur: IN.dur, crowns: true } });
+  // (피드백 3라운드) 먼 나무 수관도 5월 → 6월 (공용 opt-in, 섞는 시점은 envIntro로 '초록 번짐' 단계).
+  // 배치 7 a4: 빛도 5월 → 6월 (lights: true — 4·5월과 같게). intro가 착지 때 빛을 5월 값으로 칠해 두므로 한낮 세기(day)는 dry로 6월 값을 계산해 읽음
+  const st = buildStage(ctx, { land: { clear: [{ x: 0, z: 0, r: S.clear.r }] }, light: S.light, intro: { dur: IN.dur, crowns: true, lights: true } });
   const { scene, land, lights } = st;
   const dome = scene.getObjectByName('stage_sky');
   const DU = dome.material.uniforms;
   // 한낮 하늘 = 이 달 하늘색 (피드백 2라운드: 착지 때 돔은 공용 intro가 5월 색으로 칠해 둠 → 돔에서 읽지 않고 같은 식으로 계산)
   const dayC = skyColors(ctx);
+  const dayL = createLights(ctx, scene, { radius: land.fieldR, ground: land.state.grass, ...S.light, dry: true });   // 6월 빛 값만 (scene에 안 넣음)
   const day = {
     top: dayC.top, mid: dayC.mid, hor: dayC.horizon, below: dayC.horizon.clone(),
-    fog: dayC.horizon.clone(), key: lights.key.intensity, hemi: lights.hemi.intensity, rim: lights.rim.intensity,
+    fog: dayC.horizon.clone(), key: dayL.key.intensity, hemi: dayL.hemi.intensity, rim: dayL.rim.intensity,
   };
+  for (const l of [dayL.hemi, dayL.key, dayL.rim]) l.dispose?.();
   const rocks = scene.getObjectByName('stage_mood_rocks');   // 먼 떠 있는 바위 (빛 안 받는 재질) — 밤엔 하늘색 쪽으로 어둡게
   const rockDay = rocks ? rocks.material.color.clone() : null;
   const white = new THREE.Color(S.heatSky.color);
