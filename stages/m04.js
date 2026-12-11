@@ -31,21 +31,50 @@ const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const ease = (k) => k * k * (3 - 2 * k);
 
 // ---------- 드러남 (잎·가지·벌레·땅 공통 uniform) ----------
+// (배치 8) 가장자리: 1 − smoothstep(core, 1 + soft, d / R) — 반경 끝에서 뚝 끊기지 않고 R × (1 + soft)까지 꼬리 ·
+//   따뜻한 번짐 = 같은 곡선을 R × (1 + soft + bleed.r)까지 → 빛 바로 밖 고리에 채도가 덜 빠지고 따뜻한 색이 스밈
 const REVEAL_PARS = /* glsl */`
   varying vec3 vRvPos;
-  uniform vec3 uLan0, uLan1; uniform vec2 uLanR, uLanK;
+  uniform vec3 uLan0, uLan1; uniform vec2 uLanR, uLanK; uniform vec2 uLanEdge; uniform vec3 uBleed; uniform vec3 uBleedCol;
   uniform float uDesat, uDim, uGain, uHoleK; uniform vec3 uWarm;
-  float revealK(vec3 p) {
-    float a = uLanK.x * (1.0 - smoothstep(uLanR.x * 0.35, uLanR.x, distance(p, uLan0)));
-    float b = uLanK.y * (1.0 - smoothstep(uLanR.y * 0.35, uLanR.y, distance(p, uLan1)));
-    return clamp(max(a, b), 0.0, 1.0);
-  }`;
+  vec2 lanK2(float d, float R, float K) {
+    float x = d / max(R, 1e-4);
+    return K * vec2(1.0 - smoothstep(uLanEdge.x, 1.0 + uLanEdge.y, x), 1.0 - smoothstep(uLanEdge.x, 1.0 + uLanEdge.y + uBleed.x, x));
+  }
+  vec2 revealK2(vec3 p) {
+    return clamp(max(lanK2(distance(p, uLan0), uLanR.x, uLanK.x), lanK2(distance(p, uLan1), uLanR.y, uLanK.y)), 0.0, 1.0);
+  }
+  float revealK(vec3 p) { return revealK2(p).x; }`;
 const REVEAL_VERT = /* glsl */`
   { vec4 rp = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     rp = instanceMatrix * rp;
   #endif
     vRvPos = (modelMatrix * rp).xyz; }`;
+// (배치 8) 마른 잎 뭉치 바람: 뭉치마다 위상 다르게 (인스턴스 자리 해시 + 밭 나무는 템플릿 안 뭉치 자리 aT3) 흔들림 + 잎 떨림.
+//   변위는 월드 단위(uWindDir) → 인스턴스 회전·배율을 되돌려 로컬로. project_vertex 바로 앞 (자람·드러남 패치 뒤). WK = 세기 배 식
+const WIND_PARS = /* glsl */`
+  uniform vec4 uWind; uniform vec3 uWindDir; uniform float uWindT;`;
+const windVert = (WK, PH) => /* glsl */`
+  #ifdef USE_INSTANCING
+  { vec3 ip = instanceMatrix[3].xyz;
+    float ph = dot(ip, vec3(1.7, 0.6, 2.3)) + ${PH};
+    float wt = uWindT * uWind.z;
+    float sw = sin(wt + ph) + 0.45 * sin(wt * 2.3 + ph * 1.9) + 0.25 * sin(wt * 0.37 + ph * 0.5);
+    float fl = sin(wt * 4.1 + dot(transformed, vec3(4.1, 3.3, 5.7)) + ph);
+    vec3 dW = (uWindDir * (sw * uWind.x + fl * uWind.y * 0.5) + vec3(0.0, fl * uWind.y, 0.0)) * (${WK});
+    mat3 im = mat3(instanceMatrix);
+    transformed += (transpose(im) * dW) / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]));
+  }
+  #endif`;
+/** 재질(또는 깊이 재질) 셰이더에 바람 덧붙임 — kind 'leaf'(주인공 뭉치: 인스턴스 aWind 0 = 떨어진 뭉치) | 'field'(밭 나무 뭉치: 템플릿 안 aT3로 위상) */
+function patchWind(sh, U, kind) {
+  Object.assign(sh.uniforms, U);
+  const field = kind === 'field';
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>\n${WIND_PARS}\n${field ? '' : 'attribute float aWind;'}`)
+    .replace('#include <project_vertex>', `${windVert(field ? 'uWind.w' : 'aWind', field ? 'dot(aT3, vec3(2.9, 1.3, 3.7))' : '0.0')}\n#include <project_vertex>`);
+}
 
 /**
  * 재질에 드러남을 덧붙임. kind = 'bark' | 'leaf'(마스크 구멍·갉힌 가장자리) | 'bug' | 'crack'(균열 원판 — 빛 안에서만 보임)
@@ -73,25 +102,39 @@ function revealify(mat, U, kind, grow = null) {
         diffuseColor.rgb = mix(uDry, uCrackCol, ck);
         diffuseColor.a = rvK * edge * mix(uDryA, 1.0, ck);`;
     } else {
+      // (배치 8) 구멍은 드러남이 holeK → holeK + holeSoft 사이에서 가운데부터 커짐 (빛 가장자리에서 뚝 나타나지 않게) ·
+      //   벌레 길 깊이감: 흐린 마스크(8탭)로 구멍 둘레를 넓게 어둡게 + 위쪽 가장자리 안쪽 그림자
       body = /* glsl */`
-        float rvK = revealK(vRvPos);
-        ${leaf ? `float mk = texture2D(uMask, vTile + vLeafUv * uTileSize).r;
-        if (mk < 0.5 && rvK > uHoleK) discard;
-        diffuseColor.rgb *= mix(1.0, mix(0.42, 1.0, smoothstep(0.5, 0.95, mk)), rvK);` : ''}
+        vec2 rv2 = revealK2(vRvPos);
+        float rvK = rv2.x;
+        ${leaf ? `vec2 mUv = vTile + vLeafUv * uTileSize;
+        float mk = texture2D(uMask, mUv).r;
+        if (mk < 0.5 * smoothstep(uHoleK, uHoleK + uHoleSoft, rvK)) discard;
+        { vec2 tx = uMaskTexel * uRim.x;                    // 마스크 r = 남은 잎 · g = 처음 잎 모양 → g − r = 파먹힌 곳 (잎 윤곽은 안 어두워짐)
+          #define EATEN(o) dot(texture2D(uMask, mUv + (o)).rg, vec2(-1.0, 1.0))
+          float e = EATEN(vec2(tx.x, 0.0)) + EATEN(vec2(-tx.x, 0.0)) + EATEN(vec2(0.0, tx.y)) + EATEN(vec2(0.0, -tx.y))
+                  + EATEN(tx * 0.7) + EATEN(-tx * 0.7) + EATEN(vec2(tx.x, -tx.y) * 0.7) + EATEN(vec2(-tx.x, tx.y) * 0.7);
+          float rim = smoothstep(0.0, 0.5, e * 0.125) * mk;
+          float shd = clamp(EATEN(vec2(0.0, uMaskTexel.y * uRim.z)), 0.0, 1.0) * mk;
+          #undef EATEN
+          diffuseColor.rgb *= 1.0 - clamp(rim * uRim.y + shd * uRim.w, 0.0, 0.85) * rvK; }` : ''}
         { vec3 base = diffuseColor.rgb; float lum = dot(base, vec3(0.3, 0.59, 0.11));
-          diffuseColor.rgb = mix(mix(base, vec3(lum), uDesat) * uDim, base, rvK); }`;
+          float kd = max(rvK, rv2.y * uBleed.z);
+          diffuseColor.rgb = mix(mix(base, vec3(lum), uDesat) * uDim, base, kd);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uBleedCol, rv2.y * (1.0 - 0.5 * rvK) * uBleed.y); }`;
     }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         ${REVEAL_PARS}
-        ${leaf ? 'varying vec2 vTile; varying vec2 vLeafUv; uniform sampler2D uMask; uniform vec2 uTileSize;' : ''}
+        ${leaf ? 'varying vec2 vTile; varying vec2 vLeafUv; uniform sampler2D uMask; uniform vec2 uTileSize, uMaskTexel; uniform vec4 uRim; uniform float uHoleSoft;' : ''}
         ${crack ? 'uniform sampler2D uCrack; uniform vec2 uCrackC; uniform float uCrackR, uDryA; uniform vec3 uDry, uCrackCol;' : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${body}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         ${crack ? '' : 'totalEmissiveRadiance += uWarm * uGain * rvK * (diffuseColor.rgb + 0.05);'}`);
     if (grow) patchFieldGrow(sh, grow, leaf ? 'clump' : 'bark');   // 마지막에 → begin_vertex·color_fragment 바로 뒤 (드러남보다 먼저)
+    if (leaf) patchWind(sh, U, grow ? 'field' : 'leaf');             // (배치 8) project_vertex 바로 앞 = 자람 뒤
   };
-  mat.customProgramCacheKey = () => `m04_${kind}${grow ? '_grow' : ''}`;
+  mat.customProgramCacheKey = () => `m04_${kind}${grow ? '_grow' : ''}_b8`;
   return mat;
 }
 
@@ -157,6 +200,7 @@ export async function load(ctx) {
   const S = ctx.config.stages[ctx.month];
   const TC = ctx.config.tree;
   const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, L = S.lanterns, RV = S.reveal, FT = S.fieldTrees, IN = S.intro;
+  const WD = S.wind;                                        // (배치 8) 마른 잎 뭉치 바람
   const rand = mulberry32(404);
   const frand = mulberry32(FT.seed);                        // 밭 작은 나무 (주인공 rand 순서를 바꾸지 않게 따로)
 
@@ -191,6 +235,15 @@ export async function load(ctx) {
     uLanR: { value: new THREE.Vector2(1, 1) }, uLanK: { value: new THREE.Vector2(0, 0) },
     uDesat: { value: RV.desat }, uDim: { value: RV.dim }, uGain: { value: RV.gain }, uHoleK: { value: RV.holeK },
     uWarm: { value: new THREE.Color(RV.warm) },
+    // (배치 8) 빛 가장자리 · 따뜻한 번짐 · 구멍 서서히 · 벌레 길 깊이 · 바람
+    uLanEdge: { value: new THREE.Vector2(RV.edge[0], RV.edge[1]) },
+    uBleed: { value: new THREE.Vector3(RV.bleed.r, RV.bleed.warm, RV.bleed.relief) },
+    uBleedCol: { value: new THREE.Vector3(...RV.bleed.mul) },
+    uHoleSoft: { value: RV.holeSoft },
+    uRim: { value: new THREE.Vector4(RV.rim.r, RV.rim.k, RV.rim.shadow, RV.rim.shadowK) },
+    uWind: { value: new THREE.Vector4(WD.amp, WD.flutter, WD.speed, WD.field) },
+    uWindDir: { value: new THREE.Vector3(...WD.dir).normalize() },
+    uWindT: { value: 0 },
   };
 
   // ---------- 나무 (한 그루 골격의 나이 2.45 — 기운 어린 나무) ----------
@@ -223,8 +276,8 @@ export async function load(ctx) {
   const TW = cellW * CL.cols, TH = cellH * CL.rows;
   const AC = B.atlasCols, AR = Math.ceil(NA / AC);
   const MW = TW * AC, MH = TH * AR;
-  const mask = new Uint8Array(MW * MH);
-  const maskTex = new THREE.DataTexture(mask, MW, MH, THREE.RedFormat, THREE.UnsignedByteType);
+  const mask = new Uint8Array(MW * MH * 2);                // (배치 8) r = 남은 잎 · g = 처음 잎 모양 (벌레 길 가장자리 깊이감)
+  const maskTex = new THREE.DataTexture(mask, MW, MH, THREE.RGFormat, THREE.UnsignedByteType);
   maskTex.magFilter = THREE.LinearFilter;
   maskTex.minFilter = THREE.LinearFilter;
   const cellOrigin = (c, j) => [(c % AC) * TW + (j % CL.cols) * cellW, Math.floor(c / AC) * TH + (Math.floor(j / CL.cols) % CL.rows) * cellH];
@@ -234,7 +287,7 @@ export async function load(ctx) {
     for (let py = Math.max(0, Math.floor(y - r)); py <= Math.min(cellH - 1, Math.ceil(y + r)); py++) {
       for (let px = Math.max(0, Math.floor(x - r)); px <= Math.min(cellW - 1, Math.ceil(x + r)); px++) {
         if ((px + 0.5 - x) ** 2 + (py + 0.5 - y) ** 2 > r * r) continue;
-        const k = (oy + py) * MW + ox + px;
+        const k = ((oy + py) * MW + ox + px) * 2;
         if (mask[k]) { mask[k] = 0; hit = true; }
       }
     }
@@ -257,7 +310,8 @@ export async function load(ctx) {
     for (let j = 0; j < CL.leaves; j++) {
       const [ox, oy] = cellOrigin(c, j);
       for (let y = 0; y < cellH; y++) for (let x = 0; x < cellW; x++) {
-        mask[(oy + y) * MW + ox + x] = inLeaf((x + 0.5) / cellW, (y + 0.5) / cellH) ? 255 : 0;
+        const k = ((oy + y) * MW + ox + x) * 2;
+        mask[k] = mask[k + 1] = inLeaf((x + 0.5) / cellW, (y + 0.5) / cellH) ? 255 : 0;
       }
       // 처음부터 남아 있는 벌레 길 (죽은 잎일수록 많음) — 같은 Random Walk
       const trails = Math.round(lerp(B.preTrails[0], B.preTrails[1], tints[c] * rand()));
@@ -274,6 +328,7 @@ export async function load(ctx) {
   maskTex.needsUpdate = true;
   U.uMask = { value: maskTex };
   U.uTileSize = { value: new THREE.Vector2(1 / AC, 1 / AR) };
+  U.uMaskTexel = { value: new THREE.Vector2(1 / MW, 1 / MH) };
 
   const leafMat = revealify(new THREE.MeshStandardMaterial({
     name: 'm04_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
@@ -331,6 +386,16 @@ export async function load(ctx) {
     clumps.computeBoundingSphere();
   }
   clumpGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tileAttr, 2));
+  // (배치 8) 바람 세기: 가지에 달린 뭉치 1 · 땅에 떨어진 뭉치 0 (떨어지는 동안은 행렬이 움직임)
+  const windAttr = new Float32Array(NC);
+  for (let c = 0; c < NH; c++) windAttr[c] = 1;
+  clumpGeo.setAttribute('aWind', new THREE.InstancedBufferAttribute(windAttr, 1));
+  {                                                         // 그림자도 같이 흔들림 (기본 깊이 재질 대신)
+    const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    d.onBeforeCompile = (sh) => patchWind(sh, U, 'leaf');
+    d.customProgramCacheKey = () => 'm04_clump_wind_depth';
+    clumps.customDepthMaterial = d;
+  }
   scene.add(clumps);
 
   // ---------- 밭 작은 기운 나무 (피드백 1라운드) — 같은 골격을 줄인 템플릿 하나, 드러남 uniform 공유 (등불 빛이 닿으면 함께) ----------
@@ -402,6 +467,11 @@ export async function load(ctx) {
       im.receiveShadow = true;
       im.raycast = () => {};
       im.customDepthMaterial = fieldGrowDepth(THREE, FU, kind, 'm04_field');   // 자란 만큼만 그림자
+      if (kind === 'clump') {                               // (배치 8) 그림자도 바람
+        const d = im.customDepthMaterial, ob = d.onBeforeCompile;
+        d.onBeforeCompile = (sh, r) => { ob(sh, r); patchWind(sh, U, 'field'); };
+        d.customProgramCacheKey = () => 'm04_field_clump_wind_depth';
+      }
       fieldExtra.push(im.customDepthMaterial);
       im.instanceMatrix.needsUpdate = true;
       im.instanceColor.needsUpdate = true;
@@ -744,7 +814,7 @@ export async function load(ctx) {
     if (k >= 1) { stampT = -1; return 0; }
     return k < SF.rise ? ease(k / SF.rise) : 1 - ease((k - SF.rise) / (1 - SF.rise));
   }
-  let maskDirty = false, maskClock = 0;
+  let maskDirty = false, maskClock = 0, windT = 0;
   const lanR = [0, 0], lanK = [0, 0];
   const _p = new THREE.Vector3();
   /** 셰이더와 같은 드러남 (CPU — 벌레 걸음·보임) */
@@ -753,7 +823,7 @@ export async function load(ctx) {
     lanterns.forEach((l, i) => {
       const d = p.distanceTo(l.halo.position);
       const r = lanR[i];
-      const s = r > 1e-4 ? 1 - THREE.MathUtils.smoothstep(d, r * 0.35, r) : 0;
+      const s = r > 1e-4 ? 1 - THREE.MathUtils.smoothstep(d / r, RV.edge[0], 1 + RV.edge[1]) : 0;   // 셰이더 lanK2와 같은 곡선
       k = Math.max(k, lanK[i] * s);
     });
     return clamp01(k);
@@ -778,12 +848,22 @@ export async function load(ctx) {
   const _m = new THREE.Matrix4(), _bm = new THREE.Matrix4(), _s = new THREE.Vector3();
   const _f = new THREE.Vector3(), _n = new THREE.Vector3(), _x = new THREE.Vector3(), _q = new THREE.Quaternion();
   const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+  /** (배치 8) 셰이더 windVert의 큰 흔들림과 같은 값 (잎 떨림은 뺌) — 달린 뭉치 위 벌레가 잎과 같이 흔들림 */
+  function windAt(c, out) {
+    out.set(0, 0, 0);
+    if (c >= NH) return out;
+    const e = clumpM[c].elements;
+    const ph = e[12] * 1.7 + e[13] * 0.6 + e[14] * 2.3, wt = windT * WD.speed;
+    const sw = Math.sin(wt + ph) + 0.45 * Math.sin(wt * 2.3 + ph * 1.9) + 0.25 * Math.sin(wt * 0.37 + ph * 0.5);
+    return out.copy(U.uWindDir.value).multiplyScalar(sw * WD.amp);
+  }
+  const _w = new THREE.Vector3();
   function placeBug(k, b, show) {
-    if (!show) { bugMesh.setMatrixAt(k, ZERO); return; }
+    if (show <= 0.02) { bugMesh.setMatrixAt(k, ZERO); return; }
     const fr = frames[b.j];
     const lp = clumpLeafPoint(fr, b.x / cellW, b.y / cellH, 0.015);
     const M = clumpM[b.c];
-    _p.fromArray(lp).applyMatrix4(M);
+    _p.fromArray(lp).applyMatrix4(M).add(windAt(b.c, _w));
     const dx = Math.cos(b.a) * fr.wid / cellW, dy = Math.sin(b.a) * fr.len / cellH;
     _f.set(fr.across[0] * dx + fr.along[0] * dy, fr.across[1] * dx + fr.along[1] * dy, fr.across[2] * dx + fr.along[2] * dy).transformDirection(M);
     _n.fromArray(fr.normal).transformDirection(M);
@@ -791,7 +871,7 @@ export async function load(ctx) {
     _f.crossVectors(_x, _n).normalize();
     _bm.makeBasis(_x, _n, _f);
     _q.setFromRotationMatrix(_bm);
-    _m.compose(_p, _q, _s.set(B.size[1], B.size[2], B.size[0]));
+    _m.compose(_p, _q, _s.set(B.size[1], B.size[2], B.size[0]).multiplyScalar(show));   // 빛 가장자리에서 서서히 (뚝 나타나지 않게)
     bugMesh.setMatrixAt(k, _m);
   }
 
@@ -808,7 +888,7 @@ export async function load(ctx) {
         b.cx = b.x; b.cy = b.y;
         if (carve(b.c, b.j, b.x, b.y, B.bite)) maskDirty = true;
       }
-      placeBug(k, b, light > 0.18);
+      placeBug(k, b, THREE.MathUtils.smoothstep(light, RV.bugShow[0], RV.bugShow[1]));
     });
     bugMesh.instanceMatrix.needsUpdate = true;
   }
@@ -852,6 +932,8 @@ export async function load(ctx) {
       });
       U.uLanR.value.set(lanR[0], lanR[1]);
       U.uLanK.value.set(lanK[0], lanK[1]);
+      windT += dt;
+      U.uWindT.value = windT;
       if (live) stepBugs(dt);
       maskClock -= dt;
       if (maskDirty && maskClock <= 0) { maskTex.needsUpdate = true; maskDirty = false; maskClock = 1 / B.uploadHz; }
@@ -880,6 +962,7 @@ export async function load(ctx) {
       maskTex.dispose();        // onBeforeCompile uniform 텍스처는 추적기가 못 봄
       crackTex.dispose();
       fieldExtra.forEach((m) => m.dispose());
+      clumps.customDepthMaterial.dispose();
       st.dispose();
     },
   };
