@@ -335,6 +335,23 @@ export async function load(ctx) {
     pass(initMat, rtA);
     renderer.setRenderTarget(prev);
   }
+  /**
+   * 배치 8 §2 (act 57 ms): RD 패스 재질은 무대 장면 밖(quadScene)이라 호스트 예열에 안 잡혀 클릭 프레임에 셋이 한꺼번에
+   * 컴파일됐다(씨 → 반응 → 축소). 렌더 타깃을 건 채(선형·톤매핑 없음 = 실제 패스와 같은 프로그램) 미리 컴파일 → 링크를 기다림.
+   */
+  function warmPasses(r) {
+    if (!r.compileAsync) return null;
+    const prev = r.getRenderTarget();
+    const jobs = [];
+    for (const [m, target] of [[seedMat, rtB], [rdMat, rtB], [redMat, rtRed]]) {
+      quad.material = m;
+      m.uniforms.uState.value = rtA.texture;
+      r.setRenderTarget(target);
+      jobs.push(r.compileAsync(quadScene, quadCam));
+    }
+    r.setRenderTarget(prev);
+    return Promise.all(jobs);
+  }
   // 상태 텍스처를 읽는 무대 셰이더 공용 유니폼 (눈 덮개 · 새싹 · 반짝임)
   const stateU = {
     uState: { value: rtA.texture }, uRes: { value: RES },
@@ -649,6 +666,7 @@ export async function load(ctx) {
     scene,
     /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
     get poster() { return { phase, coverage, heroT, rdOn, calmT }; },
+    warm: warmPasses,
     camera: { pose: { position: [...C.position], target: [...C.target] }, orbit: { ...C.orbit } },
     update(dt, t) {
       const end = ctx.perf.time('m12');

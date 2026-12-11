@@ -18,6 +18,7 @@
 //       render?(renderer, camera),   // (선택) 후처리 등 직접 그릴 때. 없으면 renderer.render(scene, camera)
 //       resize?(w, h),      // (선택) render를 쓰면 창 크기 변경 때 (CSS px)
 //       intro?,             // (선택) buildStage opts.intro로 만든 st.intro — 이전 달 → 이 달 진행 (tools/shot이 __yof.introK로 기다림)
+//       warm?(renderer),    // (선택) 배치 8: 무대 장면 밖 재질(GPU 패스 등)을 덮개 동안 미리 컴파일 — Promise|null. 호스트가 4 s 안에서 기다림
 //       dispose(),          // 이 무대가 만든 지오메트리·재질·텍스처·렌더 타깃·그림자 맵 전부 해제
 //                           //   (loadGLB 캐시 원본은 건드리지 않음 — _stage.js createTracker가 대신 해 줌)
 //     };

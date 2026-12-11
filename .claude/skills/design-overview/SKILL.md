@@ -51,7 +51,7 @@ description: >-
     - 밝기·후처리: 블룸 공용 기본 그대로(세기 0.55 · 반경 0.4 · **문턱 0.9**) · 비네트 0.38. 빛나는 주인공 emissive ≈ 0.45 + 1.3 박동(멀리), **가까이(4~6 m)는 0.2 + 0.55**(넘으면 하얀 원반으로 탐) · 가산 스프라이트 불투명도 ≤ 0.5(가까이 ≤ 0.25) · 무대 셰이더는 OutputPass가 ACES 톤 매핑 → 흙·바탕색은 실제보다 어둡게 시작해 스크린샷으로 맞춤. 많은 작은 빛 점(입자·끝 빛)은 0.05 m·불투명도 ≤ 0.5(점 노이즈 금지)
     - 안내 문구 흐름: 착지 = 카드 관람 줄(`months.js` hint) → 인터랙션 중 `ctx.ui.setHint('… (n / N)')` → 끝 `'…습니다. (N / N)'` + **같은 프레임에** `ctx.ui.stamp()`. 이탈(`onExit`) 뒤에는 도장·시점 약속을 무시. 다시 들어오면 처음부터(무대 dispose — 도장은 남음)
     - `ctx.view` 쓰는 법: 이동 중에도 Esc·← → 이탈은 받음(사용자 2026-12-10, `design-camera`) → 무대는 `onExit`에서 시점 약속(then)을 무효로(토큰). 이동은 짧게(≤ 2.8 s)·적게(3월 = 내려가기 1번 + 물러나기 1번) — 이동 중엔 `busy()`라 무대 클릭은 무대가 직접 무시. 매 프레임 `ctx.view(dur 0)` 따라가기는 피함(이동이 끝나지 않아 다른 시점 이동과 겹침)
-    - 성능 표 형식(보고 필수): `python tools/shot/shot.py --perf --months <그 달> <옆 달>` 출력 그대로 `| scene | fps | 최악 ms | draw | tri | geo | tex | cpu ms |` + 누수 줄(`geometries +0, textures +0`). CPU 시뮬은 `ctx.perf.time('mXX')`로 감쌈. 헤드리스 fps는 참고값
+    - 성능 표 형식(보고 필수): `python tools/shot/shot.py --perf --months <그 달> <옆 달>` 출력 그대로 `| scene | fps | 최악 ms | draw | tri | geo | tex | 새 셰이더 | cpu ms |` + spike 줄 + 누수 줄(`geometries +0, textures +0`). CPU 시뮬은 `ctx.perf.time('mXX')`로 감쌈. 헤드리스 fps는 참고값
   - 카메라 = 주인공이 화면 1/3~1/2인 **대표 구도** 하나 + OrbitControls(좁은 각도·거리 제한)
   - 조명 = 키 + 림 + 하늘 반사광, 그림자 맵 1장(무대 크기에 맞춤), 달마다 색보정(후처리 톤). 후처리(블룸 — 빛나는 것만 + 비네트)는 무대 안에서만, 예산 안 — 넣음(사용자 2026-12-09)
 - 범위 밖: 엔딩 Harmonograph 등(도장 8개 = 허브에서 12월 쪽 해가 뜨고 마무리 문구), 사운드
@@ -144,6 +144,8 @@ export async function load(ctx) {      // DROP 시작에 호출, 끝나면 resol
 | 픽셀 비율 | min(devicePixelRatio, 1.5) | 같음 |
 - `ctx.perf`: `?perf`면 화면 구석에 fps·draw call·삼각형·메모리(geometries·textures 수). 무대 진입·이탈을 반복해도 geometries·textures 수가 늘지 않아야 함(누수 검사)
 - `tools/shot` 성능 모드: 무대마다 5초 fps·`renderer.info` 기록 → 보고에 표로. 배치 6 각 wt 보고에 무대 성능 표 필수
+- 배치 8 §2 끊김 찾기: 표의 `새 셰이더` = 창 동안 새로 생긴 프로그램 수, 아래 `spike` 줄 = 25 ms 넘은 프레임마다 `progs`(그 프레임 셰이더 컴파일)·`geo/tex`(첫 업로드)·`render`(그리기 ms)·`cpu`(무대 라벨). progs가 늘면 예열 빠진 재질, 0이면 CPU·GC·GPU 부하
+- 예열 (`stage-host.js` `warm`): 덮개 동안 ① `compileAsync(무대 장면)` ② 무대 `warm?(renderer)` — 장면 밖 재질(12월 RD 패스) ③ `warmDraw` — 숨은 물체를 잠깐 보이게·컬링 끔 → 1×1 타깃에 한 번 그림(그림자 깊이 변형·지오메트리·모프 텍스처 업로드). 빛은 그때 보이는 것만 켬(빛 수가 바뀌면 모든 재질 재컴파일). **빛을 visible로 켜고 끄지 말 것** — 세기 0으로
 
 ## 3. UNRESOLVED
 - 제목 확정(가제 「한해 농사」 — `index.html` `<title>`·입구에 이미 씀), 마감일, 사운드 여부 → `project-state`

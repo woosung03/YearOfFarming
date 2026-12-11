@@ -994,6 +994,8 @@ export const CONFIG = Object.freeze({
       stage: Object.freeze({ calls: 150, triangles: 600000 }),
       worstMs: 33, cpuMs: 2,
     }),
+    spikeMs: 25,            // 배치 8 §2: read 창에서 이보다 긴 프레임을 따로 기록 (셰이더 수·업로드·cpu 라벨과 함께)
+    spikeKeep: 6,           //   느린 순으로 이만큼
   }),
   // 배치 7 wt-d 허브·UI (계획서 §4 d1–d6 · §12-2 확정값). 첫 로딩 시간 제한은 index.html #gate data-timeout (모듈 전에 돌아야 해서)
   hubUi: deepFreeze({

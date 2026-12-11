@@ -64,12 +64,45 @@ export function createStageHost({ renderer, camera, controls, ui, perf, director
       renderer.setRenderTarget(rt);
       const job = renderer.compileAsync(stage.scene, camera);   // compile 자체는 여기서 동기로 끝나고(타깃 조건 반영), 링크 완료만 기다림
       renderer.setRenderTarget(prev);
-      await Promise.race([job, new Promise((r) => setTimeout(r, 4000))]);
+      const extra = stage.warm ? stage.warm(renderer) : null;   // 무대 장면 밖 재질 (12월 RD 패스 등) — 무대가 스스로 예열
+      await Promise.race([Promise.all([job, extra]), new Promise((r) => setTimeout(r, 4000))]);
+      warmDraw(stage, rt);
     } catch (e) {
       console.warn('[stage] warm skipped', e);
     } finally {
       renderer.setRenderTarget(prev);
       rt.dispose();
+    }
+  }
+
+  /**
+   * 배치 8 §2: 숨은 것까지 한 번 그려 둠 (덮개가 가린 동안, 1×1 타깃 — 화면엔 안 나옴).
+   * compileAsync는 숨은 재질도 컴파일하지만 ① 그림자 깊이 재질(모프·인스턴스 변형)은 그림자 패스에서야,
+   * ② 지오메트리·인스턴스·모프 텍스처 업로드는 처음 그릴 때야 일어난다 → 클릭해서 처음 보이는 프레임이 멈칫했다.
+   * 숨은 물체를 잠깐 보이게(+ 화면 밖 컬링 끔) 한 번 그리고 되돌린다. 빛은 지금 보이는 것만 — 빛 수가 바뀌면 프로그램이 달라져서.
+   */
+  function warmDraw(stage, rt) {
+    const scene = stage.scene;
+    const lit = new Set();
+    scene.traverseVisible((o) => { if (o.isLight) lit.add(o); });
+    const shown = [], unculled = [], dark = [];
+    scene.traverse((o) => {
+      if (o.isLight) return;
+      if (!o.visible) { o.visible = true; shown.push(o); }
+      if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.frustumCulled) { o.frustumCulled = false; unculled.push(o); }
+    });
+    scene.traverse((o) => { if (o.isLight && o.visible && !lit.has(o)) { o.visible = false; dark.push(o); } });
+    const prev = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, camera);
+    } catch (e) {
+      console.warn('[stage] warm draw skipped', e);
+    } finally {
+      renderer.setRenderTarget(prev);
+      for (const o of shown) o.visible = false;
+      for (const o of unculled) o.frustumCulled = true;
+      for (const o of dark) o.visible = true;
     }
   }
 

@@ -315,8 +315,8 @@ def run_perf(page, base, months, errors, secs=5.0, cycles=10):
     leak = {"geometries": after["geometries"] - base_mem["geometries"], "textures": after["textures"] - base_mem["textures"]}
 
     b = page.evaluate("window.__yof.config.perf.budget")
-    print("  | scene | fps | 최악 ms | draw | tri | geo | tex | cpu ms |")
-    print("  |---|---|---|---|---|---|---|---|")
+    print("  | scene | fps | 최악 ms | draw | tri | geo | tex | 새 셰이더 | cpu ms |")
+    print("  |---|---|---|---|---|---|---|---|---|")
     for r in rows:
         lim = b["hub"] if r["scene"] == "hub" else b["stage"]   # "mXX act" 줄도 무대 예산
         over = []
@@ -325,10 +325,15 @@ def run_perf(page, base, months, errors, secs=5.0, cycles=10):
         if r["triangles"] > lim["triangles"]:
             over.append("tri")
         cpu = ", ".join(f"{k} {v}" for k, v in r["cpu"].items()) or "-"
-        print(f"  | {r['scene']} | {r['fps']} | {r['worstMs']} | {r['calls']} | {r['triangles']} | {r['geometries']} | {r['textures']} | {cpu} |"
+        print(f"  | {r['scene']} | {r['fps']} | {r['worstMs']} | {r['calls']} | {r['triangles']} | {r['geometries']} | {r['textures']} | {r.get('newPrograms', '-')} | {cpu} |"
               + (f"  ▲ {'/'.join(over)}" if over else ""))
         if over:
             errors.append(f"perf: {r['scene']} over budget ({', '.join(over)})")
+    # 배치 8 §2: 느린 프레임 원인 — progs = 그 프레임에 새로 생긴 셰이더(컴파일), geo/tex = 첫 업로드, render = 그리기 ms, cpu = 무대 라벨
+    for r in rows:
+        for k in r.get("spikes", []):
+            print(f"    spike {r['scene']} @{k['at']}s {k['ms']} ms (render {k['renderMs']}) progs {k['progs']:+d} geo {k['geo']:+d} tex {k['tex']:+d}"
+                  f" draw {k['calls']}" + (f" cpu {k['cpu']}" if k['cpu'] else ""))
     print(f"  leak after {cycles} × enter/leave {months[:2]}: geometries {leak['geometries']:+d}, textures {leak['textures']:+d}"
           f"  (hub geo {base_mem['geometries']} → {after['geometries']}, tex {base_mem['textures']} → {after['textures']})")
     if leak["geometries"] > 0 or leak["textures"] > 0:
