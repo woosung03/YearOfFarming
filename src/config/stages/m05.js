@@ -88,7 +88,27 @@ export default {
     flowers: [0.86, 1], flowerStagger: 0.6,                   // ④ 붉은 꽃이 하나씩 핌 (꽃마다 늦음이 차지하는 몫)
   },
   // 클릭: 광선 ↔ 덩굴 점 거리 (m), 급한 덩굴은 거리 × urgentBias (조금 더 잘 잡힘)
-  cut: { goal: 5, pickR: 0.8, urgentBias: 0.7, tipDur: 1.8, rootDur: 4, respawn: 7 },
+  cut: {
+    goal: 5, pickR: 0.8, urgentBias: 0.7, tipDur: 1.8, rootDur: 4, respawn: 7,   // tipDur·rootDur = 시드는 시간 (배치 8: 떨어진 뒤 rope.*Delay부터)
+    // (배치 8) 끊는 손맛 [초안] — 섬유질: 잘린 자리에서 per개 튐 (GPU 탄도, 풀 pool개를 돌려 씀). 속도 m/s · 수명 s · 길이·폭 m · 돎 rad/s ·
+    //   up = 위로 더함 · spread = 무작위 퍼짐 · stagger = 튀는 시각 흩어짐 (s) · g = 중력. 땅에 닿으면 멈추고 사라짐
+    fibers: {
+      pool: 160, per: 30, speed: [1.4, 3.4], up: 0.45, spread: 0.9, stagger: 0.06, life: [0.55, 1.2],
+      len: [0.05, 0.13], wid: [0.008, 0.016], spin: [5, 16], g: 9.8,
+      colors: ['#A9C46E', '#D6DFA6', '#6E8A3C', '#E8E2BC', '#8FA85A'],
+    },
+    // 잘린 덩굴 = 줄 (verlet). sub = 고정 걸음 (s) · maxSub = 프레임당 상한 걸음 · iters = 길이 맞춤 반복 · damp = 속도 남김 · friction = 땅 미끄럼 줄임
+    //   잘린 쪽: 감긴 점이 잘린 끝부터 peel점/s로 떨어짐 (tipFree점까지 — 그 너머는 감긴 채 시듦) · 뿌리 쪽: 잘린 끝 rootFree점만 처짐
+    //   recoil = 잘린 끝 튕김 (m/s, recoilN점에 걸쳐 줄어듦) + recoilUp · tipDelay·rootDelay = 떨어지는 시간 (그 뒤 시듦)
+    rope: {
+      sub: 1 / 60, maxSub: 3, iters: 4, g: 9.8, damp: 0.99, friction: 0.55,
+      peel: 18, peelJitter: 0.05, tipFree: 14, rootFree: 4,
+      recoil: 2.2, recoilUp: 0.3, recoilN: 5, tipDelay: 1.4, rootDelay: 0.9,
+    },
+  },
+  // (배치 8) 가뭄 땅 아지랑이 [초안]: 화면 아래 band(비율)에서 위로 옅어짐 · amp = 일렁임 px (화면 높이 1080 기준 — 아주 옅게) ·
+  //   wave = [촘촘함 (화면 높이당), 오르는 빠르기, 시간 배] · ② 가뭄 단계(intro.env)와 함께 차오름. on: false = 끔 (패스도 안 그림)
+  haze: { on: true, amp: 1.0, band: 0.34, wave: [9, 0.55, 1] },
   // 덩굴 땅 높이 격자 (land.heightAt 미리 구움 — 시뮬마다 노이즈 안 부름)
   heightGrid: { half: 15, step: 0.25 },
 };

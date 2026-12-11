@@ -22,12 +22,40 @@ import {
 import { ramp, tuftIntro, landCracks, envIntro, landWave } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
 import { glowTexture, createGlowPoints } from './_fx.js';
+import { heatPass } from './m05.js';                     // (배치 8) 열 패스 공용 (5월 아지랑이와 같은 셰이더 — 6월은 화면 가장자리)
 
 export const month = 6;
 
 const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const lerp = (a, b, k) => a + (b - a) * k;
 const ease = (k) => k * k * (3 - 2 * k);
+
+// ---------- (배치 8) tri 줄이기 — _tree.js는 얼어 있어 무대 쪽에서 ----------
+// 잎 뭉치 geometry(잎 한 장 = 정점 8개 · 삼각형 8개, _tree.js LEAF_UV 순서: 0 밑 · 1·2 왼 · 3 끝 · 4·5 오른 · 6·7 가운데 맥)를
+// 삼각형 4개로 다시 묶음 (가운데 맥 0 → 3 접힘은 남김 · 감김 방향 그대로). stride = 잎 몇 장마다 하나 (그림자 대역용)
+const LEAF_LOD = [0, 2, 1, 0, 3, 2, 0, 4, 5, 0, 5, 3];
+function leafLodIndex(THREE, geo, stride = 1) {
+  const nLeaf = geo.attributes.position.count / 8;
+  if (!Number.isInteger(nLeaf)) return null;              // 잎 정점 수가 바뀌었으면 손대지 않음
+  const idx = new Uint32Array(Math.ceil(nLeaf / stride) * LEAF_LOD.length);
+  let k = 0;
+  for (let j = 0; j < nLeaf; j += stride) for (const v of LEAF_LOD) idx[k++] = j * 8 + v;
+  return new THREE.BufferAttribute(idx.subarray(0, k), 1);
+}
+/** 그림자만 드리우는 대역 (층 1 — 장면 카메라는 층 0만 그림 · 그림자 빛 카메라에 층 1을 켬). 원본과 인스턴스 행렬·색을 같이 씀 */
+function shadowProxy(THREE, src, geo, depthMat) {
+  const im = new THREE.InstancedMesh(geo, src.material, src.count);
+  im.instanceMatrix = src.instanceMatrix;
+  if (src.instanceColor) im.instanceColor = src.instanceColor;
+  im.name = `${src.name}_shadow`;
+  im.layers.set(1);
+  im.castShadow = true;
+  im.receiveShadow = false;
+  im.frustumCulled = false;
+  im.raycast = () => {};
+  if (depthMat) im.customDepthMaterial = depthMat;
+  return im;
+}
 
 // 밭 작은 나무 자람 셰이더 = _tree.js fieldGrow* (피드백 1라운드 6월 것을 피드백 2라운드에 4·5·6월 공용으로 옮김)
 
@@ -184,6 +212,8 @@ export async function load(ctx) {
   // 배치 7 a4: 빛도 5월 → 6월 (lights: true — 4·5월과 같게). intro가 착지 때 빛을 5월 값으로 칠해 두므로 한낮 세기(day)는 dry로 6월 값을 계산해 읽음
   const st = buildStage(ctx, { land: { clear: [{ x: 0, z: 0, r: S.clear.r }] }, light: S.light, intro: { dur: IN.dur, crowns: true, lights: true } });
   const { scene, land, lights } = st;
+  const LOD = S.lod;
+  scene.traverse((o) => { if (o.isLight && o.castShadow) o.shadow.camera.layers.enable(1); });   // (배치 8) 그림자 대역 층
   const dome = scene.getObjectByName('stage_sky');
   const DU = dome.material.uniforms;
   // 한낮 하늘 = 이 달 하늘색 (피드백 2라운드: 착지 때 돔은 공용 intro가 5월 색으로 칠해 둠 → 돔에서 읽지 않고 같은 식으로 계산)
@@ -192,6 +222,7 @@ export async function load(ctx) {
   const day = {
     top: dayC.top, mid: dayC.mid, hor: dayC.horizon, below: dayC.horizon.clone(),
     fog: dayC.horizon.clone(), key: dayL.key.intensity, hemi: dayL.hemi.intensity, rim: dayL.rim.intensity,
+    keyCol: dayL.key.color.clone(),
   };
   for (const l of [dayL.hemi, dayL.key, dayL.rim]) l.dispose?.();
   const rocks = scene.getObjectByName('stage_mood_rocks');   // 먼 떠 있는 바위 (빛 안 받는 재질) — 밤엔 하늘색 쪽으로 어둡게
@@ -319,11 +350,27 @@ export async function load(ctx) {
   branches.mesh.frustumCulled = false;
   branches.mesh.raycast = () => {};
   scene.add(branches.mesh);
+  // (배치 8) 잔가지 LOD: 새 가지 중 반지름 < LOD.twig.r = 둘레 LOD.twig.radial · 그림자 없음 (두 번째 InstancedMesh). 칸 번호는 drawBranches(0)에서 다시 매김
+  const twigs = LOD.twig.on ? createBranches(THREE, TC, { capacity: MAXN, material: barkMat, radial: LOD.twig.radial, open: true }) : null;
+  if (twigs) {
+    twigs.mesh.name = 'm06_tree_twigs';
+    twigs.mesh.frustumCulled = false;
+    twigs.mesh.raycast = () => {};
+    twigs.mesh.castShadow = LOD.twig.shadow;
+    scene.add(twigs.mesh);
+  }
+  const slot = new Int32Array(MAXN);                        // ≥ 0 = 굵은 가지 칸 · < 0 = 잔가지 칸 (−1 − k)
+  let nThick = 0, nTwig = 0;
+  function assignSlots() {
+    nThick = 0; nTwig = 0;
+    for (let i = 0; i < n; i++) slot[i] = twigs && i >= nBase && rad[i] < LOD.twig.r ? -1 - nTwig++ : nThick++;
+  }
   const seg = { a: [0, 0, 0], b: [0, 0, 0], r: 0 };
   const grownK = (i) => (born[i] < 0 ? 1 : clamp01((clock - born[i]) * SC.rate));
+  const putSeg = (i) => (slot[i] >= 0 ? branches.writeAt(slot[i], seg) : twigs.writeAt(-1 - slot[i], seg));
   function writeBranch(i) {
     const p = parent[i];
-    if (p < 0) { seg.a[0] = px[i]; seg.a[1] = py[i]; seg.a[2] = pz[i]; seg.b[0] = px[i]; seg.b[1] = py[i] + 1e-4; seg.b[2] = pz[i]; seg.r = 0; branches.writeAt(i, seg); return; }
+    if (p < 0) { seg.a[0] = px[i]; seg.a[1] = py[i]; seg.a[2] = pz[i]; seg.b[0] = px[i]; seg.b[1] = py[i] + 1e-4; seg.b[2] = pz[i]; seg.r = 0; putSeg(i); return; }
     const f = grownK(i);
     seg.a[0] = px[p]; seg.a[1] = py[p]; seg.a[2] = pz[p];
     // 끝을 반지름만큼 늘려 꺾인 곳 틈을 덮음
@@ -332,11 +379,13 @@ export async function load(ctx) {
     const ext = (L * f + rad[i] * 0.5 * f) / L;
     seg.b[0] = px[p] + dx * ext; seg.b[1] = py[p] + dy * ext; seg.b[2] = pz[p] + dz * ext;
     seg.r = rad[i] * (f < 1 ? 0.4 + 0.6 * f : 1);
-    branches.writeAt(i, seg);
+    putSeg(i);
   }
   function drawBranches(from) {
+    if (from === 0) assignSlots();
     for (let i = from; i < n; i++) writeBranch(i);
-    branches.commit(n);
+    branches.commit(nThick);
+    twigs?.commit(nTwig);
   }
 
   // ---------- 잎 뭉치: 처음 나무(고정) + 새 가지 끝(끝 수 ≤ maxTips) ----------
@@ -351,6 +400,19 @@ export async function load(ctx) {
   clumps.receiveShadow = true;
   clumps.raycast = () => {};
   scene.add(clumps);
+  // (배치 8) 주인공 뭉치 그림자 = 잎 stride장마다 하나 · 4 tri (64 → 16 tri)
+  let clumpShadow = null;
+  if (LOD.clumpShadow.on) {
+    const sg = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(clumpGeo.attributes)) sg.setAttribute(k, a);
+    const li = leafLodIndex(THREE, clumpGeo, LOD.clumpShadow.stride);
+    if (li) {
+      sg.setIndex(li);
+      clumpShadow = shadowProxy(THREE, clumps, sg, null);
+      clumps.castShadow = false;
+      scene.add(clumpShadow);
+    }
+  }
   const fresh = new THREE.Color(TC.leaf.fresh), dry = new THREE.Color(TC.leaf.dry);
   const _col = new THREE.Color();
   // 뭉치마다 고정 무작위 (자리·회전·크기·색): 처음 나무 = 자리 표, 새 가지 = 마디 번호 해시
@@ -427,9 +489,15 @@ export async function load(ctx) {
       const r0 = new Map(treeAt(skel, { ...tOpt, age: FT.age[0] }).map((sg) => [sg.i, sg.r]));
       const rr = (r) => Math.max(FT.minR, r);
       const barkGeo = mergeBranches(THREE, fsegs, {
-        radial: (sg) => (sg.depth >= 3 ? FT.twigRadial : FT.radial), minR: FT.minR, extend: FT.extend,
+        radial: (sg) => (FT.radialDepth ? FT.radialDepth[Math.min(sg.depth, FT.radialDepth.length - 1)] : (sg.depth >= 3 ? FT.twigRadial : FT.radial)),   // (배치 8) 깊이마다
+        minR: FT.minR, extend: FT.extend,
         grow: (sg) => [skel.segs[sg.i].born, skel.segs[sg.i].dur, Math.min(1, rr(r0.get(sg.i) ?? 0) / rr(sg.r))],
       });
+      // (배치 8) 그림자 대역 가지: 깊이 FT.shadow.barkDepth까지 · 둘레 FT.shadow.radial (가는 가지 그림자는 잎 그림자에 묻힘)
+      const barkShGeo = FT.shadow.on ? mergeBranches(THREE, fsegs.filter((sg) => sg.depth <= FT.shadow.barkDepth), {
+        radial: FT.shadow.radial, minR: FT.minR, extend: FT.extend,
+        grow: (sg) => [skel.segs[sg.i].born, skel.segs[sg.i].dur, Math.min(1, rr(r0.get(sg.i) ?? 0) / rr(sg.r))],
+      }) : null;
       // 잎 뭉치: 처음부터 = 깊이 2 가지 끝 + 깊이 2 마디 일부 (고정) · 자람 = 깊이 3 가지마다 끝을 따라 (마디 사슬 3개)
       const isLast = (sg) => !fsegs.some((o) => o.depth === sg.depth && skel.segs[o.i].parent === sg.i);
       const bySkel = new Map(fsegs.map((sg) => [sg.i, sg]));
@@ -473,6 +541,15 @@ export async function load(ctx) {
       const fClumpGeo = leafClumpGeometry(THREE, { leaves: FC.leaves, cols: 4, rows: 2, fold: CL.fold, seed: 63 });
       const leafGeo = mergeClumps(THREE, fClumpGeo, items);
       fClumpGeo.dispose();
+      // (배치 8) 잎 한 장 8 → 4 tri · 그림자 대역 = 잎 stride장마다 하나 (같은 정점 · 다른 index)
+      let leafShGeo = null;
+      if (FT.leafLod) { const li = leafLodIndex(THREE, leafGeo); if (li) leafGeo.setIndex(li); }
+      if (FT.shadow.on) {
+        leafShGeo = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(leafGeo.attributes)) leafShGeo.setAttribute(k, a);
+        const li = leafLodIndex(THREE, leafGeo, FT.shadow.leafStride);
+        if (li) leafShGeo.setIndex(li); else leafShGeo = null;
+      }
       FU.uFTintLum.value = (lumSum / Math.max(1, items.length)) * IN.leaves.ao;
       FU.uFTintSpread.value = IN.leaves.fieldSpread;        // (피드백 3라운드) 그루마다 차례로 초록
       const lagA = new Float32Array(NF);
@@ -492,6 +569,8 @@ export async function load(ctx) {
       const lag = () => new THREE.InstancedBufferAttribute(lagA.slice(), 1);
       barkGeo.setAttribute('aLag', lag());
       leafGeo.setAttribute('aLag', lag());
+      barkShGeo?.setAttribute('aLag', lag());
+      leafShGeo?.setAttribute('aLag', leafGeo.getAttribute('aLag'));
       const barkM = fieldGrowMaterial(barkMaterial(THREE, TC, 'fresh'), FU, 'bark', 'm06_field');
       fBarkMat = barkM;
       const leafM = fieldGrowMaterial(new THREE.MeshStandardMaterial({
@@ -540,6 +619,11 @@ export async function load(ctx) {
         im.instanceMatrix.needsUpdate = true;
         im.instanceColor.needsUpdate = true;
         scene.add(im);
+        const shGeo = kind === 'bark' ? barkShGeo : leafShGeo;   // (배치 8) 그림자는 대역이 (같은 깊이 재질)
+        if (shGeo) {
+          im.castShadow = false;
+          scene.add(shadowProxy(THREE, im, shGeo, im.customDepthMaterial));
+        }
       }
     }
   }
@@ -591,19 +675,35 @@ export async function load(ctx) {
   }
 
   // ---------- 하늘: 열기(하얗게) · 짧은 밤 ----------
+  // (배치 8) 열 단계가 읽히게: 하늘·안개·해 빛이 하얗게(heatSky.weight) + 따뜻한 색 쪽으로(warm*) · 화면 가장자리 열 아지랑이·따뜻한 가장자리.
+  //   HS.stepped = 열기를 단계(steps 문턱)로 끊어 단계마다 stepDur s에 차오름 (★ — 끄면 열기 그대로 매끈하게)
+  const HS = S.heatSky, NE = NT.enter;
+  const warmTop = new THREE.Color(HS.warmTop), warmHor = new THREE.Color(HS.warmHor), warmKey = new THREE.Color(HS.warmKey);
+  const heatFx = heatPass(THREE, st, { band: [2, HS.edge.band[0], HS.edge.band[1]], wave: HS.edge.wave, tint: HS.edge.tint });
+  let heatVis = 0, nightT = -1;
+  /** 열기 0..1 → 보이는 단계 목표 (stepped: 넘은 문턱 수 / 문턱 수) */
+  const heatGoal = (h) => (HS.stepped ? HS.steps.filter((x) => h >= x).length / HS.steps.length : h);
+  /** 짧은 밤 들어갈 때 암전 (NE.in s에 dip까지 → hold → NE.out s에 풀림 — 하늘은 그 아래에서 NE.fall s에 밤으로) */
+  function nightDip(t) {
+    if (t < 0) return 0;
+    if (t < NE.in) return NE.dip * ease(t / NE.in);
+    if (t < NE.in + NE.hold) return NE.dip;
+    return NE.dip * (1 - ease(clamp01((t - NE.in - NE.hold) / NE.out)));
+  }
   function applySky(heatK, nightK) {
     let w = 0, dawn = 0;
     if (nightK >= 0) {
-      const fall = ease(clamp01(nightK / 0.22));
+      const fall = nightT >= 0 ? ease(clamp01(nightT / NE.fall)) : ease(clamp01(nightK / 0.22));   // (배치 8) 초 단위 (암전 아래에서)
       dawn = ease(clamp01((nightK - 0.45) / 0.3));
       const back = ease(clamp01((nightK - 0.78) / 0.22));
       w = fall * (1 - back);
     }
-    const hw = S.heatSky.weight * heatK;
-    const set = (u, dc, nc, dwc) => { u.value.copy(dc).lerp(white, hw).lerp(_col.copy(nc).lerp(dwc, dawn), w); };
-    set(DU.uTop, day.top, nTop, dTop);
-    set(DU.uMid, day.mid, nMid, dMid);
-    set(DU.uHor, day.hor, nHor, dHor);
+    const hw = S.heatSky.weight * heatK, hc = HS.warm * heatK;
+    const set = (u, dc, nc, dwc, wc) => { u.value.copy(dc).lerp(white, hw).lerp(wc, hc).lerp(_col.copy(nc).lerp(dwc, dawn), w); };
+    set(DU.uTop, day.top, nTop, dTop, warmTop);
+    set(DU.uMid, day.mid, nMid, dMid, _wm.copy(warmTop).lerp(warmHor, 0.5));
+    set(DU.uHor, day.hor, nHor, dHor, warmHor);
+    lights.key.color.copy(day.keyCol).lerp(warmKey, HS.warmKeyK * heatK);
     DU.uBelow.value.copy(DU.uHor.value);
     scene.fog.color.copy(DU.uHor.value);
     scene.background.copy(DU.uHor.value);
@@ -615,6 +715,8 @@ export async function load(ctx) {
     AP.uniforms.uK.value = lerp(A.day, A.day * A.nightK, w);
     AP.uniforms.uColor.value.set(A.color).lerp(_col.set(A.night), w);
   }
+
+  const _wm = new THREE.Color();
 
   // ---------- 물러나는 카메라 ----------
   const tanH = Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
@@ -655,6 +757,7 @@ export async function load(ctx) {
   function startNight() {
     release();
     night = S.nightDur;
+    nightT = 0;                                             // (배치 8) 암전 리듬 시계
     hint();
   }
   const _a = new THREE.Vector3(), _b = new THREE.Vector3();
@@ -869,7 +972,15 @@ export async function load(ctx) {
         heat = Math.max(0, heat - dt / S.coolTime);
         skyDirty = true;
       }
-      if (skyDirty) applySky(heat, nightK);
+      // (배치 8) 보이는 열 단계: 목표 쪽으로 stepDur s에 차오름 (내려갈 땐 coolTime 따라 천천히)
+      const hg = heatGoal(heat);
+      const hv0 = heatVis;
+      heatVis = hg > heatVis ? Math.min(hg, heatVis + dt / HS.stepDur) : Math.max(hg, heatVis - dt / Math.max(0.3, HS.stepDur * 2));
+      if (heatVis !== hv0) skyDirty = true;
+      if (nightT >= 0) { nightT += dt; if (nightT > NE.in + NE.hold + NE.out) nightT = -1; }
+      if (skyDirty) applySky(heatVis, nightK);
+      heatFx.update(t, ctx.renderer);
+      heatFx.set({ edge: HS.edge.amp * heatVis, tintK: HS.edge.tintK * heatVis, dip: nightDip(nightT) });
 
       let grew = false;
       if (rate > 0) {
@@ -913,8 +1024,10 @@ export async function load(ctx) {
       fieldGrow += (clamp01(commits / S.goal) - fieldGrow) * (1 - Math.exp(-FT.follow * dt));
       FU.uFGrow.value = fieldGrow;
       FU.uFDroop.value = droop;
+      if (clumpShadow) clumpShadow.count = clumps.count;    // (배치 8) 그림자 대역 = 같은 수
       end();
     },
+    warm: (r) => heatFx.warm(r),                            // (배치 8) 열 패스 재질 예열 (장면 밖)
     onEnter() { intro.start(); },
     onExit() {
       alive = false;            // 이탈: 도장·시점 약속 무시 (궤도·시점은 main이 되돌림)

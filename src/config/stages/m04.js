@@ -60,7 +60,23 @@ export default {
   //   dur s · rise = 차오르는 몫 · glow = 밝기 더함(0..1) · spread = 드러남 반경 배 더함 · halo = 빛 스프라이트 크기 배 더함
   stampFx: { dur: 2.6, rise: 0.25, glow: 0.45, spread: 0.7, halo: 1.4 },
   // 드러남 (잎·가지·땅·벌레 공통 uniform): 등불 밝기 l → 반경 radius × l^0.6, 세기 l. 밖은 채도 빼고 조금 어둡게 (검은 실루엣 금지)
-  reveal: { radius: 5.2, desat: 0.5, dim: 0.9, warm: '#FFC277', gain: 0.18, holeK: 0.3 },
+  // (배치 8) 드러남 다듬기 [초안]:
+  //   edge = [안쪽 다 드러남 끝, 꼬리] (반경 비율) — 1 − smoothstep(edge[0], 1 + edge[1], d / R). 배치 7 = [0.35, 0] (R에서 뚝)
+  //   bleed = 빛 바로 밖 따뜻한 번짐: r = 꼬리 너머 더 번지는 몫 (반경 비율) · warm = 색 곱(mul) 세기 · relief = 채도 덜 빠짐 몫 · mul = RGB 곱
+  //   holeSoft = 구멍이 드러남 holeK → holeK + holeSoft 사이에서 가운데부터 커짐 (0 = 배치 7처럼 뚝)
+  //   rim = 벌레 길 가장자리 깊이: r = 번짐 반경 (마스크 px) · k = 둘레 어둡게 · shadow = 한쪽(잎 위쪽) 안쪽 그림자 거리 (px) · shadowK = 그 세기
+  //   bugShow = 벌레가 보이는 드러남 [시작, 다 보임] (크기로 서서히 — 배치 7 = 0.18에서 뚝)
+  reveal: {
+    radius: 5.2, desat: 0.5, dim: 0.9, warm: '#FFC277', gain: 0.18, holeK: 0.3,
+    edge: [0.35, 0.25], holeSoft: 0.25,
+    bleed: { r: 0.3, warm: 0.4, relief: 0.45, mul: [1.12, 1.0, 0.8] },
+    rim: { r: 2.5, k: 0.42, shadow: 1.6, shadowK: 0.3 },
+    bugShow: [0.08, 0.3],
+  },
+  // (배치 8) 마른 잎 뭉치 바람 [초안] — 정점 셰이더 (m04.js windVert). 뭉치마다 위상 = 자리 해시 (밭 나무는 + 템플릿 안 뭉치 자리)
+  //   amp = 큰 흔들림 (m, 월드) · flutter = 잎 떨림 (m) · speed = 시간 배 · field = 밭 작은 나무 세기 배 · dir = 바람 방향 (월드, 정규화함)
+  //   땅에 떨어진 뭉치는 안 흔들림. 벌레도 달린 뭉치의 큰 흔들림을 따라감 (CPU 같은 식)
+  wind: { amp: 0.045, flutter: 0.012, speed: 1.3, field: 0.6, dir: [1, 0, 0.35] },
   // 밭 작은 나무 (피드백 1라운드, 사용자 2026-12-10 "3월처럼 밭 이랑 새싹 자리에도 그 달 주인공"): 이랑 꼭대기에 작은 기운 나무 수십 그루 —
   //   같은 한 그루 골격(oneTree)을 줄인 템플릿 하나(InstancedMesh 가지 1 + 잎 뭉치 1). 재질 = 주인공 가지·잎 재질 공유 → 등불 빛이 닿으면 함께 드러남.
   //   자리 = _tree.js fieldSpots (시드 고정 · 주인공 둘레 rMin 안 비움 · 대표 구도 카메라 → 주인공 사이 부채꼴 비움). 템플릿 단위 = 배율 1 (키 ≈ 7.7 m)

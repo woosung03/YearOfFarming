@@ -1,6 +1,7 @@
 // 3월 무대 효과 부품 (stages/m03.js 전용 — 배치 6). 만든 것은 전부 무대 scene 안에 들어가 buildStage dispose가 해제한다.
 //   strataColor(THREE, F, d, out)      → 깊이 d(m)의 흙 층 색 (구덩이 옆 벽·바닥 tint = 벽 단면 셰이더와 같은 층 경계)
-//   soilFaceMaterial(THREE, F, ghostN) → 벽 단면 ShaderMaterial (조명 없는 가짜 빛: 층·알갱이·습기·돌·씨앗 빛 번짐·빛 고리 · 배치 7 유령 뿌리 선분 ghostN개)
+//   soilFaceMaterial(THREE, F, ghostN, wetN) → 벽 단면 ShaderMaterial (조명 없는 가짜 빛: 층·알갱이·습기·돌·씨앗 빛 번짐·빛 고리 · 배치 7 유령 뿌리 선분 ghostN개
+//                                        · 배치 8 물기 번짐 점 wetN개 ≤ 16 — 뿌리 끝 둘레 젖은 색)
 //   createRain(THREE, R)               → { mesh, uniforms }  봄비 = GPU 선분 (정점 셰이더가 떨어뜨림, CPU 0)
 //   (glowTexture · createGlowPoints = stages/_fx.js — 4·6월도 씀, 배치 7 a2)
 import * as THREE_NS from 'three';
@@ -25,17 +26,22 @@ export function strataColor(THREE, F, d, out) {
  * 벽 단면: 무대 좌표 세로 판(앞면 +Z). 정점 속성 aTop = 그 열의 지면 높이 → 깊이 = aTop − y.
  * 조명을 받지 않는 가짜 빛(위가 조금 밝음) — 단면이 키 빛(왼쪽 뒤)의 그늘 쪽이라 조명을 받으면 검어짐.
  */
-export function soilFaceMaterial(THREE, F, ghostN = 0) {
+export function soilFaceMaterial(THREE, F, ghostN = 0, wetN = 1) {
   const col = (c) => new THREE.Color(c);
   const n = Math.max(1, ghostN);
+  const wn = Math.min(16, Math.max(1, wetN));
   return new THREE.ShaderMaterial({
     name: 'm03_face',
-    defines: { GHOST_N: n },
+    defines: { GHOST_N: n, WET_N: wn },
     uniforms: {
       // (배치 7 a1) 유령 뿌리: 심기 전 벽 안 희미한 빛 줄 — 선분 GHOST_N개 (xy a, xy b · 무대 좌표), 세기(≤ 0.25)·반폭(m)·흐름 시간
       uGhostSeg: { value: Array.from({ length: n }, () => new THREE.Vector4(1e3, 1e3, 1e3, 1e3)) },
       uGhost: { value: 0 }, uGhostW: { value: 0.04 }, uGhostT: { value: 0 }, uGhostWave: { value: 6 },
       uGhostColor: { value: col(F.glowColor) },
+      // (배치 8) 물기 번짐: 점 WET_N개 (x, y 무대 좌표 · 반지름 m · 세기 0..1) + 씨앗 둘레 젖은 자국 (반지름 · 세기) — 흙이 어둡고 살짝 푸르게
+      uWetPts: { value: Array.from({ length: wn }, () => new THREE.Vector4(1e3, 1e3, 0.1, 0)) },
+      uWetSeed: { value: new THREE.Vector2(0, 0) }, uWetDark: { value: 0.6 }, uWetTint: { value: new THREE.Vector3(0.92, 0.97, 1.08) },
+      uWetNoise: { value: 0.3 }, uWetEdge: { value: 0.5 }, uWetRim: { value: 0.15 },
       uS0: { value: col(F.strata[0]) }, uS1: { value: col(F.strata[1]) },
       uS2: { value: col(F.strata[2]) }, uS3: { value: col(F.strata[3]) },
       uBands: { value: new THREE.Vector4(F.bands[0], F.bands[1], F.bands[2], F.soft) },
@@ -59,6 +65,7 @@ export function soilFaceMaterial(THREE, F, ghostN = 0) {
       uniform vec2 uSeed;
       uniform vec4 uGhostSeg[GHOST_N];
       uniform float uGhost, uGhostW, uGhostT, uGhostWave; uniform vec3 uGhostColor;
+      uniform vec4 uWetPts[WET_N]; uniform vec2 uWetSeed; uniform float uWetDark, uWetNoise, uWetEdge, uWetRim; uniform vec3 uWetTint;
       varying vec2 vP; varying float vTop;
       float segDist(vec2 p, vec4 s) {
         vec2 ba = s.zw - s.xy;
@@ -102,6 +109,24 @@ export function soilFaceMaterial(THREE, F, ghostN = 0) {
         float stone = keep * (1.0 - smoothstep(rs * rs * 0.7, rs * rs, best));
         vec3 sc = uStone * (0.75 + 0.35 * h21(bestId)) * (1.0 - 0.35 * smoothstep(0.0, rs * rs, best));
         c = mix(c, sc, stone);
+        // (배치 8) 물기 번짐: 뿌리 끝 둘레 + 씨앗 둘레가 젖어 어둡고 살짝 푸름. 가장자리는 노이즈로 들쭉날쭉, 젖은 앞머리는 조금 더 짙음
+        {
+          float nz = fbm(vP * 3.1 + 21.0) - 0.5;
+          float wet = 0.0;
+          for (int i = 0; i < WET_N; i++) {
+            vec4 w = uWetPts[i];
+            if (w.w < 0.002) continue;
+            float dd = length(vP - w.xy) / max(w.z, 1e-3) + nz * uWetNoise;
+            wet = max(wet, w.w * (1.0 - smoothstep(uWetEdge, 1.0, dd)));
+          }
+          if (uWetSeed.y > 0.002) {
+            float dd = length((vP - uSeed) * vec2(0.85, 1.0)) / max(uWetSeed.x, 1e-3) + nz * uWetNoise;
+            wet = max(wet, uWetSeed.y * (1.0 - smoothstep(uWetEdge, 1.0, dd)));
+          }
+          float front = wet * (1.0 - wet) * 4.0;                // 젖은 경계 (번지는 앞머리)
+          c = mix(c, c * uWetDark * uWetTint, wet);
+          c *= 1.0 - uWetRim * front;
+        }
         // 지면 선: 맨 위 몇 cm는 부슬부슬 어두운 겉흙
         c *= 1.0 - 0.4 * smoothstep(0.07, 0.0, dTop - 0.03 * vnoise(vec2(vP.x * 11.0, 0.0)));
         // 가짜 빛: 위가 조금 밝음

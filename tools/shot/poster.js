@@ -25,6 +25,8 @@
   const R = {
     async 3(shot) {
       await land(3);
+      await Y().advance(0.5);                                   // 배치 8: 심기 전 (큰 공중 씨앗 · 벽 안 유령 뿌리)
+      await shot('hover');
       click(3, [0, 0, -2.5]);                                   // 가운데 이랑에 심기 (seed.ridges)
       await Y().until(() => P(3).growP >= 2.5, { max: 40 });    // 3세대 무렵
       await shot('mid');

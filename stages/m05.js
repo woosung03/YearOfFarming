@@ -19,6 +19,7 @@ import {
 } from './_tree.js';
 import { ramp, tuftIntro, landCracks, envIntro } from './_intro1.js';
 import { mulberry32, createNoise } from '../src/algo/noise.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 export const month = 5;
 
@@ -26,6 +27,137 @@ const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const lerp = (a, b, k) => a + (b - a) * k;
 const easeOut = (k) => 1 - (1 - k) ** 3;
 const ease = (k) => k * k * (3 - 2 * k);
+
+// ---------- (배치 8) 열 아지랑이 패스 — 5월 가뭄 땅(화면 아래 1/3) · 6월 화면 가장자리 열기 공용 ----------
+// _stage.js createPost는 얼어 있어서 무대 쪽에서 st.post.composer에 끼움 (블룸 바로 앞 = 장면 HDR 위에서 굴절 → 블룸·비네트·색보정은 그 뒤).
+// 장면 안 물체로는 화면 굴절이 안 됨(장면 복사 텍스처 필요) → 패스 하나. composer.dispose가 패스까지 정리 (st.post.dispose).
+// 세기 0이면 pass.enabled = false (그리기 0). 예열 = 무대 warm(renderer)에서 패스 재질을 HalfFloat 타깃에 compileAsync (m12 warmPasses와 같은 식)
+const HeatShader = {
+  name: 'YofHeat',
+  uniforms: {
+    tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: null },
+    uAmp: { value: null },        // x = 아래 띠 세기 (px, 화면 높이 1080 기준) · y = 가장자리 세기 (px)
+    uBand: { value: null },       // x = 아래 띠 높이 (화면 비율) · y = 가장자리 시작 · z = 가장자리 다 참 (가운데에서 거리, 0..1.41)
+    uWave: { value: null },       // x = 노이즈 촘촘함 (화면 높이당) · y = 오르는 빠르기 · z = 시간 배
+    uTint: { value: null }, uTintK: { value: 0 }, uDip: { value: 0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse; uniform float uTime, uTintK, uDip; uniform vec2 uRes, uAmp; uniform vec3 uBand, uWave, uTint;
+    varying vec2 vUv;
+    float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vn(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+    }
+    void main() {
+      float asp = uRes.x / max(uRes.y, 1.0);
+      float bottom = 1.0 - smoothstep(0.0, uBand.x, vUv.y);
+      bottom *= bottom;
+      float edge = smoothstep(uBand.y, uBand.z, length((vUv - 0.5) * vec2(2.0, 2.0)));
+      float px = (uAmp.x * bottom + uAmp.y * edge) * uRes.y / 1080.0;
+      vec2 uv = vUv;
+      if (px > 0.01) {
+        float t = uTime * uWave.z;
+        vec2 p = vec2(vUv.x * asp, vUv.y) * uWave.x + vec2(0.0, -t * uWave.y);
+        float n1 = vn(p) - 0.5, n2 = vn(p * 1.9 + vec2(17.3, -t * uWave.y * 0.7)) - 0.5;
+        vec2 off = vec2(n1 + 0.5 * n2, 0.35 * (n2 - 0.5 * n1)) * 2.0;     // 옆으로 일렁임이 크고 위아래는 조금
+        uv += off * px / uRes;
+      }
+      vec4 c = texture2D(tDiffuse, uv);
+      c.rgb = mix(c.rgb, c.rgb * uTint, uTintK * edge);
+      c.rgb *= 1.0 - uDip;
+      gl_FragColor = c;
+    }`,
+};
+
+/**
+ * 열 패스를 st.post.composer의 블룸 앞에 끼움. returns { pass, set(o), update(time, renderer), warm(renderer) }.
+ * set({ bottom, edge (px), band: [아래 높이, 가장자리 시작, 끝], wave: [촘촘, 오름, 시간 배], tint: [r,g,b], tintK, dip })
+ */
+export function heatPass(THREE, st, o = {}) {
+  const pass = new ShaderPass(HeatShader);
+  const U = pass.uniforms;
+  U.uRes.value = new THREE.Vector2(1, 1);
+  U.uAmp.value = new THREE.Vector2(0, 0);
+  U.uBand.value = new THREE.Vector3(...(o.band ?? [0.34, 0.55, 1.2]));
+  U.uWave.value = new THREE.Vector3(...(o.wave ?? [7, 0.5, 1]));
+  U.uTint.value = new THREE.Vector3(...(o.tint ?? [1, 1, 1]));
+  const comp = st.post.composer;
+  const at = comp.passes.indexOf(st.post.bloom);
+  comp.insertPass(pass, at < 0 ? comp.passes.length - 1 : at);
+  pass.enabled = false;
+  const dbs = new THREE.Vector2();
+  return {
+    pass,
+    set({ bottom = U.uAmp.value.x, edge = U.uAmp.value.y, tintK = U.uTintK.value, dip = U.uDip.value } = {}) {
+      U.uAmp.value.set(bottom, edge);
+      U.uTintK.value = tintK;
+      U.uDip.value = dip;
+      pass.enabled = bottom > 1e-3 || edge > 1e-3 || tintK > 1e-3 || dip > 1e-3;
+    },
+    update(time, renderer) {
+      U.uTime.value = time;
+      renderer.getDrawingBufferSize(dbs);
+      U.uRes.value.copy(dbs);
+    },
+    warm(r) {
+      if (!r.compileAsync) return null;
+      const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pass.material);
+      quad.frustumCulled = false;
+      sc.add(quad);
+      const prev = r.getRenderTarget();
+      r.setRenderTarget(comp.renderTarget2);
+      const job = r.compileAsync(sc, cam);
+      r.setRenderTarget(prev);
+      return Promise.resolve(job).finally(() => quad.geometry.dispose());
+    },
+  };
+}
+
+// ---------- (배치 8) 덩굴 끊김 섬유질 — GPU 탄도 (풀 하나, 착지 때 장면에 붙임 · 늘 보임 — 죽은 조각은 크기 0) ----------
+const FIBER_VERT = /* glsl */`
+  attribute vec3 aStart, aVel, aAxis; attribute vec4 aLife;  // aLife: 태어난 시각 · 수명 · 길이 · 폭
+  attribute vec3 aColor; attribute vec2 aSpin;              // aSpin: 돎 빠르기 · 땅 높이
+  uniform float uT, uG;
+  varying vec3 vCol; varying float vA;
+  #include <common>
+  #include <fog_pars_vertex>
+  vec3 rot(vec3 v, vec3 k, float a) { return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a)); }
+  void main() {
+    float age = uT - aLife.x;
+    float alive = step(0.0, age) * step(age, aLife.y);
+    // 땅에 닿는 시각 (y0 + vy t − g t²/2 = 땅) 뒤로는 멈춤
+    float dy = aStart.y - aSpin.y;
+    float tl = (aVel.y + sqrt(max(aVel.y * aVel.y + 2.0 * uG * max(dy, 0.0), 0.0))) / uG;
+    float ta = min(max(age, 0.0), tl);
+    vec3 p0 = aStart + aVel * ta - vec3(0.0, 0.5 * uG * ta * ta, 0.0);
+    vec3 dir = normalize(rot(normalize(aVel + vec3(1e-4)), normalize(aAxis), aSpin.x * ta));
+    float fade = 1.0 - smoothstep(0.65, 1.0, age / aLife.y);
+    vec3 wp = p0 + dir * (position.y * aLife.z);
+    vec4 mv = viewMatrix * vec4(wp, 1.0);
+    vec3 vd = (viewMatrix * vec4(dir, 0.0)).xyz;
+    vec2 side = normalize(vec2(-vd.y, vd.x) + vec2(1e-5, 0.0));
+    mv.xy += side * position.x * aLife.w * fade * alive;
+    gl_Position = projectionMatrix * mv;
+    vCol = aColor; vA = fade;
+    vec4 mvPosition = mv;
+    #include <fog_vertex>
+    if (alive < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // 죽은 조각 = 화면 밖 (잘림)
+  }`;
+const FIBER_FRAG = /* glsl */`
+  varying vec3 vCol; varying float vA;
+  #include <common>
+  #include <fog_pars_fragment>
+  void main() {
+    gl_FragColor = vec4(vCol, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+  }`;
 
 /** 붉은 꽃: 컵 모양 꽃잎 5장(안쪽 짙게 → 끝 밝게) + 노란 가운데. 지름 ≈ 1.04 (scale = 지름 / 1.04), 위 = +Y */
 function flowerGeometry(THREE, F) {
@@ -546,7 +678,7 @@ export async function load(ctx) {
       emit(v.nodes, { shake: v.shakeT >= 0 ? 1 - v.shakeT / V.shake.dur : 0, tint: v.tint, upTo: vineShow(v), bury: true }, t);
     }
     for (const pc of pieces) {
-      const k = clamp01(pc.t / pc.dur);
+      const k = clamp01((pc.t - (pc.delay ?? 0)) / (pc.dur - (pc.delay ?? 0)));   // (배치 8) 떨어진 뒤부터 시듦
       emit(pc.nodes, { wither: k, tint: pc.tint, sink: k * k * vr * 2.5 }, t);
     }
     tubes.commit(nSeg);
@@ -680,6 +812,163 @@ export async function load(ctx) {
   }
   applyIntro(0);
 
+  // ---------- (배치 8) 끊는 손맛: 섬유질 튐 + 잘린 덩굴이 처지고 떨어짐 ----------
+  const FB = CUT.fibers, RP = CUT.rope;
+  const fiber = (() => {
+    const N = FB.pool;
+    const g = new THREE.InstancedBufferGeometry();
+    const base = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    g.index = base.index;
+    g.setAttribute('position', base.getAttribute('position'));
+    const A = {
+      aStart: new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3),
+      aVel: new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3),
+      aAxis: new THREE.InstancedBufferAttribute(new Float32Array(N * 3).fill(1), 3),
+      aLife: new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4),
+      aColor: new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3),
+      aSpin: new THREE.InstancedBufferAttribute(new Float32Array(N * 2), 2),
+    };
+    for (let k = 0; k < N; k++) A.aLife.array[k * 4] = -1e4;           // 처음엔 다 죽음
+    for (const [n, a] of Object.entries(A)) { a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); }
+    g.instanceCount = N;
+    const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 }, uG: { value: FB.g } }]);
+    const mat = new THREE.ShaderMaterial({
+      name: 'm05_fibers', uniforms: U, vertexShader: FIBER_VERT, fragmentShader: FIBER_FRAG, fog: true, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.name = 'm05_fibers';
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {};
+    scene.add(mesh);
+    const cols = FB.colors.map((c) => new THREE.Color(c));
+    const frand = mulberry32(5151);
+    let head = 0, clock = 0;
+    const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _o = new THREE.Vector3(), _v = new THREE.Vector3();
+    return {
+      mesh,
+      /** 끊긴 자리 p, 덩굴 방향 t(정규화), 바깥 방향 o(줄기에서 바깥, 땅이면 위) */
+      burst(p, t, o) {
+        const gy = groundY(p.x, p.z);
+        for (let k = 0; k < FB.per; k++) {
+          const i = head; head = (head + 1) % N;
+          // 방향 = 바깥 + 위 + 덩굴 양 끝 쪽으로 퍼짐 (잘린 두 끝에서 튐)
+          _v.copy(o).multiplyScalar(0.7 + frand() * 0.6)
+            .addScaledVector(t, (frand() < 0.5 ? -1 : 1) * (0.3 + frand() * 0.9))
+            .add(_a.set(frand() - 0.5, frand() - 0.5, frand() - 0.5).multiplyScalar(FB.spread));
+          _v.y += FB.up;
+          _v.normalize().multiplyScalar(lerp(FB.speed[0], FB.speed[1], frand()));
+          _b.set(frand() - 0.5, frand() - 0.5, frand() - 0.5).normalize();
+          A.aStart.setXYZ(i, p.x + (frand() - 0.5) * vr * 0.6, p.y + (frand() - 0.5) * vr * 0.6, p.z + (frand() - 0.5) * vr * 0.6);
+          A.aVel.setXYZ(i, _v.x, _v.y, _v.z);
+          A.aAxis.setXYZ(i, _b.x, _b.y, _b.z);
+          A.aLife.setXYZW(i, clock + frand() * FB.stagger, lerp(FB.life[0], FB.life[1], frand()), lerp(FB.len[0], FB.len[1], frand()), lerp(FB.wid[0], FB.wid[1], frand()));
+          const c = cols[Math.floor(frand() * cols.length)];
+          A.aColor.setXYZ(i, c.r, c.g, c.b);
+          A.aSpin.setXY(i, lerp(FB.spin[0], FB.spin[1], frand()) * (frand() < 0.5 ? -1 : 1), gy + 0.01);
+        }
+        for (const a of Object.values(A)) a.needsUpdate = true;
+      },
+      update(dt) { clock += dt; U.uT.value = clock; },
+      dispose() { base.dispose(); },
+    };
+  })();
+
+  /**
+   * 잘린 조각 하나를 줄 (verlet) 로: ns[0] = 잘린 끝. 감겨 있던 점은 처음엔 붙어 있다가 잘린 끝에서부터 peel점/s로 떨어짐 (free개까지).
+   * 땅 점은 처음부터 자유 (땅 위에 누워 있음). 잘린 끝 몇 점에 튕김 (away = 잘린 맞은편에서 멀어지는 방향).
+   */
+  const ropeRand = mulberry32(5252);                  // 주인공 rand 순서를 바꾸지 않게 따로
+  function ropePiece(ns, wasC, path, free, away) {
+    const n = ns.length;
+    const r = {
+      n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), ox: new Float32Array(n), oy: new Float32Array(n), oz: new Float32Array(n),
+      L: new Float32Array(n), rel: new Float32Array(n), pk: new Int32Array(n), path, nodes: ns,
+    };
+    let climbK = 0;
+    for (let i = 0; i < n; i++) {
+      const nd = ns[i];
+      r.x[i] = r.ox[i] = nd.wx; r.y[i] = r.oy[i] = nd.wy; r.z[i] = r.oz[i] = nd.wz;
+      if (i > 0) r.L[i] = Math.hypot(nd.wx - ns[i - 1].wx, nd.wy - ns[i - 1].wy, nd.wz - ns[i - 1].wz);
+      if (wasC[i]) {                                   // 감긴 점: 잘린 끝 쪽 free개까지만 떨어짐 (나머지는 감긴 채 시듦)
+        r.rel[i] = climbK < free ? climbK / RP.peel + ropeRand() * RP.peelJitter : Infinity;
+        climbK++;
+      } else r.rel[i] = 0;
+      r.pk[i] = -1;
+      if (path) {                                      // 줄기 길 위 가장 가까운 표본 (밀어내기 — 그 뒤로는 둘레만 찾음)
+        let best = 0, bd = Infinity;
+        for (let k = 0; k < path.n; k += 2) {
+          const d = (path.P[k * 3] - nd.wx) ** 2 + (path.P[k * 3 + 1] - nd.wy) ** 2 + (path.P[k * 3 + 2] - nd.wz) ** 2;
+          if (d < bd) { bd = d; best = k; }
+        }
+        r.pk[i] = best;
+      }
+    }
+    // 튕김: 잘린 끝 RP.recoilN점, 멀어질수록 약하게 (위로 조금)
+    for (let i = 0; i < Math.min(n, RP.recoilN); i++) {
+      const w = RP.recoil * (1 - i / RP.recoilN) * RP.sub;
+      r.ox[i] -= away[0] * w; r.oy[i] -= (away[1] + RP.recoilUp) * w; r.oz[i] -= away[2] * w;
+    }
+    return r;
+  }
+  function stepRope(r, t) {
+    const n = r.n, h = RP.sub, gg = RP.g * h * h, P = r.path;
+    for (let i = 0; i < n; i++) {
+      if (t < r.rel[i]) continue;                      // 아직 붙어 있음
+      const vx = (r.x[i] - r.ox[i]) * RP.damp, vy = (r.y[i] - r.oy[i]) * RP.damp, vz = (r.z[i] - r.oz[i]) * RP.damp;
+      r.ox[i] = r.x[i]; r.oy[i] = r.y[i]; r.oz[i] = r.z[i];
+      r.x[i] += vx; r.y[i] += vy - gg; r.z[i] += vz;
+    }
+    for (let it = 0; it < RP.iters; it++) {
+      for (let i = 1; i < n; i++) {
+        const fa = t >= r.rel[i - 1], fb = t >= r.rel[i];
+        if (!fa && !fb) continue;
+        const dx = r.x[i] - r.x[i - 1], dy = r.y[i] - r.y[i - 1], dz = r.z[i] - r.z[i - 1];
+        const d = Math.hypot(dx, dy, dz) || 1e-6, e = (d - r.L[i]) / d;
+        const wa = fa ? (fb ? 0.5 : 1) : 0, wb = fb ? (fa ? 0.5 : 1) : 0;
+        r.x[i - 1] += dx * e * wa; r.y[i - 1] += dy * e * wa; r.z[i - 1] += dz * e * wa;
+        r.x[i] -= dx * e * wb; r.y[i] -= dy * e * wb; r.z[i] -= dz * e * wb;
+      }
+      for (let i = 0; i < n; i++) {
+        if (t < r.rel[i]) continue;
+        // 줄기·가지에서 밀어냄 (그 조각이 감던 길의 둘레 표본만)
+        if (P && r.pk[i] >= 0) {
+          let k0 = r.pk[i], bd = Infinity;
+          for (let k = Math.max(0, r.pk[i] - 3); k <= Math.min(P.n - 1, r.pk[i] + 3); k++) {
+            const d = (P.P[k * 3] - r.x[i]) ** 2 + (P.P[k * 3 + 1] - r.y[i]) ** 2 + (P.P[k * 3 + 2] - r.z[i]) ** 2;
+            if (d < bd) { bd = d; k0 = k; }
+          }
+          r.pk[i] = k0;
+          const rr = P.R[k0] + vr * 0.9, d = Math.sqrt(bd);
+          if (d < rr && d > 1e-5) {
+            const k = rr / d;
+            r.x[i] = P.P[k0 * 3] + (r.x[i] - P.P[k0 * 3]) * k; r.y[i] = P.P[k0 * 3 + 1] + (r.y[i] - P.P[k0 * 3 + 1]) * k; r.z[i] = P.P[k0 * 3 + 2] + (r.z[i] - P.P[k0 * 3 + 2]) * k;
+          }
+        }
+        // 땅: 위로 밀고 옆 미끄럼을 줄임
+        const gy = groundY(r.x[i], r.z[i]) + vr * V.lift;
+        if (r.y[i] < gy) {
+          r.y[i] = gy;
+          r.ox[i] += (r.x[i] - r.ox[i]) * RP.friction; r.oz[i] += (r.z[i] - r.oz[i]) * RP.friction;
+          if (r.oy[i] < gy) r.oy[i] = gy;
+        }
+      }
+    }
+  }
+  /** 조각 시뮬 (고정 걸음) → 점 자리 (emit은 감긴 점처럼 nd.x·y·z를 그대로 씀) */
+  let ropeAcc = 0;
+  function stepPieces(dt) {
+    ropeAcc = Math.min(ropeAcc + dt, RP.sub * RP.maxSub);
+    while (ropeAcc >= RP.sub) {
+      ropeAcc -= RP.sub;
+      for (const pc of pieces) if (pc.rope && pc.t < pc.delay + 0.5) { pc.rt += RP.sub; stepRope(pc.rope, pc.rt); }
+    }
+    for (const pc of pieces) {
+      const R = pc.rope;
+      if (!R) continue;
+      for (let i = 0; i < R.n; i++) { const nd = R.nodes[i]; nd.x = R.x[i]; nd.y = R.y[i]; nd.z = R.z[i]; }
+    }
+  }
+
   // ---------- 인터랙션 ----------
   let cut = 0, alive = true, stamped = false, bloomT = 0;
   const respawns = [];
@@ -698,13 +987,26 @@ export async function load(ctx) {
     }
     return bestD < CUT.pickR ? { v: best, i: bestI } : null;
   }
+  const _cp = new THREE.Vector3(), _ct = new THREE.Vector3(), _co = new THREE.Vector3();
   function cutVine(v, i) {
     const ns = v.nodes;
     i = Math.min(ns.length - 3, Math.max(2, i));
     vines.splice(vines.indexOf(v), 1);
-    for (const nd of ns) { nd.x = nd.wx; nd.z = nd.wz; nd.y = nd.wy; nd.c = true; }   // 조각 = 지금 자리 그대로 굳힘
-    pieces.push({ nodes: ns.slice(i + 1), t: 0, dur: CUT.tipDur, tint: v.tint });      // 잘린 쪽: 빨리 시듦
-    pieces.push({ nodes: ns.slice(0, i), t: 0, dur: CUT.rootDur, tint: v.tint });      // 뿌리 쪽: 천천히
+    const wasC = ns.map((nd) => nd.c);
+    // (배치 8) 섬유질: 잘린 점 i 자리에서 — 덩굴 방향 · 바깥(감긴 데면 줄기에서 바깥, 땅이면 위)
+    const a = ns[i - 1], b = ns[i + 1], m = ns[i];
+    _cp.set(m.wx, m.wy, m.wz);
+    _ct.set(b.wx - a.wx, b.wy - a.wy, b.wz - a.wz).normalize();
+    if (m.c) _co.set(m.dx, m.dy, m.dz); else _co.set(0, 1, 0);
+    fiber.burst(_cp, _ct, _co);
+    for (const nd of ns) { nd.x = nd.wx; nd.z = nd.wz; nd.y = nd.wy; nd.c = true; }   // 조각 = 지금 자리 (emit이 그대로 씀)
+    // (배치 8) 줄: 잘린 쪽 = 잘린 끝부터 떨어져 늘어지고 땅에 닿음 · 뿌리 쪽 = 잘린 끝 몇 점만 처짐. 시듦은 떨어진 뒤(delay)부터
+    const tip = ns.slice(i + 1), root = ns.slice(0, i);    // 그리기 순서는 그대로 (끝이 가늘게) · 뿌리 쪽 줄은 잘린 끝부터 거꾸로
+    const awayT = [_ct.x, _ct.y, _ct.z], awayR = [-_ct.x, -_ct.y, -_ct.z];
+    pieces.push({ nodes: tip, t: 0, rt: 0, delay: RP.tipDelay, dur: RP.tipDelay + CUT.tipDur, tint: v.tint,     // 잘린 쪽: 빨리 시듦
+      rope: ropePiece(tip, wasC.slice(i + 1), v.path, RP.tipFree, awayT) });
+    pieces.push({ nodes: root, t: 0, rt: 0, delay: RP.rootDelay, dur: RP.rootDelay + CUT.rootDur, tint: v.tint,  // 뿌리 쪽: 천천히
+      rope: ropePiece(root.slice().reverse(), wasC.slice(0, i).reverse(), v.path, RP.rootFree, awayR) });
     respawns.push(CUT.respawn);
     cut++;
     if (cut >= CUT.goal) {
@@ -763,9 +1065,15 @@ export async function load(ctx) {
     if (patienceT >= Math.max(PF.dur, PF.glowDur)) { patience.material.emissiveIntensity = PF.glow[0]; patienceT = -1; }
   }
 
+  // ---------- (배치 8) 가뭄 땅 아지랑이 (화면 아래 1/3, 아주 옅게) — ② 가뭄 단계와 함께 차오름 ----------
+  const HZ = S.haze;
+  const heat = heatPass(THREE, st, { band: [HZ.band, 2, 3], wave: HZ.wave });
+  let clock = 0;
+
   let acc = 0;
   return {
     scene,
+    warm: (r) => heat.warm(r),
     camera: { pose: { position: [...C.position], target: [...C.target] }, orbit: { ...C.orbit } },
     intro,
     update(dt, t) {
@@ -781,6 +1089,8 @@ export async function load(ctx) {
         if (v.shakeT >= 0) { v.shakeT += dt; if (v.shakeT >= V.shake.dur) v.shakeT = -1; }
       }
       for (let k = pieces.length - 1; k >= 0; k--) { pieces[k].t += dt; if (pieces[k].t >= pieces[k].dur) pieces.splice(k, 1); }
+      stepPieces(dt);                                   // (배치 8) 잘린 조각 줄 시뮬
+      fiber.update(dt);
       // 급한 일이 계속 생김: 덩굴 하나에 붉은 꽃 (동시에 maxUrgent까지) — 변화가 끝난 뒤부터
       if (intro.done) bloomT += dt;
       if (bloomT >= F.every) {
@@ -796,6 +1106,9 @@ export async function load(ctx) {
       if (sub) fixClimbDirs();
       draw(t);
       stepPatience(dt);
+      clock += dt;
+      heat.update(clock, ctx.renderer);
+      heat.set({ bottom: HZ.on ? HZ.amp * (intro.done ? 1 : ease(ramp(intro.raw, IN.env))) : 0 });
       end();
     },
     onEnter() { intro.start(); },
@@ -814,6 +1127,6 @@ export async function load(ctx) {
     },
     render: (renderer, camera) => st.post.render(renderer, camera),
     resize: (w, h) => st.post.resize(w, h),
-    dispose() { alive = false; fieldExtra.forEach((m) => m.dispose()); st.dispose(); },
+    dispose() { alive = false; fieldExtra.forEach((m) => m.dispose()); fiber.dispose(); st.dispose(); },   // 열 패스 = composer가 정리
   };
 }

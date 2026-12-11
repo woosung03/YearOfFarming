@@ -45,6 +45,10 @@ export default {
     age: [3.0, 4.0], scale: [0.3, 0.36], grow: 1.7, lag: [0, 0.3], follow: 2.5,   // 키 ≈ 2.7~3.2 m → 커밋 goal에서 ≈ 5.4~6.4 m
     lean: 0.05, tilt: [0, 0.06], sink: 0.05,
     radial: 5, twigRadial: 3, minR: 0.07, extend: 0.3,      // 깊이 3 잔가지는 둘레 3 (그림자까지 tri 예산)
+    // (배치 8 tri 예산 — 착지 397k → 300k 아래) radialDepth = 깊이 0·1·2·3+ 둘레 (null = 위 radial·twigRadial) · leafLod = 잎 한 장 8 → 4 tri
+    //   shadow = 그림자 대역 (층 1, 그림자만): 깊이 barkDepth까지 가지 · 둘레 radial · 잎 leafStride장마다 한 장 — on: false = 본 mesh가 그대로 드리움
+    radialDepth: [5, 4, 3, 3], leafLod: true,
+    shadow: { on: true, barkDepth: 1, radial: 3, leafStride: 2 },
     clumps: { leaves: 5, size: [0.95, 1.35], along: 0 },    // 처음 나무(깊이 2 가지 끝 + along 비율 마디) + 자라는 깊이 3 가지 끝마다
     barkJitter: 0.08, leafJitter: 0.08,
   },
@@ -79,6 +83,9 @@ export default {
     ring: { from: '#B8A060' },                               // ④ 둘레 풀 색 5월 → 6월
     attractors: { k: [0.8, 1], stagger: 0.6 },               // ⑤ 빛 점(커밋)이 수관에서 솟아 제자리로 (점마다 늦음 몫)
   },
+  // (배치 8) 주인공 tri LOD: twig = 새 가지 중 반지름 < r(m)은 둘레 radial · 그림자 shadow (두 번째 InstancedMesh) ·
+  //   clumpShadow = 잎 뭉치 그림자 대역 (잎 stride장마다 한 장 · 4 tri). on: false = 배치 7 그대로
+  lod: { twig: { on: true, r: 0.1, radial: 3, shadow: false }, clumpShadow: { on: true, stride: 2 } },
   goal: 970,                                               // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
   attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25 },
   // 열기·짧은 밤 (1.5시간 = nightDur s)
@@ -87,8 +94,18 @@ export default {
     top: '#0A1230', mid: '#16204A', hor: '#24304E',
     dawnTop: '#4A5A92', dawnMid: '#9A7FA0', dawnHor: '#F3A574',
     key: 0.06, hemi: 0.3, rim: 0.35,                         // 밤 빛 배율
+    // (배치 8) 짧은 밤 들어가기 리듬 [초안]: 화면이 in s에 dip(0..1)만큼 어두워져 hold s 머문 뒤 out s에 풀림 (합 0.6 s) — 하늘은 그 아래에서 fall s에 밤으로
+    enter: { in: 0.2, hold: 0.12, out: 0.28, dip: 0.82, fall: 0.3 },
   },
-  heatSky: { color: '#FFFFFF', weight: 0.4, key: 0.25 },    // 뜨거울수록 하늘이 하얗게 · 해 빛 +
+  heatSky: {
+    color: '#FFFFFF', weight: 0.4, key: 0.25,               // 뜨거울수록 하늘이 하얗게 · 해 빛 +
+    // (배치 8) 열 단계가 읽히게 [초안]: 하늘 위·지평·해 빛 색이 따뜻한 쪽으로 warm·warmKeyK만큼 (색온도 오름)
+    //   stepped ★ = 열기를 steps 문턱에서 단계로 끊어 단계마다 stepDur s에 차오름 (false = 열기 그대로 매끈하게)
+    //   edge = 화면 가장자리 열 아지랑이: amp px (1080 기준, 단계 끝) · band = [가장자리 시작, 다 참] (가운데에서 거리 0..1.41) · wave · tint (가장자리 색 곱) · tintK
+    warmTop: '#FFE2B0', warmHor: '#FFC27A', warmKey: '#FFD08A', warm: 0.35, warmKeyK: 0.6,
+    stepped: true, steps: [0.34, 0.67, 0.95], stepDur: 0.35,
+    edge: { amp: 2.2, band: [0.55, 1.25], wave: [7, 0.7, 1], tint: [1.08, 0.98, 0.86], tintK: 0.6 },
+  },
   // 불티·꽃가루 (효과 — 알고리즘으로 세지 않음): 새로 돋은 가지 끝에서
   sparks: { count: 500, perNode: 0.35, life: 1.6, speed: 2.2, lift: 1.2, drag: 0.8, size: 0.35, color: '#FFE08A' },
   // 물러나는 카메라: 나무 키 H가 보이는 위쪽의 fill만큼 차면 → 보이는 높이 = H × ahead / fill, 시선 높이 = H × ahead × 0.48
