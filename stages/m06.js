@@ -13,7 +13,7 @@
 //   가라앉음 → 마른 뭉치가 잎으로 터져 흩날리고 같은 가지 끝에 초록 뭉치가 돋음 → 나무 폭발 성장(불티) → 초록이 나무에서 바깥으로 물결처럼
 //   번짐(땅색·균열 닫힘·작물·둘레 풀) → 빛 점(커밋)이 수관에서 솟아 제자리로.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m06.js (ctx.config.stages[6]) · 나무 골격 = stages[4].oneTree
-import { buildStage, skyColors, createLights } from './_stage.js';
+import { buildStage, skyColors, createLights, offFlag } from './_stage.js';
 import {
   barkMaterial, createBranches, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpMaterial,
   fieldSpots, fieldMatrices, mergeBranches, mergeClumps, fieldGrowUniforms, fieldGrowMaterial, fieldGrowDepth,
@@ -212,7 +212,7 @@ export async function load(ctx) {
   // 배치 7 a4: 빛도 5월 → 6월 (lights: true — 4·5월과 같게). intro가 착지 때 빛을 5월 값으로 칠해 두므로 한낮 세기(day)는 dry로 6월 값을 계산해 읽음
   const st = buildStage(ctx, { land: { clear: [{ x: 0, z: 0, r: S.clear.r }] }, light: S.light, intro: { dur: IN.dur, crowns: true, lights: true } });
   const { scene, land, lights } = st;
-  const LOD = S.lod;
+  const LOD = offFlag('lod') ? { twig: { on: false }, clumpShadow: { on: false } } : S.lod;   // 진단 ?off=lod = 배치 7 나무
   scene.traverse((o) => { if (o.isLight && o.castShadow) o.shadow.camera.layers.enable(1); });   // (배치 8) 그림자 대역 층
   const dome = scene.getObjectByName('stage_sky');
   const DU = dome.material.uniforms;
@@ -461,7 +461,7 @@ export async function load(ctx) {
   rebuildClumpList();
 
   // ---------- 밭 작은 나무 (피드백 1라운드) — 커밋 진행에 따라 주인공과 함께 자람 ----------
-  const FT = S.fieldTrees;
+  const FT = offFlag('lod') ? { ...S.fieldTrees, radialDepth: null, leafLod: false, shadow: { on: false } } : S.fieldTrees;
   // (피드백 2라운드) 5월 끝 잎 색 (누런 잎) — 주인공·밭 잎이 이 색에서 한여름 색으로
   const dead = new THREE.Color(TC.leaf.dead);
   const fromLeaf = IN.leaves.from <= 0.5 ? fresh.clone().lerp(dry, IN.leaves.from * 2) : dry.clone().lerp(dead, (IN.leaves.from - 0.5) * 2);
@@ -677,7 +677,10 @@ export async function load(ctx) {
   // ---------- 하늘: 열기(하얗게) · 짧은 밤 ----------
   // (배치 8) 열 단계가 읽히게: 하늘·안개·해 빛이 하얗게(heatSky.weight) + 따뜻한 색 쪽으로(warm*) · 화면 가장자리 열 아지랑이·따뜻한 가장자리.
   //   HS.stepped = 열기를 단계(steps 문턱)로 끊어 단계마다 stepDur s에 차오름 (★ — 끄면 열기 그대로 매끈하게)
-  const HS = S.heatSky, NE = NT.enter;
+  const HS = offFlag('warm') || offFlag('stepped')
+    ? { ...S.heatSky, ...(offFlag('warm') ? { warm: 0, warmKeyK: 0 } : {}), ...(offFlag('stepped') ? { stepped: false } : {}) }
+    : S.heatSky;                                            // 진단 ?off=warm·stepped
+  const NE = NT.enter;
   const warmTop = new THREE.Color(HS.warmTop), warmHor = new THREE.Color(HS.warmHor), warmKey = new THREE.Color(HS.warmKey);
   const heatFx = heatPass(THREE, st, { band: [2, HS.edge.band[0], HS.edge.band[1]], wave: HS.edge.wave, tint: HS.edge.tint });
   let heatVis = 0, nightT = -1;

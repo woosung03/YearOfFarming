@@ -66,7 +66,7 @@ export function createStageHost({ renderer, camera, controls, ui, perf, director
       renderer.setRenderTarget(prev);
       const extra = stage.warm ? stage.warm(renderer) : null;   // 무대 장면 밖 재질 (12월 RD 패스 등) — 무대가 스스로 예열
       await Promise.race([Promise.all([job, extra]), new Promise((r) => setTimeout(r, 4000))]);
-      warmDraw(stage, rt);
+      if (!(QS.get('off') || '').split(',').includes('warmdraw')) warmDraw(stage, rt);   // 진단 ?off=warmdraw
     } catch (e) {
       console.warn('[stage] warm skipped', e);
     } finally {

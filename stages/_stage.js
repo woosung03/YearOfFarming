@@ -385,6 +385,9 @@ export function setGrade(pass, g) {
 
 const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 
+/** (배치 8) 진단용 끄기 스위치: ?off=heatpass,warm,stepped,lod,warmdraw (쉼표로 여럿) — tools/shot --ab가 씀. 기본 = 아무것도 안 끔 */
+export function offFlag(name) { return (QS.get('off') || '').split(',').includes(name); }
+
 export function createPost(ctx, scene, opts = {}) {
   const P = { ...ctx.config.stage.post, ...opts };
   const M = ctx.config.stages?.[ctx.month] || {};

@@ -365,16 +365,16 @@ def run_calibration(page, base, errors):
         errors.append(f"calibration check failed: {result}")
 
 
-def open_frozen(page, base):
-    page.goto(f"{base}/index.html?{FREEZE_Q}")
+def open_frozen(page, base, extra=""):
+    page.goto(f"{base}/index.html?{FREEZE_Q}{extra}")
     page.wait_for_function("window.__yof && window.__yof.ready && window.__yof.freeze", timeout=90000)
     page.add_script_tag(path=str(POSTER_JS))
     page.wait_for_function("window.__yofPoster", timeout=10000)
 
 
-def run_poster(page, base, months, errors):
+def run_poster(page, base, months, errors, extra="", suffix=""):
     """H3: 달마다 상호작용 중간·끝 (poster.js, 시간 고정). 같은 명령 = 같은 화면 (H1)."""
-    open_frozen(page, base)
+    open_frozen(page, base, extra)
     for m in months:
         page.evaluate(f"() => {{ window.__yofPoster.run({m}, 'pause'); }}")
         while True:
@@ -382,13 +382,43 @@ def run_poster(page, base, months, errors):
             name = page.evaluate("window.__yofPoster.waiting")
             if not name:
                 break
-            snap(page, f"poster_m{m:02d}_{name}")
+            snap(page, f"poster_m{m:02d}_{name}{suffix}")
             page.evaluate("window.__yofPoster.resume()")
         err = page.evaluate("window.__yofPoster.error")
         log = page.evaluate("window.__yofPoster.log")
         print(f"   m{m:02d}: " + ", ".join(f"{e['name']} t={e['t']:.1f}s" for e in log))
         if err:
             errors.append(f"poster m{m:02d}: {err}")
+
+
+def run_ab(page, base, months, offs, errors):
+    """배치 8 진단: 포스터를 ?off= 스위치마다 다시 찍어 장면별로 한 장 (out/ab_mXX_<장면>.png, 칸 = 끈 것 · 'none' = 다 켬)."""
+    from PIL import Image, ImageDraw
+    variants = ["none"] + offs
+    for v in variants:
+        print(f"  [ab] off={v}")
+        run_poster(page, base, months, errors, "" if v == "none" else f"&off={v}", f"__ab_{v}")
+    for m in months:
+        names = sorted({f.name.split("__ab_")[0] for f in OUT.glob(f"poster_m{m:02d}_*__ab_none.png")})
+        for n in names:
+            ims = [(v, OUT / f"{n}__ab_{v}.png") for v in variants]
+            ims = [(v, Image.open(f).convert("RGB")) for v, f in ims if f.exists()]
+            if not ims:
+                continue
+            w, h = ims[0][1].size
+            tw = w // 2
+            th = h * tw // w
+            cols = 3
+            rows = (len(ims) + cols - 1) // cols
+            sheet = Image.new("RGB", (tw * cols, (th + 28) * rows), "black")
+            d = ImageDraw.Draw(sheet)
+            for i, (v, im) in enumerate(ims):
+                x, y = (i % cols) * tw, (i // cols) * (th + 28)
+                sheet.paste(im.resize((tw, th)), (x, y + 28))
+                d.text((x + 8, y + 6), "all on" if v == "none" else f"off={v}", fill="white")
+            out = OUT / f"ab_{n.replace('poster_', '')}.png"
+            sheet.save(out)
+            print(f"   {out.name} ({len(ims)}칸)")
 
 
 def run_intro_ks(page, base, months, ks, errors):
@@ -481,6 +511,7 @@ def main():
     ap.add_argument("--gpu", action="store_true", help="swiftshader 대신 실제 GPU(d3d11)로 — --perf 수치용")
     ap.add_argument("--base", help="로컬 서버 대신 이 주소를 검사 (예: 배포된 GitHub Pages)")
     ap.add_argument("--poster", action="store_true", help="달마다 상호작용 중간·끝 (시간 고정)")
+    ap.add_argument("--ab", nargs="+", metavar="OFF", help="배치 8 진단: --poster를 ?off=OFF마다 다시 찍어 한 장으로 (예: --ab heatpass warm stepped lod warmdraw)")
     ap.add_argument("--intro-ks", type=float, nargs="+", help="introK 값들 (예: 0 .25 .5 .75 1)")
     ap.add_argument("--size", default="1920x1080", help="창 크기 WxH")
     ap.add_argument("--dpr", type=float, default=1, help="devicePixelRatio")
@@ -503,7 +534,9 @@ def main():
                 if a.flow:
                     run_flow(page, base, errors)
                 elif a.poster or a.intro_ks:
-                    if a.poster:
+                    if a.poster and a.ab:
+                        run_ab(page, base, a.months, a.ab, errors)
+                    elif a.poster:
                         run_poster(page, base, a.months, errors)
                     if a.intro_ks:
                         run_intro_ks(page, base, a.months, a.intro_ks, errors)

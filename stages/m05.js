@@ -11,7 +11,7 @@
 //   (피드백 3라운드 ★ "인내의 시간 = 느리고 끈질기게 감아 오르는 시간") 단계: 나무가 4월 → 5월로 자람 → 가뭄(균열이 벌어지고 땅·하늘 호박색) →
 //   덩굴이 땅을 짧게 기어 와 밑동에서부터 나무를 따라 천천히, 멈칫멈칫 감아 오름 → 붉은 꽃이 하나씩 핌. 땅 위 마른 잎 뭉치 없음.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m05.js (ctx.config.stages[5]) · 나무 골격 = stages[4].oneTree
-import { buildStage } from './_stage.js';
+import { buildStage, offFlag } from './_stage.js';
 import {
   barkMaterial, leafMaterial, createBranches, roundCapGeometry, roundCapMaterial, treeSkeleton, treeAt, tipSpots, leafClumpGeometry, clumpMaterial,
   fieldSpots, fieldMatrices, mergeClumps, buildPath, pathPoint, vineGeometry, vineMaterial,
@@ -78,6 +78,7 @@ const HeatShader = {
  * set({ bottom, edge (px), band: [아래 높이, 가장자리 시작, 끝], wave: [촘촘, 오름, 시간 배], tint: [r,g,b], tintK, dip })
  */
 export function heatPass(THREE, st, o = {}) {
+  if (offFlag('heatpass')) return { pass: null, set() {}, update() {}, warm() { return null; } };   // 진단: 패스 안 끼움
   const pass = new ShaderPass(HeatShader);
   const U = pass.uniforms;
   U.uRes.value = new THREE.Vector2(1, 1);
