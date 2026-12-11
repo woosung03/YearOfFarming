@@ -20,7 +20,7 @@ import {
 } from './_tree.js';
 import { ramp, tuftIntro, envIntro } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { glowTexture } from './m03/fx.js';
+import { glowTexture } from './_fx.js';
 
 export const month = 4;
 export const assets = ['models/m04_lantern.glb', 'models/m03_seed.glb'];

@@ -21,7 +21,7 @@ import {
 } from './_tree.js';
 import { ramp, tuftIntro, landCracks, envIntro, landWave } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { glowTexture, createGlowPoints } from './m03/fx.js';
+import { glowTexture, createGlowPoints } from './_fx.js';
 
 export const month = 6;
 

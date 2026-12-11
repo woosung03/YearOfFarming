@@ -8,7 +8,8 @@
 import { buildStage } from './_stage.js';
 import { loadSeed, createBranches, lsystem, turtle, pipeRadii } from './_tree.js';
 import { createNoise, mulberry32 } from '../src/algo/noise.js';
-import { glowTexture, strataColor, soilFaceMaterial, createRain, createGlowPoints } from './m03/fx.js';
+import { strataColor, soilFaceMaterial, createRain } from './m03/fx.js';
+import { glowTexture, createGlowPoints } from './_fx.js';
 
 export const month = 3;
 export const assets = ['models/m03_seed.glb'];

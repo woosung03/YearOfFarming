@@ -1,25 +1,9 @@
 // 3월 무대 효과 부품 (stages/m03.js 전용 — 배치 6). 만든 것은 전부 무대 scene 안에 들어가 buildStage dispose가 해제한다.
-//   glowTexture(THREE)                 → CanvasTexture (가운데 밝은 원, 무대마다 새로 — 공유 캐시 없음)
 //   strataColor(THREE, F, d, out)      → 깊이 d(m)의 흙 층 색 (구덩이 옆 벽·바닥 tint = 벽 단면 셰이더와 같은 층 경계)
 //   soilFaceMaterial(THREE, F)         → 벽 단면 ShaderMaterial (조명 없는 가짜 빛: 층·알갱이·습기·돌·씨앗 빛 번짐·빛 고리)
 //   createRain(THREE, R)               → { mesh, uniforms }  봄비 = GPU 선분 (정점 셰이더가 떨어뜨림, CPU 0)
-//   createGlowPoints(THREE, opts)      → { points, pos, alpha, uniforms, setCount(n), commit() }  가산 빛 점 (뿌리 끝·물기)
+//   (glowTexture · createGlowPoints = stages/_fx.js — 4·6월도 씀, 배치 7 a2)
 import * as THREE_NS from 'three';
-
-export function glowTexture(THREE) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.3, 'rgba(255,255,255,0.5)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 const smooth = (a, b, x) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -168,45 +152,4 @@ export function createRain(THREE, R) {
   mesh.raycast = () => {};
   mesh.renderOrder = 5;
   return { mesh, uniforms };
-}
-
-/** 가산 빛 점 (크기 = m, 거리 감쇠). alpha 속성 0이면 안 그림 */
-export function createGlowPoints(THREE, { capacity, color, size, opacity, map }) {
-  const pos = new Float32Array(capacity * 3);
-  const alpha = new Float32Array(capacity);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
-  geo.setDrawRange(0, 0);
-  const uniforms = {
-    uAlpha: { value: opacity }, uSize: { value: size }, uScale: { value: 800 },
-    uColor: { value: new THREE.Color(color) }, uMap: { value: map },
-  };
-  const points = new THREE.Points(geo, new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */`
-      attribute float aAlpha; uniform float uSize, uScale; varying float vA;
-      void main() {
-        vA = aAlpha;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = max(1.5, uSize * uScale / -mv.z);
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */`
-      uniform float uAlpha; uniform vec3 uColor; uniform sampler2D uMap; varying float vA;
-      void main() {
-        if (vA <= 0.01) discard;
-        gl_FragColor = vec4(uColor, uAlpha * vA * texture2D(uMap, gl_PointCoord).a);
-      }`,
-  }));
-  points.frustumCulled = false;
-  points.raycast = () => {};
-  return {
-    points, pos, alpha, uniforms,
-    setCount(n) { geo.setDrawRange(0, Math.min(n, capacity)); },
-    commit() {
-      geo.attributes.position.needsUpdate = true;
-      geo.attributes.aAlpha.needsUpdate = true;
-    },
-  };
 }
