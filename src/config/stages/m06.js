@@ -101,7 +101,7 @@ export default {
   },
   heatSky: {
     color: '#FFFFFF', weight: 0.4, key: 0.25,               // 뜨거울수록 하늘이 하얗게 · 해 빛 +
-    // (배치 8) 열 단계가 읽히게 [초안]: 하늘 위·지평·해 빛 색이 따뜻한 쪽으로 warm·warmKeyK만큼 (색온도 오름)
+    // (배치 8) 열 단계가 읽히게 (사용자 2026-12-12 ★ 확정 — 3단계·composer 패스, 수치는 초안): 하늘 위·지평·해 빛 색이 따뜻한 쪽으로 warm·warmKeyK만큼 (색온도 오름)
     //   stepped ★ = 열기를 steps 문턱에서 단계로 끊어 단계마다 stepDur s에 차오름 (false = 열기 그대로 매끈하게)
     //   edge = 화면 가장자리 열 아지랑이: amp px (1080 기준, 단계 끝) · band = [가장자리 시작, 다 참] (가운데에서 거리 0..1.41) · wave · tint (가장자리 색 곱) · tintK
     warmTop: '#FFE2B0', warmHor: '#FFC27A', warmKey: '#FFD08A', warm: 0.35, warmKeyK: 0.6,

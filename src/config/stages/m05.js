@@ -106,7 +106,7 @@ export default {
       recoil: 2.2, recoilUp: 0.3, recoilN: 5, tipDelay: 1.4, rootDelay: 0.9,
     },
   },
-  // (배치 8) 가뭄 땅 아지랑이 [초안]: 화면 아래 band(비율)에서 위로 옅어짐 · amp = 일렁임 px (화면 높이 1080 기준 — 아주 옅게) ·
+  // (배치 8) 가뭄 땅 아지랑이 (사용자 2026-12-12 ★ 확정 — composer 패스 방식, 수치는 초안): 화면 아래 band(비율)에서 위로 옅어짐 · amp = 일렁임 px (화면 높이 1080 기준 — 아주 옅게) ·
   //   wave = [촘촘함 (화면 높이당), 오르는 빠르기, 시간 배] · ② 가뭄 단계(intro.env)와 함께 차오름. on: false = 끔 (패스도 안 그림)
   haze: { on: true, amp: 1.0, band: 0.34, wave: [9, 0.55, 1] },
   // 덩굴 땅 높이 격자 (land.heightAt 미리 구움 — 시뮬마다 노이즈 안 부름)

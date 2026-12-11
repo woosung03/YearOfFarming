@@ -42,7 +42,7 @@ export default {
     dry: '#A88A56', dead: '#7A6448',   // 마른 색 → 쓰러져 사라질 때 색
     emissive: 0.05,
     shadow: true,           // 배치 7 b1: 포기마다 그림자 (customDepthMaterial — 같은 정점 코드). 해가 옆에서 낮아 이랑에 긴 그림자
-    // 배치 8: 바람에 흔들림 (지금 정지 → 바람결 선과 같은 방향 flow.windAngle). 돌풍 물결이 바람 쪽으로 밭을 건너감 (CPU = 시간 유니폼 하나)
+    // 배치 8 (사용자 2026-12-12 ★ 확정 — 바람은 새싹, 허수아비 안 되살림): 바람에 흔들림 (지금 정지 → 바람결 선과 같은 방향 flow.windAngle). 돌풍 물결이 바람 쪽으로 밭을 건너감 (CPU = 시간 유니폼 하나)
     //   amp = 꼭대기 흔들림 (m, 키 비율 아님) · speed = 1/s · wave = 물결 촘촘함 (1/m) · gust = 돌풍 세기 · 마른 포기는 dryAmp배 (바스락) · 쓰러지면 멈춤
     wind: { amp: 0.045, speed: 1.9, wave: 0.42, gust: 0.6, dryAmp: 1.5, flutter: 0.25 },
   },

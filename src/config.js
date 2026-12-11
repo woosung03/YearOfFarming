@@ -1017,7 +1017,7 @@ export const CONFIG = Object.freeze({
       dawnAt: 3.6,                          // 금빛 새벽(sky.override) 시작
     },
     // 허브 클릭·호버 (d5): 호버 중인 밭 밝기 가산 · 문 후광 배율
-    // 배치 8: pulse = 문을 새로 가리킬 때 그 문빛·후광이 dur초 동안 반 사인으로 halo + peak까지 솟았다 halo로 (소리 대신 시각 피드백)
+    // 배치 8 (사용자 2026-12-12 ★ 확정 — peak 1.4): pulse = 문을 새로 가리킬 때 그 문빛·후광이 dur초 동안 반 사인으로 halo + peak까지 솟았다 halo로 (소리 대신 시각 피드백)
     hover: { highlight: 0.1, halo: 1.9, pulse: { dur: 0.15, peak: 1.4 } },
     // 문 고르기용 보이지 않는 상자 (문 glb 좌표 배율 그대로, m): 폭·높이·두께
     doorPick: { w: 4.2, h: 6.4, d: 1.4 },
@@ -1036,7 +1036,7 @@ export const CONFIG = Object.freeze({
     furrowFade: 3,
     // 배치 8: 첫 로딩 막을 걷기 전에 허브를 이만큼 더 그림 — 방금 붙은 glb(헛간·문·팻말) 재질의 첫 컴파일·업로드를 막이 다 덮은 동안에 끝냄
     gate: { holdFrames: 2 },
-    // 배치 8 MAY [초안]: 도장 찍힌 달 문의 박공 앞면 작은 인장 (doors.js). y·z·size = 문 glb 좌표(m, × door.scale 전),
+    // 배치 8 MAY (사용자 2026-12-12 ★ 확정 — 박공 위치, 수치는 초안): 도장 찍힌 달 문의 박공 앞면 작은 인장 (doors.js). y·z·size = 문 glb 좌표(m, × door.scale 전),
     //   y = 박공 삼각형 내접원 중심 높이(TOP 2.86 + 0.21), z = 박공 앞면(0.3) + 띄움. press = 허브로 돌아온 뒤 찍히는 연출 (s, 시작 배율)
     doorSeal: { y: 3.07, z: 0.312, size: 0.34, ink: '#b8402f', cell: 128, press: { dur: 0.35, from: 1.7 } },
   }),
