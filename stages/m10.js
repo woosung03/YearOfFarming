@@ -26,6 +26,7 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const BN = S.bench, T = S.tower, PL = S.piles, CR = S.crate, RL = S.release, B = S.boids, V = S.view, CA = S.calm, LT = S.light, LV = S.leaves;
+  const BT = S.beat;
   const IN = S.intro, S9 = ctx.config.stages[9];
   const [bx, bz] = BN.at;
   const [tx, tz] = T.at;
@@ -119,8 +120,13 @@ export async function load(ctx) {
   //   uFill = 게이지에 따라 탑 바닥 → 꼭대기 (놓아준 뒤 = 아주 높이 → 전체)
   const fillU = { value: 1e4 };
   const FL = CR.fill;
+  // 배치 8 반짝임: 날아가는 동안(uGlint 0 → 1) 캔버스 면이 해(키 빛) 반사 방향에 맞으면 노을빛 HDR
+  const GL = B.glint;
+  const glintU = { value: 0 }, sunDirU = { value: new THREE.Vector3(0, 1, 0) };
   crateMat.onBeforeCompile = (sh) => {
     sh.uniforms.uFill = fillU;
+    sh.uniforms.uGlint = glintU;
+    sh.uniforms.uSunDir = sunDirU;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         varying float vM10Y;`)
@@ -133,12 +139,21 @@ export async function load(ctx) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uFill;
+        uniform float uGlint;
+        uniform vec3 uSunDir;
         varying float vM10Y;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float m10b = uFill - vM10Y;                                   // 차오른 선 아래 깊이 (m)
-        totalEmissiveRadiance *= smoothstep(0.0, ${(FL.band * 0.35).toFixed(4)}, m10b) * (1.0 + ${FL.rim.toFixed(4)} * (1.0 - smoothstep(0.0, ${FL.band.toFixed(4)}, m10b)));`);
+        totalEmissiveRadiance *= smoothstep(0.0, ${(FL.band * 0.35).toFixed(4)}, m10b) * (1.0 + ${FL.rim.toFixed(4)} * (1.0 - smoothstep(0.0, ${FL.band.toFixed(4)}, m10b)));
+        if (uGlint > 0.0) {                                           // 날며 반짝 (배치 8): 반 벡터 · 면 법선, 밝은 캔버스 면만 (정점색 밝기)
+          vec3 m10L = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+          vec3 m10H = normalize(m10L + normalize(vViewPosition));
+          float m10s = pow(max(dot(normal, m10H), 0.0), ${GL.shine.toFixed(2)});
+          float m10c = smoothstep(${GL.canvas[0].toFixed(3)}, ${GL.canvas[1].toFixed(3)}, dot(vColor.rgb, vec3(0.299, 0.587, 0.114)));
+          totalEmissiveRadiance += vec3(${glintVec(THREE, GL.color)}) * (uGlint * ${GL.amt.toFixed(3)} * m10s * m10c);
+        }`);
   };
-  crateMat.customProgramCacheKey = () => 'm10-crates-fill';
+  crateMat.customProgramCacheKey = () => 'm10-crates-fill-glint';
   const crates = new THREE.InstancedMesh(crateGeometry(THREE, CR), crateMat, N);
   crates.name = 'm10_crates';
   crates.castShadow = true;
@@ -147,15 +162,18 @@ export async function load(ctx) {
   crates.raycast = () => {};
   crates.count = 0;
   scene.add(crates);
+  sunDirU.value.copy(st.lights.key.position).normalize();          // 반짝임 = 노을(키 빛) 방향
 
   // 상자 상태 (탑에 얹힌 자리 → 놓아준 뒤 Boids 에이전트)
   const px = new Float32Array(N), py = new Float32Array(N), pz = new Float32Array(N);
   const vx = new Float32Array(N), vy = new Float32Array(N), vz = new Float32Array(N);
   const restY = new Float32Array(N), dropT = new Float32Array(N), delay = new Float32Array(N);
   const scl = new Float32Array(N * 3), sc = new Float32Array(N), quat = new Float32Array(N * 4);
+  const acc = new Float32Array(N * 3);          // 배치 8: 부드럽게 한 가속 (나는 자세 기울기)
   const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3();
   const _m = new THREE.Matrix4(), _c = new THREE.Color(), _dir = new THREE.Vector3();
-  const FWD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
+  const UP = new THREE.Vector3(0, 1, 0);
+  const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _up = new THREE.Vector3(), _px = new THREE.Vector3(), _bm = new THREE.Matrix4();
   let count = 0;
 
   function writeBox(i, ox = 0, oz = 0) {
@@ -347,6 +365,26 @@ export async function load(ctx) {
     const k = l > max ? max / l : 1;
     steer[0] = x * k; steer[1] = y * k; steer[2] = z * k;
   }
+  /** 상자 i의 나는 자세 → out (Quaternion). _dir = 속도 방향(길이 1). 앞(+Z) = 속도, 옆축 = 위 × 앞 (위 = 중력 반대 + 옆 가속 × bank, 최대 maxBank) */
+  function orientBox(i, out) {
+    const a = dot3(acc, i, _dir);
+    _up.set(acc[i * 3] - _dir.x * a, acc[i * 3 + 1] - _dir.y * a, acc[i * 3 + 2] - _dir.z * a).multiplyScalar(B.bank);   // 앞에 수직인 가속 × bank
+    const lat = _up.length(), cap = Math.tan(B.maxBank);
+    if (lat > cap) _up.multiplyScalar(cap / lat);
+    _up.y += 1;
+    _bx.crossVectors(_up, _dir);
+    const w = _bx.length();
+    _px.set(1, 0, 0).applyQuaternion(_q.fromArray(quat, i * 4));            // 지금 자세의 옆축 — 거의 수직으로 솟을 때 이어 씀
+    _px.addScaledVector(_dir, -_px.dot(_dir));
+    if (w > 1e-4) _bx.multiplyScalar(1 / w);
+    const k = smooth01((w - 0.08) / 0.25);
+    _bx.multiplyScalar(k).addScaledVector(_px.normalize(), 1 - k);
+    _bx.addScaledVector(_dir, -_bx.dot(_dir)).normalize();
+    _by.crossVectors(_dir, _bx);
+    return out.setFromRotationMatrix(_bm.makeBasis(_bx, _by, _dir));
+  }
+  const dot3 = (arr, i, v) => arr[i * 3] * v.x + arr[i * 3 + 1] * v.y + arr[i * 3 + 2] * v.z;
+
   function stepBoids(dt) {
     buildBuckets();
     const scat = smooth01((relT - B.lap.dur) / B.scatter.ease);   // 흩어짐 0 → 1
@@ -394,13 +432,18 @@ export async function load(ctx) {
       reynolds(tg.x - px[i], tg.y - py[i], tg.z - pz[i], wSeek);                    // 밭 위 한 바퀴
       fy += B.maxForce * wUp;                                                      // 위쪽 힘
       if (py[i] < B.floor) fy += (B.floor - py[i]) * B.maxForce;                   // 땅·작업대에 닿지 않게
+      const ox = vx[i], oy = vy[i], oz = vz[i];
       vx[i] += fx * dt; vy[i] += fy * dt; vz[i] += fz * dt;
       limit(vx[i], vy[i], vz[i], maxV);
       vx[i] = steer[0]; vy[i] = steer[1]; vz[i] = steer[2];
       px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
-      // 나는 방향으로 상자를 돌림 (부드럽게)
+      // 나는 자세 (배치 8): 앞 = 속도, 위 = 중력 반대 + 옆 가속 × bank → 도는 쪽으로 기울고, 오르내림에 고개를 듦 (부드럽게)
+      const ka = Math.min(1, dt * B.accSmooth), ia = dt > 1e-5 ? 1 / dt : 0;
+      acc[i * 3] += ((vx[i] - ox) * ia - acc[i * 3]) * ka;
+      acc[i * 3 + 1] += ((vy[i] - oy) * ia - acc[i * 3 + 1]) * ka;
+      acc[i * 3 + 2] += ((vz[i] - oz) * ia - acc[i * 3 + 2]) * ka;
       _dir.set(vx[i], vy[i], vz[i]).normalize();
-      _q2.setFromUnitVectors(FWD, _dir);
+      orientBox(i, _q2);
       _q.fromArray(quat, i * 4).slerp(_q2, Math.min(1, dt * B.turn)).toArray(quat, i * 4);
       // 흩어지는 동안 작아지며 사라짐 (먼저 떠난 상자가 먼저)
       sc[i] = py[i] > B.ceiling ? 0 : 1 - smooth01((relT - B.lap.dur - Math.min(1.2, delay[i] / RL.stagger) * B.scatter.spread) / B.scatter.fade);
@@ -455,6 +498,7 @@ export async function load(ctx) {
   // ---------- 상태 ----------
   let phase = 'tower';          // tower → flock → quiet
   let addT = 0, gauge = 0, shownCells = -1, holding = false, trembled = false;
+  let beatPh = 0;               // 배치 8: 게이지 박동 위상 (금빛·떨림이 같이 씀)
   let relT = 0, quietT = 0, wind = 1, lightOn = false, stamped = false;
   let viewTok = 0, alive = true, viewChain = Promise.resolve();
 
@@ -541,15 +585,21 @@ export async function load(ctx) {
         if (holding || gauge > 0 || shownCells > 0) showGauge();
         // 차오르는 금빛 (배치 7 b4): 바닥(이랑 더미 높이) → 탑 꼭대기. 세기는 처음부터 floor배라 차오르는 선이 보임
         const g1 = Math.min(1, gauge);
-        crateMat.emissiveIntensity = g1 > 0 ? CR.glowMax * (FL.floor + (1 - FL.floor) * g1) : 0;
+        // 박동 (배치 8 — 금빛과 떨림이 같은 리듬): 누르면 바로 첫 박동, 게이지가 찰수록 빨라짐. 다 빠지면 위상 처음으로
+        beatPh = gauge > 0 ? beatPh + dt * (BT.hz[0] + (BT.hz[1] - BT.hz[0]) * g1) : 0;
+        const pulse = gauge > 0 ? Math.exp(-(beatPh % 1) * BT.decay) : 0;
+        const side = Math.floor(beatPh) % 2 ? -1 : 1;   // 박동마다 덜컥이는 쪽이 바뀜
+        crateMat.emissiveIntensity = g1 > 0 ? CR.glowMax * (FL.floor + (1 - FL.floor) * g1) * (1 + BT.glow * pulse) : 0;
         fillU.value = fillBase - FL.band + g1 * (topH + FL.band - (fillBase - FL.band));
         if (gauge > 0 || trembled) {
           const amp = T.tremble * gauge * gauge;
+          const jolt = amp * (BT.base + (1 - BT.base) * pulse) * side, buzz = amp * BT.buzz * pulse;
           for (let i = 0; i < count; i++) {
             if (dropT[i] < T.dropDur) continue;
             const h = i < P ? 0.3 : (restY[i] - cols[0].base) / Math.max(topH - cols[0].base, 1);   // 이랑 더미는 조금만
-            // 떨림 = 상자마다 위상이 다른 사인 (배치 7 b4: rand()를 안 씀 → 쌓기·놓아주기 난수 차례가 누르는 시간에 안 흔들림)
-            writeBox(i, Math.sin(t * T.trembleHz * 6.2832 + i * 1.73) * amp * h, Math.sin(t * T.trembleHz * 7.1 + i * 2.39 + 1.1) * amp * h);
+            // 떨림 = 박동마다 상자마다 정해진 방향으로 한 번 덜컥 + 박동 순간 잔떨림 (배치 7 b4 사인 위상 그대로 — rand()를 안 씀)
+            const ux = Math.sin(i * 1.73), uz = Math.sin(i * 2.39 + 1.1);
+            writeBox(i, (ux * jolt + Math.sin(t * T.trembleHz * 6.2832 + i * 1.73) * buzz) * h, (uz * jolt + Math.sin(t * T.trembleHz * 7.1 + i * 2.39 + 1.1) * buzz) * h);
           }
           trembled = gauge > 0;
           dirty = true;
@@ -559,6 +609,7 @@ export async function load(ctx) {
       } else if (phase === 'flock') {
         relT += dt;
         crateMat.emissiveIntensity = CR.glowMax * (1 - smooth01(relT / 2));   // 금빛 → 본래 나무색
+        glintU.value = smooth01(relT / B.glint.rampIn);                        // 날며 노을빛 반짝 (배치 8)
         if (!stepBoids(Math.min(dt, 0.05))) enterQuiet();
       } else {
         // 고요 (Easing): 낙엽 바람이 smoothstep으로 floor까지 → 빛이 켜짐 → 도장
@@ -664,6 +715,12 @@ function crateGeometry(THREE, CR) {
   const geo = mergeGeometries(parts);
   parts.forEach((g) => g.dispose());
   return geo;
+}
+
+/** 색 → GLSL vec3 인자 문자열 (선형) */
+function glintVec(THREE, hex) {
+  const c = new THREE.Color(hex);
+  return `${c.r.toFixed(5)}, ${c.g.toFixed(5)}, ${c.b.toFixed(5)}`;
 }
 
 function glowTexture(THREE) {
