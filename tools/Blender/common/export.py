@@ -28,7 +28,7 @@ def ensure_metric_units():
     scene.unit_settings.scale_length = 1.0
 
 
-def export_glb(obj_names, filename, export_dir=None, use_shape_keys=True):
+def export_glb(obj_names, filename, export_dir=None, use_shape_keys=True, morph_normals=False):
     export_dir = Path(export_dir) if export_dir else DEFAULT_EXPORT_DIR
     export_dir.mkdir(parents=True, exist_ok=True)
     filepath = export_dir / filename
@@ -52,9 +52,13 @@ def export_glb(obj_names, filename, export_dir=None, use_shape_keys=True):
         export_texcoords=True,
         export_normals=True,
         export_materials='EXPORT',    # Principled BSDF -> MeshStandardMaterial
-        export_vertex_color='NONE',
+        # batch 7 c1: the ACTIVE colour attribute (common/shading.py "Col" = AO) -> COLOR_0.
+        # A mesh without a colour attribute gets no COLOR_0 (no fake white channel: all_vertex_colors off).
+        export_vertex_color='ACTIVE',
+        export_all_vertex_colors=False,
+        export_active_vertex_color_when_no_material=True,
         export_morph=use_shape_keys,  # Shape Keys (crop growth)
-        export_morph_normal=False,
+        export_morph_normal=morph_normals,
         export_animations=False,
         export_extras=False,
         export_cameras=False,

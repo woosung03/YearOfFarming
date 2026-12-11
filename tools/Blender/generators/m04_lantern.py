@@ -6,6 +6,8 @@ Objects:
   m04_lantern_glass  child: glass block between the posts (material m04_glass - emissive at
                      runtime). Origin = glass center (GLASS_C).
 Origin: base bottom center (z 0). Size ~ 0.3 x 0.3 x 0.78 m (exaggerated to read at ~8 m).
+Batch 7: chamfered posts, smooth by angle, AO vertex colour (stages/m04.js clones the material on
+the same geometry - safe with COLOR_0).
 
 Run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/Blender/build_asset.ps1 -Item m04_lantern
 """
@@ -28,8 +30,8 @@ def build():
     detail.chamfer_cylinder(bm, 0.15, (0, 0, 0), (0, 0, BASE_H), 0, bevel=0.01, segments=12)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            v = geo.add_box(bm, (POST, POST, GLASS_H + 0.02), (sx * HALF, sy * HALF, BASE_H + GLASS_H / 2))
-            materials.set_material_index(v, 0)
+            detail.chamfer_box(bm, (POST, POST, GLASS_H + 0.02), (sx * HALF, sy * HALF, BASE_H + GLASS_H / 2), 0,
+                               bevel=0.006)
     top = BASE_H + GLASS_H
     detail.lathe(bm, [(0.16, 0.0), (0.16, 0.025), (0.06, 0.1), (0.035, 0.12)], (0, 0, top), (0, 0, 1), 0, segments=12)
     detail.ring(bm, (0, 0, top + 0.19), 0.07, 0.014, 0.014, 0, axis='y', segments=12)
@@ -43,4 +45,5 @@ def build():
 
 
 run_generator("m04_lantern", build, expected_dims=None, sane_dims=(0.6, 0.9), max_tris=1500,
-              export_names=["m04_lantern", "m04_lantern_glass"])
+              export_names=["m04_lantern", "m04_lantern_glass"],
+              ao=True, required_nodes=["m04_lantern", "m04_lantern_glass"], max_materials=2)

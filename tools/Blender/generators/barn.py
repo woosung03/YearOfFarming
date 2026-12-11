@@ -354,6 +354,18 @@ class _Names(list):
         return len(_export_names())
 
 
+# Runtime lookups (src/barn.js, src/config.js barnModel.parts, stages/m12.js BA.hide + barn_window_n
+# + material names barn_red / barn_roof; 9-12월 merges the 12월 barn by material name) - batch 7 c5.
+STATE_PARTS = ["barn_crates", "barn_lock", "barn_leaves", "barn_planks_loose", "barn_blueprint", "barn_new"]
+DOORS = ["barn_door_L", "barn_door_R", "barn_door_BL", "barn_door_BR"]
+REQUIRED = (["barn_body"] + DOORS + [f"barn_window_{n}" for n in range(8)] + ["barn_glow"] + STATE_PARTS
+            + ["barn_smoke", "barn_newlight"])
+
 run_generator("barn", build_barn, expected_dims=None, sane_dims=(9.0, 13.5), max_tris=3000,
               export_names=_Names(),
-              empties=[("barn_smoke", (PIPE[0], PIPE[1], PIPE_TOP + 0.6)), ("barn_newlight", NEWLIGHT)])
+              empties=[("barn_smoke", (PIPE[0], PIPE[1], PIPE_TOP + 0.6)), ("barn_newlight", NEWLIGHT)],
+              # AO: state parts and the (swinging) door leaves never darken the body - only shown sometimes
+              ao=True, ao_opts={"optional": STATE_PARTS + DOORS, "tint": 0.03, "tint_scale": 0.8},
+              required_nodes=REQUIRED, max_materials=29, max_total_tris=8000,
+              required_materials=["barn_red", "barn_trim", "barn_roof", "barn_new_glow"]
+              + [f"barn_window_{n}" for n in range(8)])

@@ -69,4 +69,6 @@ def build():
     ])
 
 
-run_generator("m11_oldcrop", build, expected_dims=None, sane_dims=(0.8, 1.6), max_tris=1500)
+run_generator("m11_oldcrop", build, expected_dims=None, sane_dims=(0.8, 1.6), max_tris=1500,
+              ao=True, max_materials=3, required_nodes=["m11_oldcrop"],
+              required_materials=["m11_stalk", "m11_leaf", "m11_ear"])   # stages/m11.js IN.crops.colors keys
