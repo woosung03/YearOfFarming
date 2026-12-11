@@ -53,7 +53,7 @@ export default {
     margin: 0.8,                            // 칸 밖으로 나갔다 도는 거리 (m)
     speed: 4.2, turnSpeed: 3.0,             // 갈아엎을 때 · 돌 때 (m/s, 타임랩스)
     park: 0.0,                              // 출발 전 첫 줄 시작보다 이만큼 앞(관람자 쪽) (m) — 0 = 화면 안 왼쪽 아래
-    pre: 3.4,                               // 배치 7 b2: 착지 변화 끝(stages.plowPre)에 첫 줄을 이 칸 수만큼 미리 갈아 둠 → 착지 화면에 정해진 칸이 보임
+    pre: 5.5,                               // 배치 7 b2: 착지 변화 끝(stages.plowPre)에 첫 줄을 이 칸 수만큼 미리 갈아 둠 → 착지 화면에 정해진 칸 6 (솟음 끝 4)
     turn: 0.3,                              // 모서리 방향 섞기 반폭 (s)
     bob: 0.02,
     lamp: { color: '#FFC27A', intensity: 7, distance: 11, decay: 1.6, y: 2.1, back: -0.4 },   // 쟁기 손잡이 쪽 등불 (밤의 초점)
