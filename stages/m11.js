@@ -534,10 +534,11 @@ export async function load(ctx) {
     AA.needsUpdate = true;
   }
   function replan(end) {
-    plan = solvePlan(S, strokes, { final: final(), end, tau, prev: plan });
+    const prev = plan;
+    plan = solvePlan(S, strokes, { final: final(), end, tau, prev });
     tDec = plan.tDec;
     decSorted = Array.from(tDec).sort((a, b) => a - b);
-    setTiles(tiles, THREE, S, land, plan, N);
+    setTiles(tiles, S, prev, plan, N);
     writeFrost();
   }
   writeFrost();
@@ -552,7 +553,7 @@ export async function load(ctx) {
     plan = solvePlan(S, [], { final: false });
     tDec = plan.tDec;
     decSorted = Array.from(tDec).sort((a, b) => a - b);
-    setTiles(tiles, THREE, S, land, plan, N);
+    setTiles(tiles, S, null, plan, N);
     writeFrost();
     for (let k = 0; k < SLOTS; k++) { dustClear(k); trails[k].visible = false; trails[k].userData.sk = null; }
     apply(0);
@@ -800,25 +801,33 @@ function solvePlan(S, strokes, { final, end = null, tau = 0, prev = null }) {
     fixed.push([c, prev.wfc.tile[c], prev.tDec[c]]);
   }
   const base = { cols: A.cols, rows: A.rows, weights: W.weights, touch, need, plowEnd: spread, stepDt: W.stepDt, spreadDur: W.spreadDur, seed: W.seed };
-  // 고정 칸과 못 맞추면: 방금 지난 칸 둘레 r칸의 고정을 풀어 지금 다시 정함 (r = 1 → 2 → 3) → 그래도 안 되면 고정 없이 (드묾)
+  // 고정 칸과 못 맞추면 (획이 같은 칸을 여러 번 지나 ┼가 빽빽할 때 잦음): 변 많은 타일 먼저(greedy) → 방금 지난 칸 둘레 r칸 고정 풀기 (r = 1 → 2 → 3)
+  //   → 고정 없이 greedy → 처음 방식 (드묾). 시도 수를 적게: 막힌 고정은 오래 시도해도 거의 안 풀림
   const focus = [];
   for (const sk of strokes) for (const e of sk.ev) if (e.t >= tau - 1e-6) focus.push(e.c);
-  let wfc = null;
-  for (const r of [0, 1, 2, 3]) {
-    let fx = fixed;
-    if (r) {
-      if (!focus.length) continue;
-      fx = [];
-      for (const f of fixed) {
-        const i = f[0] % A.cols, j = (f[0] / A.cols) | 0;
-        const near = focus.some((c) => Math.max(Math.abs(c % A.cols - i), Math.abs(((c / A.cols) | 0) - j)) <= r);
-        if (near) touch[f[0]] = Math.min(touch[f[0]], tau);
-        else fx.push(f);
-      }
+  const ring = (r) => {
+    const fx = [];
+    for (const f of fixed) {
+      const i = f[0] % A.cols, j = (f[0] / A.cols) | 0;
+      if (focus.some((c) => Math.max(Math.abs(c % A.cols - i), Math.abs(((c / A.cols) | 0) - j)) <= r)) touch[f[0]] = Math.min(touch[f[0]], tau);
+      else fx.push(f);
     }
-    try { wfc = solveWFC({ ...base, fixed: fx, start: tau }); break; } catch { /* 다음 r */ }
+    return fx;
+  };
+  const tries = [
+    () => ({ fixed, maxTries: 8 }),
+    () => ({ fixed, maxTries: 1, greedy: true }),
+    ...[1, 2, 3].map((r) => () => (focus.length ? { fixed: ring(r), maxTries: 8 } : null)),
+    () => ({ maxTries: 1, greedy: true }),
+    () => ({}),
+  ];
+  let wfc = null;
+  for (const tr of tries) {
+    const o = tr();
+    if (!o) continue;
+    try { wfc = solveWFC({ ...base, start: tau, ...o }); break; } catch { /* 다음 방법 */ }
   }
-  if (!wfc) wfc = solveWFC({ ...base, start: tau });
+  if (!wfc) wfc = solveWFC({ ...base, start: tau, need: null, maxTries: 1, greedy: true });   // 늘 풀림 (전부 ┼)
   const tDec = Float32Array.from(wfc.tDecide, (t) => (t >= NEVER ? NEVER : Math.max(t, 0.02)));
   return { wfc, tDec, end: spread };
 }
@@ -845,14 +854,32 @@ export function furrowPlan(S) {
   return solvePlan(S, strokes, { final: true, end: t });
 }
 
-/** 고랑 타일 지오메트리를 새 풀이로 바꿈 (그을 때마다 — 메시·재질은 그대로) */
-function setTiles(tiles, THREE, S, land, plan, N) {
-  const A = S.area, old = tiles.geometry;
-  tiles.geometry = tileGeometry(THREE, {
-    TL: S.tile, COLS: A.cols, ROWS: A.rows, CELL: A.cell, AX0: A.x0, AZ1: A.z0 + A.rows * A.cell, land, wfc: plan.wfc, tDec: plan.tDec, N,
-    base: old.getAttribute('aBase').array,
-  });
-  old.dispose();
+/**
+ * 고랑 타일을 새 풀이로 고침 (칸이 정해질 때마다 — 메시·재질·지오메트리는 그대로).
+ * 바뀐 칸(타일·결정 시각)과 그 이웃(aNb)만 정점 attribute를 다시 쓰고 그 범위만 올림 — 칸 300개 × 169 정점을 매번 다시 만들지 않게. prev null = 전부
+ */
+function setTiles(tiles, S, prev, plan, N) {
+  const A = S.area, n = A.cols * A.rows, nv = (S.tile.seg + 1) ** 2;
+  const geo = tiles.geometry, o = tileOpts(S, null, plan, N);
+  const arr = { pos: geo.getAttribute('position').array };
+  const attrs = ['aRidge', 'aClod', 'aCell', 'aNb'].map((k) => geo.getAttribute(k));
+  [arr.aRidge, arr.aClod, arr.aCell, arr.aNb] = attrs.map((at) => at.array);
+  const dirty = new Uint8Array(n);
+  for (let c = 0; c < n; c++) {
+    if (prev && prev.wfc.tile[c] === plan.wfc.tile[c] && prev.tDec[c] === plan.tDec[c]) continue;
+    dirty[c] = 1;
+    for (let di = 0; di < 4; di++) { const q = plan.wfc.nb(c, di); if (q >= 0) dirty[q] = 1; }
+  }
+  for (const at of attrs) at.clearUpdateRanges();
+  for (let c = 0; c < n; c++) {
+    if (!dirty[c]) continue;
+    let e = c;
+    while (e + 1 < n && dirty[e + 1]) e++;
+    for (let q = c; q <= e; q++) fillTileCell(o, arr, q);
+    for (const at of attrs) at.addUpdateRange(c * nv * at.itemSize, (e - c + 1) * nv * at.itemSize);
+    c = e;
+  }
+  for (const at of attrs) at.needsUpdate = true;
 }
 
 /** 땅 위 빛 띠 (획 하나, 정점 2 × (seg + 1)): aS = 그 점을 그은 시각, uHead = 지금 → 방금 지난 자리가 밝고 uFade s 동안 식음. 위치는 무대가 placeTrail로 */
@@ -894,10 +921,7 @@ function lightStrip(THREE, seg, o) {
 
 /** 고랑 타일 메시 (입체 흙 둔덕 1개). 재질 유니폼 = mesh.material.userData.u (uTau = 타임라인, uSnow = 12월 착지 눈 덮임 0 → 1) */
 export function furrowTiles(THREE, S, land, plan, N = createNoise(1101)) {
-  const A = S.area;
-  const tiles = new THREE.Mesh(tileGeometry(THREE, {
-    TL: S.tile, COLS: A.cols, ROWS: A.rows, CELL: A.cell, AX0: A.x0, AZ1: A.z0 + A.rows * A.cell, land, wfc: plan.wfc, tDec: plan.tDec, N,
-  }), tileMaterial(THREE, S.tile));
+  const tiles = new THREE.Mesh(tileGeometry(THREE, tileOpts(S, land, plan, N)), tileMaterial(THREE, S.tile));
   tiles.name = 'm11_furrow_tiles';
   tiles.receiveShadow = true;
   // 배치 7 b2: 그림자 = 같은 정점 코드의 깊이 재질 (솟는 능선이 달빛 그림자를 드리움). 장면 추적기가 못 봄 → 무대가 st.tracker.track
@@ -1070,12 +1094,13 @@ function fallingLeaves(THREE, d, LU) {
  * 고르는 칸 = 가중치 Shannon 엔트로피가 가장 낮은 칸 — 쟁기가 끝나기 전에는 쟁기가 지나간 칸만 후보.
  * 모순이면 다음 시드로 다시(결정적). 결과 = 칸마다 타일·결정 시각·순서.
  */
-function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed, need = null, fixed = [], start = 0, maxTries = 400 }) {
+function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed, need = null, fixed = [], start = 0, maxTries = 400, greedy = false }) {
   const n = cols * rows;
   const T = TILE_EDGES.length;
   const FULL = (1 << T) - 1;
   const DIRS = [1, 2, 4, 8];
   const OPP = [4, 8, 1, 2];
+  const EDGE_N = TILE_EDGES.map((e) => DIRS.filter((d) => e & d).length);
   const allow = DIRS.map((d, di) => {
     const arr = new Uint16Array(1 << T);
     for (let m = 1; m < (1 << T); m++) {
@@ -1155,27 +1180,46 @@ function solveWFC({ cols, rows, weights, touch, plowEnd, stepDt, spreadDur, seed
       }
       if (best < 0) {
         const next = touchSorted.find((v) => v > t);
+        if (next === undefined && plowEnd >= NEVER) break;   // 배치 8: 아직 다 안 그음 → 안 지난 칸은 정하지 않음 (칸이 많아 매번 다 풀면 느림 · 막힐 때 헛시도)
         t = next !== undefined && next < plowEnd ? next : plowEnd;
         continue;
       }
       const m = opt[best];
-      let sw = 0;
-      for (let a = 0; a < T; a++) if (m & (1 << a)) sw += weights[a];
-      let r = rand() * sw, pick = 0;
-      for (let a = 0; a < T; a++) {
-        if (!(m & (1 << a))) continue;
-        pick = a;
-        r -= weights[a];
-        if (r <= 0) break;
+      let pick = 0;
+      if (greedy) {   // 배치 8 마지막 수단: 고랑 변이 가장 많은 타일 (┼ 쪽) — 이웃에 변을 맞춰 줄 여지가 가장 커서 거의 안 막힘
+        let be = -1;
+        for (let a = 0; a < T; a++) {
+          if (!(m & (1 << a))) continue;
+          const e = EDGE_N[a] + weights[a] * 1e-3;
+          if (e > be) { be = e; pick = a; }
+        }
+      } else {
+        let sw = 0;
+        for (let a = 0; a < T; a++) if (m & (1 << a)) sw += weights[a];
+        let r = rand() * sw;
+        for (let a = 0; a < T; a++) {
+          if (!(m & (1 << a))) continue;
+          pick = a;
+          r -= weights[a];
+          if (r <= 0) break;
+        }
       }
+      const snap = opt.slice();
       opt[best] = 1 << pick;
       tile[best] = pick;
       tDecide[best] = t;
       order[best] = k++;
-      if (!propagate(best)) { ok = false; break; }
+      if (!propagate(best)) {
+        // 배치 8: 막히면 처음부터 다시 대신 그 칸에서 그 타일만 빼고 다시 고름 (칸이 많아 처음부터 = 수백 번 헛시도)
+        opt.set(snap);
+        tile[best] = -1; tDecide[best] = NEVER; order[best] = -1; k--;
+        opt[best] &= ~(1 << pick);
+        if (!opt[best] || !propagate(best)) { ok = false; break; }
+        continue;
+      }
       t += all ? spreadDt : stepDt;
     }
-    if (ok) return { tile, tDecide, order, end: t, attempt, nb };
+    if (ok) { for (let c = 0; c < n; c++) if (tile[c] < 0) tile[c] = 0; return { tile, tDecide, order, end: t, attempt, nb }; }   // 안 정한 칸 = 빈 칸 · NEVER
   }
   throw new Error('m11 WFC: no solution');
 }
@@ -1198,38 +1242,53 @@ function furrowDist(m, u, v) {
   }
 }
 
+function tileOpts(S, land, plan, N) {
+  const A = S.area;
+  return { TL: S.tile, COLS: A.cols, ROWS: A.rows, CELL: A.cell, AX0: A.x0, AZ1: A.z0 + A.rows * A.cell, land, wfc: plan.wfc, tDec: plan.tDec, N };
+}
+/** 칸 c의 정점 (seg + 1)² 개: 타일 능선·흙덩이·결정 시각·이웃 결정 시각 (위치·땅 높이·uv는 그대로) */
+function fillTileCell(o, arr, c) {
+  const { TL, wfc, tDec, N } = o;
+  const nv = (TL.seg + 1) ** 2, m = TILE_EDGES[wfc.tile[c]];
+  const nbT = [0, 1, 2, 3].map((di) => { const q = wfc.nb(c, di); return q < 0 ? NEVER : tDec[q]; });
+  const rnd = ((c * 9301 + 49297) % 233280) / 233280;
+  for (let p = c * nv, b = 0; b <= TL.seg; b++) {
+    for (let a = 0; a <= TL.seg; a++, p++) {
+      const x = arr.pos[p * 3], z = arr.pos[p * 3 + 2];
+      const d = furrowDist(m, a / TL.seg, b / TL.seg);
+      const ridge = d < TL.halfW ? Math.pow(1 - (d / TL.halfW) ** 2, TL.sharp) : 0;
+      arr.aRidge[p] = ridge * TL.height;
+      arr.aClod[p] = TL.clod * (0.55 + 0.45 * N.noise2(x * TL.clodScale, z * TL.clodScale)) * (0.6 + 0.4 * ridge);
+      arr.aCell[p * 2] = tDec[c]; arr.aCell[p * 2 + 1] = rnd;
+      arr.aNb.set(nbT, p * 4);
+    }
+  }
+}
 function tileGeometry(THREE, o) {
-  const { TL, COLS, ROWS, CELL, AX0, AZ1, land, wfc, tDec, N } = o;
+  const { TL, COLS, ROWS, CELL, AX0, AZ1, land } = o;
   const g = TL.seg, nv = (g + 1) * (g + 1);
   const total = COLS * ROWS * nv;
-  const pos = new Float32Array(total * 3), aBase = new Float32Array(total), aRidge = new Float32Array(total), aClod = new Float32Array(total);
-  const aUV = new Float32Array(total * 2), aCell = new Float32Array(total * 2), aNb = new Float32Array(total * 4);
+  const arr = {
+    pos: new Float32Array(total * 3), aRidge: new Float32Array(total), aClod: new Float32Array(total),
+    aCell: new Float32Array(total * 2), aNb: new Float32Array(total * 4),
+  };
+  const aBase = new Float32Array(total), aUV = new Float32Array(total * 2);
   const idx = [];
   let p = 0;
   for (let j = 0; j < ROWS; j++) {
     for (let i = 0; i < COLS; i++) {
-      const c = j * COLS + i;
-      const m = TILE_EDGES[wfc.tile[c]];
-      const nbT = [0, 1, 2, 3].map((di) => { const q = wfc.nb(c, di); return q < 0 ? NEVER : tDec[q]; });
-      const rnd = ((c * 9301 + 49297) % 233280) / 233280;
-      const base = p;
+      const c = j * COLS + i, base = p;
       for (let b = 0; b <= g; b++) {
         for (let a = 0; a <= g; a++) {
           const u = a / g, v = b / g;
           const x = AX0 + (i + u) * CELL, z = AZ1 - (ROWS - 1 - j + v) * CELL;   // v 1 = N(먼 쪽, −Z)
-          const d = furrowDist(m, u, v);
-          const ridge = d < TL.halfW ? Math.pow(1 - (d / TL.halfW) ** 2, TL.sharp) : 0;
-          const clod = TL.clod * (0.55 + 0.45 * N.noise2(x * TL.clodScale, z * TL.clodScale)) * (0.6 + 0.4 * ridge);
-          pos[p * 3] = x; pos[p * 3 + 1] = 0; pos[p * 3 + 2] = z;
-          aBase[p] = o.base ? o.base[p] : land.heightAt(x, z);   // 다시 만들 때는 앞 지오메트리 땅 높이를 그대로
-          aRidge[p] = ridge * TL.height;
-          aClod[p] = clod;
+          arr.pos[p * 3] = x; arr.pos[p * 3 + 1] = 0; arr.pos[p * 3 + 2] = z;
+          aBase[p] = land.heightAt(x, z);
           aUV[p * 2] = u; aUV[p * 2 + 1] = v;
-          aCell[p * 2] = tDec[c]; aCell[p * 2 + 1] = rnd;
-          aNb.set(nbT, p * 4);
           p++;
         }
       }
+      fillTileCell(o, arr, c);
       for (let b = 0; b < g; b++) {
         for (let a = 0; a < g; a++) {
           const k0 = base + b * (g + 1) + a, k1 = k0 + 1, k2 = k0 + g + 1, k3 = k2 + 1;
@@ -1239,13 +1298,14 @@ function tileGeometry(THREE, o) {
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const dyn = (a, k) => new THREE.BufferAttribute(a, k).setUsage(THREE.DynamicDrawUsage);   // 칸이 정해질 때마다 setTiles가 고침
+  geo.setAttribute('position', new THREE.BufferAttribute(arr.pos, 3));
   geo.setAttribute('aBase', new THREE.BufferAttribute(aBase, 1));
-  geo.setAttribute('aRidge', new THREE.BufferAttribute(aRidge, 1));
-  geo.setAttribute('aClod', new THREE.BufferAttribute(aClod, 1));
+  geo.setAttribute('aRidge', dyn(arr.aRidge, 1));
+  geo.setAttribute('aClod', dyn(arr.aClod, 1));
   geo.setAttribute('aUV', new THREE.BufferAttribute(aUV, 2));
-  geo.setAttribute('aCell', new THREE.BufferAttribute(aCell, 2));
-  geo.setAttribute('aNb', new THREE.BufferAttribute(aNb, 4));
+  geo.setAttribute('aCell', dyn(arr.aCell, 2));
+  geo.setAttribute('aNb', dyn(arr.aNb, 4));
   geo.setIndex(total > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 40);
   return geo;
