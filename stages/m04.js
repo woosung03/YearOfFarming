@@ -6,6 +6,7 @@
 // 인터랙션 (배치 9, 사용자 2026-12-12 ★ "등불 연출 → 나무를 건드리면 잎사귀가 우수수"): 마우스가 달린 잎 뭉치를 스치면(호버) 그 뭉치가
 //   가지에서 떨어져 땅에 내려앉고, 낱잎이 우수수 흩날려 땅에 쌓임. 나무는 점점 앙상해짐(다시 들어오면 처음부터). 뭉치 drop.goal개 → 도장.
 //   주인공 나무만 (밭 작은 나무는 안 떨어짐). 등불은 없앰 (모델·빛·도장 번짐·등장 ④ 단계).
+//   (배치 12, 사용자 2026-12-12 피드백) 도장 2초 뒤 주인공에서 바깥으로 물결: 밭 작은 나무가 차례로 1.3배 커진 뒤 잎 뭉치가 바람에 날아가 앙상해짐.
 // 빛 = 흐린 회색 (공용 빛). 채도는 빠진 채 (reveal.color만큼만 제 색 — 검은 실루엣 금지).
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 3월 끝 모습(이랑에 새싹 · 봄 초록 땅)에서 시작 → onEnter 뒤 intro.dur 초에 4월 모습 →
 //   그다음 인터랙션. 변화 중 잎 뭉치를 스치거나 누르면 남은 변화를 빨리감기(skip, 배치 10 — 서서히).
@@ -56,6 +57,69 @@ function patchWind(sh, U, kind) {
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>\n${WIND_PARS}\n${field ? '' : 'attribute float aWind;'}`)
     .replace('#include <project_vertex>', `${windVert(field ? 'uWind.w' : 'aWind', field ? 'dot(aT3, vec3(2.9, 1.3, 3.7))' : '0.0')}\n#include <project_vertex>`);
+}
+
+// ---------- (배치 12, 사용자 2026-12-12 피드백) 도장 뒤 밭 나무 물결 — 다 커진 그루의 잎 뭉치가 바람에 날아감 ----------
+//   밭 잎 뭉치 템플릿(mergeClumps)의 정점마다 aT3 = 그 뭉치 끝 자리(가운데) → 뭉치마다 해시로 늦음·돎·방향을 다르게.
+//   aFly = 그루가 날리기 시작하는 시각 (물결 시계 uFlyT 기준, 인스턴스) · 변위는 월드(uFlyDir 바람 · 위 · uFlySide 소용돌이) → 인스턴스 회전·배율을
+//   되돌려 로컬로 (windVert와 같은 식). 뭉치는 제 가운데 둘레로 돌며 작아짐 + 색 단계에서 흩어지듯 디더 discard (불투명 그대로)
+//   project_vertex 바로 앞 = 자람(_tree.js patchFieldGrow) · 바람 패치 뒤. fieldG()·uFScale0/1 = patchFieldGrow 것을 씀
+const FLY_PARS = /* glsl */`
+  attribute float aFly;
+  uniform float uFlyT, uFlyDur, uFlyStag;
+  uniform vec3 uFlyDir, uFlySide; uniform vec4 uFlyMove;`;
+const flyVert = (vary) => /* glsl */`
+  ${vary ? 'vFlyA = 1.0;' : ''}
+  #ifdef USE_INSTANCING
+  { float fh = fract(sin(dot(aT3, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float fh2 = fract(fh * 7.13 + 0.37);
+    float fk = clamp((uFlyT - aFly - fh * uFlyStag) / uFlyDur, 0.0, 1.0);
+    ${vary ? 'vFlyA = 1.0 - smoothstep(0.45, 1.0, fk);' : ''}
+    if (fk > 0.0) {
+      vec3 fc = aT3 * mix(uFScale0, uFScale1, fieldG());
+      vec3 fax = normalize(vec3(fh - 0.5, 0.7, fh2 - 0.5));
+      float fan = uFlyMove.w * fk * (0.6 + 0.8 * fh) * (fh2 < 0.5 ? -1.0 : 1.0);
+      vec3 fd = transformed - fc;
+      fd = fd * cos(fan) + cross(fax, fd) * sin(fan) + fax * dot(fax, fd) * (1.0 - cos(fan));
+      fd *= 1.0 - smoothstep(0.25, 1.0, fk);
+      float fsw = sin(fk * 8.0 + fh * 6.2832) * sin(fk * 3.1416) * uFlyMove.z;
+      vec3 fW = uFlyDir * (uFlyMove.x * fk * fk * (0.7 + 0.6 * fh2)) + vec3(0.0, uFlyMove.y * fk * (0.6 + 0.8 * fh), 0.0) + uFlySide * fsw;
+      mat3 fim = mat3(instanceMatrix);
+      transformed = fc + fd + (transpose(fim) * fW) / vec3(dot(fim[0], fim[0]), dot(fim[1], fim[1]), dot(fim[2], fim[2]));
+    }
+  }
+  #endif`;
+const FLY_FRAG = /* glsl */`
+  if (vFlyA < 0.999) {
+    float fz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (fz >= vFlyA) discard;
+  }`;
+/** 밭 잎 뭉치 재질(또는 깊이 재질)의 onBeforeCompile 뒤에 날림을 이어 붙임 (이미 있던 패치 먼저) · 캐시 키 = 원래 + '_fly' */
+function chainFly(mat, FLY, depth) {
+  const ob = mat.onBeforeCompile, ok = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    ob(sh, r);
+    Object.assign(sh.uniforms, FLY);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${FLY_PARS}${depth ? '' : '\nvarying float vFlyA;'}`)
+      .replace('#include <project_vertex>', `${flyVert(!depth)}\n#include <project_vertex>`);
+    if (!depth) {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFlyA;')
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${FLY_FRAG}`);
+    }
+  };
+  mat.customProgramCacheKey = () => `${ok()}_fly`;
+  return mat;
+}
+/** 날림 uniform (가지·잎·그림자가 같이 씀) — FF = config fieldFly */
+function flyUniforms(THREE, FF) {
+  const dir = new THREE.Vector3(FF.dir[0], 0, FF.dir[2]).normalize();
+  return {
+    uFlyT: { value: -1 }, uFlyDur: { value: FF.fly }, uFlyStag: { value: FF.stagger },
+    uFlyDir: { value: dir }, uFlySide: { value: new THREE.Vector3(-dir.z, 0, dir.x) },
+    uFlyMove: { value: new THREE.Vector4(FF.dist, FF.rise, FF.swirl, FF.spin) },
+  };
 }
 
 /**
@@ -179,7 +243,7 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const TC = ctx.config.tree;
-  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, RV = S.reveal, DR = S.drop, FT = S.fieldTrees, IN = S.intro;
+  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, RV = S.reveal, DR = S.drop, FT = S.fieldTrees, IN = S.intro, FF = S.fieldFly;
   const WD = S.wind;                                        // (배치 8) 마른 잎 뭉치 바람
   const rand = mulberry32(404);
   const frand = mulberry32(FT.seed);                        // 밭 작은 나무 (주인공 rand 순서를 바꾸지 않게 따로)
@@ -198,6 +262,12 @@ export async function load(ctx) {
   });
   const fParts = [];                                        // (피드백 3라운드) 그루마다 방위·기울기 따로 — 곧게 자라다 '비어 감'에 기움
   const fMats = fieldMatrices(THREE, fSpots, { scale: FT.scale, tilt: FT.tilt, sink: FT.sink, seed: FT.seed + 1, parts: fParts });
+  // (배치 12) 도장 뒤 물결: 그루마다 커지기 시작하는 시각 (도장 뒤 s) = delay + 주인공(원점)에서 거리 / speed · 날림 시작 = 그 뒤 grow초
+  const fWaveT0 = Float32Array.from(fSpots, (sp) => FF.delay + Math.hypot(sp.x, sp.z) / FF.speed);
+  const fFlyAt = Float32Array.from(fWaveT0, (t0) => t0 + FF.grow);
+  const fBig = new Float32Array(fSpots.length).fill(1);    // 그루마다 지금 배율 배 (1 → FF.scale) — setFieldTilt가 곱함
+  const waveEnd = Math.max(0, ...fFlyAt) + FF.stagger + FF.fly + 0.5;
+  const FLY = flyUniforms(THREE, FF);
   const fFallen = [];                                       // 작은 나무 발치에 떨어진 뭉치 [x, z, 그루 번호]
   fSpots.forEach((sp, ti) => {
     const nf = FT.fallen[0] + Math.floor(frand() * (FT.fallen[1] - FT.fallen[0] + 1));
@@ -421,6 +491,7 @@ export async function load(ctx) {
     const fLeafMat = revealify(new THREE.MeshStandardMaterial({
       name: 'm04_field_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
     }), U, 'leaf', FU);
+    chainFly(fLeafMat, FLY, false);                          // (배치 12) 도장 뒤 잎 뭉치 날림
     fLeaf = new THREE.InstancedMesh(fLeafGeo, fLeafMat, fSpots.length);
     const col = new THREE.Color();
     fMats.forEach((mm, i) => {
@@ -435,6 +506,7 @@ export async function load(ctx) {
     fLeafGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(fTile, 2));
     fBarkGeo.setAttribute('aLag', fLagV.attr());
     fLeafGeo.setAttribute('aLag', fLagV.attr());
+    fLeafGeo.setAttribute('aFly', new THREE.InstancedBufferAttribute(fFlyAt.slice(), 1));
     for (const [im, name, kind] of [[fBark, 'm04_field_trees', 'bark'], [fLeaf, 'm04_field_clumps', 'clump']]) {
       im.name = name;
       im.castShadow = true;
@@ -445,6 +517,7 @@ export async function load(ctx) {
         const d = im.customDepthMaterial, ob = d.onBeforeCompile;
         d.onBeforeCompile = (sh, r) => { ob(sh, r); patchWind(sh, U, 'field'); };
         d.customProgramCacheKey = () => 'm04_field_clump_wind_depth';
+        chainFly(d, FLY, true);                             // (배치 12) 그림자도 같이 날아감
       }
       fieldExtra.push(im.customDepthMaterial);
       im.instanceMatrix.needsUpdate = true;
@@ -626,12 +699,12 @@ export async function load(ctx) {
   const span = (w) => w[1] - w[0];
   /** 늦음 lag(0..1) · 겹침 stag로 창 w 안 제 구간 진행 */
   const staggered = (r, w, lag, stag) => ramp(r, [w[0] + lag * stag * span(w), w[0] + (lag * stag + 1 - stag) * span(w)]);
-  function setFieldTilt(k) {
-    if (!fBark || k === lastTilt) return;
+  function setFieldTilt(k, force = false) {
+    if (!fBark || (k === lastTilt && !force)) return;
     lastTilt = k;
     fParts.forEach((P, i) => {
       _iq.copy(_iI).slerp(P.tilt, k).multiply(P.yaw);
-      _im.compose(P.p, _iq, _is.setScalar(P.s));
+      _im.compose(P.p, _iq, _is.setScalar(P.s * fBig[i]));   // (배치 12) 도장 뒤 물결 배율 (밑동 기준)
       fBark.setMatrixAt(i, _im);
       fLeaf.setMatrixAt(i, _im);
     });
@@ -877,7 +950,31 @@ export async function load(ctx) {
     for (const b of bugs) if (b.c === c) hop(b);            // 그 뭉치 위 벌레는 남은 달린 뭉치로 옮겨 감
     dropped++;
     hint();
-    if (!stamped && dropped >= DR.goal && alive) { stamped = true; ctx.ui.stamp(); }   // 같은 프레임 (+ 공용 stampBeat)
+    if (!stamped && dropped >= DR.goal && alive) { stamped = true; ctx.ui.stamp(); startWave(); }   // 같은 프레임 (+ 공용 stampBeat)
+  }
+  // (배치 12, 사용자 2026-12-12 피드백) 도장 뒤 밭 나무 물결: FF.delay초 뒤 주인공에서 거리 차례로 그루마다 FF.grow초에 배율 × FF.scale
+  //   (CPU 인스턴스 행렬 — 가지·잎 같이) → 다 커진 그루부터 잎 뭉치가 바람에 날아감 (셰이더 uFlyT). 한 번 시작하면 이 무대 동안 그대로 (되돌리지 않음)
+  let waveT = -1, waveGrown = false;
+  function startWave() {
+    if (waveT >= 0 || !fLeaf) return;
+    waveT = 0;
+    fLeaf.frustumCulled = false;                            // 날아간 뭉치가 경계 구 밖으로 — 잘리지 않게
+  }
+  function stepWave(dt) {
+    if (waveT < 0) return;
+    waveT = Math.min(waveT + dt, waveEnd);
+    FLY.uFlyT.value = waveT;
+    if (waveGrown) return;
+    let all = true;
+    for (let i = 0; i < fBig.length; i++) {
+      const k = ease(clamp01((waveT - fWaveT0[i]) / FF.grow));
+      fBig[i] = lerp(1, FF.scale, k);
+      if (k < 1) all = false;
+    }
+    setFieldTilt(lastTilt < 0 ? 1 : lastTilt, true);
+    fBark.computeBoundingSphere();
+    fLeaf.computeBoundingSphere();
+    waveGrown = all;
   }
   const _fq = new THREE.Quaternion();
   function stepFalls(dt) {
@@ -978,6 +1075,7 @@ export async function load(ctx) {
       if (live) stepBugs(dt);
       stepFalls(dt);
       stepLeaves(dt);
+      stepWave(dt);
       maskClock -= dt;
       if (maskDirty && maskClock <= 0) { maskTex.needsUpdate = true; maskDirty = false; maskClock = 1 / B.uploadHz; }
       end();

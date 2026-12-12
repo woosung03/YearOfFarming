@@ -6,6 +6,7 @@
 //   줄기에 닿으면 줄기 → 큰 가지를 따라 나선으로 감아 오름(감긴 부분은 굳음). 가뭄 균열 = 땅 셰이더(정지, 알고리즘 아님).
 // 인터랙션: 좌클릭 = 붉은 꽃이 핀 덩굴(급한 일)만 끊김(잘린 쪽이 시들어 사라짐), 다른 덩굴은 흔들리기만 → 계속 감아 오름.
 //   급한 덩굴 5줄기 끊으면 도장. 손글씨: "…급한 일들만 우선 처리하고 넘기는 기억"
+//   (배치 12, 사용자 2026-12-12 피드백) 도장 2초 뒤 주인공에서 바깥으로 물결: 밭 작은 나무(감긴 덩굴째)가 차례로 1.3배 커진 뒤 잎 뭉치가 바람에 날아감.
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 4월 끝 모습(기운 어린 나무들 · 덩굴 없음 · 묵은 밭 색)에서 시작 → onEnter 뒤 intro.dur 초에
 //   5월 모습 → 그다음 지금 인터랙션 그대로. 변화 중 클릭 = 남은 변화 빨리 감기(skip — 배치 10)만 (끊기로 세지 않음).
 //   (피드백 3라운드 ★ "인내의 시간 = 느리고 끈질기게 감아 오르는 시간") 단계: 나무가 4월 → 5월로 자람 → 가뭄(균열이 벌어지고 땅·하늘 호박색) →
@@ -189,12 +190,75 @@ function flowerGeometry(THREE, F) {
   return g;
 }
 
+// ---------- (배치 12, 사용자 2026-12-12 피드백) 도장 뒤 밭 나무 물결 — 다 커진 그루의 잎 뭉치가 바람에 날아감 ----------
+//   밭 잎 뭉치 템플릿(mergeClumps)의 정점마다 aT3 = 그 뭉치 끝 자리(가운데) → 뭉치마다 해시로 늦음·돎·방향을 다르게.
+//   aFly = 그루가 날리기 시작하는 시각 (물결 시계 uFlyT 기준, 인스턴스) · 변위는 월드(uFlyDir 바람 · 위 · uFlySide 소용돌이) → 인스턴스 회전·배율을
+//   되돌려 로컬로 (windVert와 같은 식). 뭉치는 제 가운데 둘레로 돌며 작아짐 + 색 단계에서 흩어지듯 디더 discard (불투명 그대로)
+//   project_vertex 바로 앞 = 자람(_tree.js patchFieldGrow) · 바람 패치 뒤. fieldG()·uFScale0/1 = patchFieldGrow 것을 씀
+const FLY_PARS = /* glsl */`
+  attribute float aFly;
+  uniform float uFlyT, uFlyDur, uFlyStag;
+  uniform vec3 uFlyDir, uFlySide; uniform vec4 uFlyMove;`;
+const flyVert = (vary) => /* glsl */`
+  ${vary ? 'vFlyA = 1.0;' : ''}
+  #ifdef USE_INSTANCING
+  { float fh = fract(sin(dot(aT3, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float fh2 = fract(fh * 7.13 + 0.37);
+    float fk = clamp((uFlyT - aFly - fh * uFlyStag) / uFlyDur, 0.0, 1.0);
+    ${vary ? 'vFlyA = 1.0 - smoothstep(0.45, 1.0, fk);' : ''}
+    if (fk > 0.0) {
+      vec3 fc = aT3 * mix(uFScale0, uFScale1, fieldG());
+      vec3 fax = normalize(vec3(fh - 0.5, 0.7, fh2 - 0.5));
+      float fan = uFlyMove.w * fk * (0.6 + 0.8 * fh) * (fh2 < 0.5 ? -1.0 : 1.0);
+      vec3 fd = transformed - fc;
+      fd = fd * cos(fan) + cross(fax, fd) * sin(fan) + fax * dot(fax, fd) * (1.0 - cos(fan));
+      fd *= 1.0 - smoothstep(0.25, 1.0, fk);
+      float fsw = sin(fk * 8.0 + fh * 6.2832) * sin(fk * 3.1416) * uFlyMove.z;
+      vec3 fW = uFlyDir * (uFlyMove.x * fk * fk * (0.7 + 0.6 * fh2)) + vec3(0.0, uFlyMove.y * fk * (0.6 + 0.8 * fh), 0.0) + uFlySide * fsw;
+      mat3 fim = mat3(instanceMatrix);
+      transformed = fc + fd + (transpose(fim) * fW) / vec3(dot(fim[0], fim[0]), dot(fim[1], fim[1]), dot(fim[2], fim[2]));
+    }
+  }
+  #endif`;
+const FLY_FRAG = /* glsl */`
+  if (vFlyA < 0.999) {
+    float fz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (fz >= vFlyA) discard;
+  }`;
+/** 밭 잎 뭉치 재질(또는 깊이 재질)의 onBeforeCompile 뒤에 날림을 이어 붙임 (이미 있던 패치 먼저) · 캐시 키 = 원래 + '_fly' */
+function chainFly(mat, FLY, depth) {
+  const ob = mat.onBeforeCompile, ok = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    ob(sh, r);
+    Object.assign(sh.uniforms, FLY);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\n${FLY_PARS}${depth ? '' : '\nvarying float vFlyA;'}`)
+      .replace('#include <project_vertex>', `${flyVert(!depth)}\n#include <project_vertex>`);
+    if (!depth) {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFlyA;')
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${FLY_FRAG}`);
+    }
+  };
+  mat.customProgramCacheKey = () => `${ok()}_fly`;
+  return mat;
+}
+/** 날림 uniform (가지·잎·그림자가 같이 씀) — FF = config fieldFly */
+function flyUniforms(THREE, FF) {
+  const dir = new THREE.Vector3(FF.dir[0], 0, FF.dir[2]).normalize();
+  return {
+    uFlyT: { value: -1 }, uFlyDur: { value: FF.fly }, uFlyStag: { value: FF.stagger },
+    uFlyDir: { value: dir }, uFlySide: { value: new THREE.Vector3(-dir.z, 0, dir.x) },
+    uFlyMove: { value: new THREE.Vector4(FF.dist, FF.rise, FF.swirl, FF.spin) },
+  };
+}
+
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const OT = ctx.config.stages[4].oneTree;           // 1학기 한 그루 = 4월 골격 그대로 (같은 시드)
   const TC = ctx.config.tree;
-  const TR = S.tree, CL = S.clumps, V = S.vine, F = S.flower, CUT = S.cut, IN = S.intro;
+  const TR = S.tree, CL = S.clumps, V = S.vine, F = S.flower, CUT = S.cut, IN = S.intro, FF = S.fieldFly;
   const PREV = ctx.config.stages[4];                 // 앞 달(4월) 끝 모습 — 나무 나이·배율·기울기·밭 나무 (피드백 2라운드)
   const rand = mulberry32(505);
   const noise = createNoise(55);
@@ -280,6 +344,9 @@ export async function load(ctx) {
   const FU = fieldGrowUniforms(THREE, { age0: PREV.fieldTrees.age, age1: FT.age, scale0: IN.field.scale0, scale1: 1, tint: fromLeaf });
   const fieldExtra = [];                                    // 그림자 깊이 재질 (장면 추적기가 못 봄 → dispose에서)
   let fVineMat = null;
+  // (배치 12) 도장 뒤 물결용 — 블록 밖으로: 그루마다 끝 자리·회전·배율 (fieldMatrices 결과 분해) · 가지·잎·덩굴 InstancedMesh
+  let fBark = null, fLeaf = null, fVines = [], fPQS = [], fWaveT0 = new Float32Array(0), waveEnd = 0;
+  const FLY = flyUniforms(THREE, FF);
   {
     const frand = mulberry32(FT.seed);                      // 주인공 rand 순서를 바꾸지 않게 따로
     const fSpots = fieldSpots(land, {
@@ -292,7 +359,7 @@ export async function load(ctx) {
       const { geo: fBarkGeo, segs: fsegs } = fieldGrowBranches(THREE, skel, { ...OT, scale: 1, lean: FT.lean, leanAz: 0 }, {
         age0: PREV.fieldTrees.age, age1: FT.age, radial: FT.radial, minR: FT.minR, extend: FT.extend,
       });
-      const fBark = new THREE.InstancedMesh(fBarkGeo, fieldGrowMaterial(barkMaterial(THREE, TC, TR.bark), FU, 'bark', 'm05_field'), NF);
+      fBark = new THREE.InstancedMesh(fBarkGeo, fieldGrowMaterial(barkMaterial(THREE, TC, TR.bark), FU, 'bark', 'm05_field'), NF);
       const fsp = tipSpots(fsegs, { rand: frand, minDepth: 1, along: FC.along });
       const fClumpGeo = leafClumpGeometry(THREE, { leaves: FC.leaves, cols: 4, rows: 3, fold: CL.fold, seed: 53 });
       const bySkelF = new Map(fsegs.map((sg) => [sg.i, sg]));
@@ -315,9 +382,15 @@ export async function load(ctx) {
       }));
       FU.uFTintLum.value = (lumSum / Math.max(1, fsp.length)) * IN.leaves.ao;
       fClumpGeo.dispose();
-      const fLeaf = new THREE.InstancedMesh(fLeafGeo, fieldGrowMaterial(new THREE.MeshStandardMaterial({
+      fLeaf = new THREE.InstancedMesh(fLeafGeo, chainFly(fieldGrowMaterial(new THREE.MeshStandardMaterial({
         name: 'm05_field_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
-      }), FU, 'clump', 'm05_field'), NF);
+      }), FU, 'clump', 'm05_field'), FLY, false), NF);
+      // (배치 12) 도장 뒤 물결: 그루마다 커지기 시작하는 시각 (도장 뒤 s) = delay + 주인공(원점)에서 거리 / speed · 잎 날림 = 그 뒤 grow초
+      fWaveT0 = Float32Array.from(fSpots, (sp) => FF.delay + Math.hypot(sp.x, sp.z) / FF.speed);
+      const fFlyAt = Float32Array.from(fWaveT0, (t0) => t0 + FF.grow);
+      waveEnd = Math.max(0, ...fFlyAt) + FF.stagger + FF.fly + 0.5;
+      fLeafGeo.setAttribute('aFly', new THREE.InstancedBufferAttribute(fFlyAt, 1));
+      fPQS = fMats.map((mm) => { const o = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }; mm.decompose(o.p, o.q, o.s); return o; });
       const lagV = fieldLag(THREE, NF, IN.field.lag, FT.seed + 7);
       fBarkGeo.setAttribute('aLag', lagV.attr());
       fLeafGeo.setAttribute('aLag', lagV.attr());
@@ -354,6 +427,7 @@ export async function load(ctx) {
         im.raycast = () => {};
         if (!vine) {
           im.customDepthMaterial = fieldGrowDepth(THREE, FU, im === fBark ? 'bark' : 'clump', 'm05_field');   // 자란 만큼만 그림자
+          if (im === fLeaf) chainFly(im.customDepthMaterial, FLY, true);   // (배치 12) 그림자도 같이 날아감
           fieldExtra.push(im.customDepthMaterial);
         }
         im.instanceMatrix.needsUpdate = true;
@@ -361,6 +435,7 @@ export async function load(ctx) {
         im.computeBoundingSphere();                         // 다 자란 모습 기준 (자라는 동안은 그 안)
         scene.add(im);
       }
+      fVines = vineMeshes;
     }
   }
 
@@ -1016,7 +1091,7 @@ export async function load(ctx) {
     cut++;
     if (cut >= CUT.goal) {
       ctx.ui.setHint(`급한 덩굴 다섯 줄기를 끊어 냈습니다. (${CUT.goal} / ${CUT.goal})`);
-      if (!stamped && alive) { stamped = true; patienceT = 0; ctx.ui.stamp(); }   // + 공용 stampBeat ('yof:stamp')
+      if (!stamped && alive) { stamped = true; patienceT = 0; ctx.ui.stamp(); startWave(); }   // + 공용 stampBeat ('yof:stamp')
     } else ctx.ui.setHint(`붉은 꽃이 핀 덩굴을 끊었습니다. (${cut} / ${CUT.goal})`);
   }
 
@@ -1070,6 +1145,35 @@ export async function load(ctx) {
     if (patienceT >= Math.max(PF.dur, PF.glowDur)) { patience.material.emissiveIntensity = PF.glow[0]; patienceT = -1; }
   }
 
+  // ---------- (배치 12, 사용자 2026-12-12 피드백) 도장 뒤 밭 나무 물결 ----------
+  //   FF.delay초 뒤 주인공에서 거리 차례로 그루마다 FF.grow초에 배율 × FF.scale (CPU 인스턴스 행렬 — 가지·잎·감긴 덩굴 같이, 밑동 기준)
+  //   → 다 커진 그루부터 잎 뭉치가 바람에 날아감 (셰이더 uFlyT). 한 번 시작하면 이 무대 동안 그대로 (되돌리지 않음)
+  let waveT = -1, waveGrown = false;
+  const _wm = new THREE.Matrix4(), _ws = new THREE.Vector3();
+  function startWave() {
+    if (waveT >= 0 || !fLeaf) return;
+    waveT = 0;
+    fLeaf.frustumCulled = false;                            // 날아간 뭉치가 경계 구 밖으로 — 잘리지 않게
+  }
+  function stepWave(dt) {
+    if (waveT < 0) return;
+    waveT = Math.min(waveT + dt, waveEnd);
+    FLY.uFlyT.value = waveT;
+    if (waveGrown) return;
+    let all = true;
+    const NV = FT.vines.variants;
+    fPQS.forEach((P, i) => {
+      const k = ease(clamp01((waveT - fWaveT0[i]) / FF.grow));
+      if (k < 1) all = false;
+      _wm.compose(P.p, P.q, _ws.copy(P.s).multiplyScalar(lerp(1, FF.scale, k)));
+      fBark.setMatrixAt(i, _wm);
+      fLeaf.setMatrixAt(i, _wm);
+      fVines[i % NV]?.setMatrixAt(Math.floor(i / NV), _wm);
+    });
+    for (const im of [fBark, fLeaf, ...fVines]) { im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+    waveGrown = all;
+  }
+
   // ---------- (배치 8) 가뭄 땅 아지랑이 (화면 아래 1/3, 아주 옅게) — ② 가뭄 단계와 함께 차오름 ----------
   const HZ = S.haze;
   const heat = heatPass(THREE, st, { band: [HZ.band, 2, 3], wave: HZ.wave });
@@ -1112,6 +1216,7 @@ export async function load(ctx) {
       if (sub) fixClimbDirs();
       draw(t);
       stepPatience(dt);
+      stepWave(dt);
       clock += dt;
       heat.update(clock, ctx.renderer);
       heat.set({ bottom: HZ.on ? HZ.amp * (intro.done ? 1 : ease(ramp(intro.raw, IN.env))) : 0 });
