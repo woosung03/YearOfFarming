@@ -639,18 +639,16 @@ export async function load(ctx) {
       holding = false;
     },
     onPointer(ev) {
-      if (phase !== 'tower' || ev.button !== 0) return;
-      if (!intro.done) {                     // 착지 변화 중 누르기 = 남은 변화 빨리 감기 (skip, 배치 10 — 놓아주기 게이지로 안 셈)
-        if (ev.type === 'down') intro.skip();
+      if (phase !== 'tower') return;
+      // 배치 12 (사용자 2026-12-12 피드백 "화면 회전이 상호작용 중에 가능하게"): 누르는 동안에도 궤도 카메라는 켜 둠 — 끌면 화면이 돌고
+      //   게이지는 그대로 참 (누르기는 화면 어디서나 · 탑 위 자리를 안 읽음). 떼기 = 어디서 떼든 (창 밖·버튼 0인 move도 — 6월과 같은 식)
+      if ((ev.type === 'up' && ev.button === 0) || (ev.type === 'move' && holding && ev.native && ev.native.buttons === 0)) {
+        holding = false;
         return;
       }
-      if (ev.type === 'down') {
-        holding = true;
-        ctx.orbit(false);       // 누르고 있는 동안 궤도 카메라가 끌려가지 않게
-      } else if (ev.type === 'up' && holding) {
-        holding = false;
-        ctx.orbit(true);
-      }
+      if (ev.type !== 'down' || ev.button !== 0) return;   // move(끌기)는 누르기를 끊지 않음
+      if (!intro.done) { intro.skip(); return; }           // 착지 변화 중 누르기 = 남은 변화 빨리 감기 (skip, 배치 10 — 놓아주기 게이지로 안 셈)
+      holding = true;
     },
     render: (renderer, camera) => st.post.render(renderer, camera),
     resize: (w, h) => st.post.resize(w, h),

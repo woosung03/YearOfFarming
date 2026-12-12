@@ -5,7 +5,7 @@
 // 땅 색이 바램(물을 안 줘서) · 카메라가 한 단계 물러남 → 10단계 = 황폐한 땅 전체에 한붓 균열 → 도장.
 // 바람결 선(Flow Field) = 분위기(카드에 안 씀). 허수아비는 피드백 1라운드(사용자 2026-12-10)에서 삭제.
 // 피드백 2·3라운드(사용자 2026-12-10): 착지 = 6월 끝(6월 배치 — 밭 가운데 큰 나무 + 밭 작은 나무 · 여름 밭, 땅색·하늘·안개색은 공용
-// buildStage intro) → 9 s에 단계로 하나씩: 잎이 갈색 → 떨어짐 → 나무가 땅으로 가라앉음 → 지평선이 멀어짐 → 새싹 이랑이 돋음 →
+// buildStage intro) → 9 s에 단계로 하나씩: 잎이 갈색 → 떨어짐 → 나무가 꼭대기부터 먼지로 부서짐(배치 12) → 지평선이 멀어짐 → 새싹 이랑이 돋음 →
 // 그다음 클릭 메마름(그대로). 변화 중 클릭 = skip.
 // 재사용 원천 = works/m09.js (Flow Field 유선 셰이더 · 한붓 균열 = stages/m09/fx.js — 10월 착지도 같이 씀) · 새싹 = 3월 새싹 모델(m03_sprout, _tree.js loadSeed).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m09.js (ctx.config.stages[9])
@@ -216,10 +216,12 @@ export async function load(ctx) {
 
   // ---------- 6월 끝 대역 (착지 변화 동안만 — 피드백 3라운드, 사용자 2026-12-10 ★): 6월 배치 그대로 = 밭 가운데 큰 나무 하나 + 밭 작은 나무들 ----------
   //   자리·키 = 6월 수치(stages[6].fieldTrees · tree · camera)를 그대로 읽음 → 6월 끝이 바뀌면 따라감. 골격 = stages[4].oneTree 템플릿,
-  //   InstancedMesh 가지 1 + 잎 뭉치 1 (큰 나무 = 같은 템플릿 확대). 단계(셰이더 유니폼 셋, CPU 0): 잎이 갈색으로 → 잎이 한 장씩 떨어짐
-  //   → 앙상한 나무가 땅으로 가라앉음(작은 나무 먼저, 큰 나무 마지막). 그림자도 같은 식(깊이 재질). 끝나면 visible = false (그 뒤 비용 0)
+  //   InstancedMesh 가지 1 + 잎 뭉치 1 (큰 나무 = 같은 템플릿 확대). 단계(셰이더 유니폼 셋): 잎이 갈색으로 → 잎이 한 장씩 떨어짐
+  //   → 앙상한 나무가 꼭대기부터 먼지로 부서짐(작은 나무 먼저, 큰 나무 마지막 — 배치 12, 가라앉음 대신) + 경계에서 먼지 (CPU Points).
+  //   그림자도 같은 식(깊이 재질). 끝나면 visible = false (그 뒤 비용 0)
   const summer = buildSummerTrees(IN.trees);
   summer.meshes.forEach((m) => scene.add(m));
+  scene.add(summer.dust.points);
 
   function buildSummerTrees(TT) {
     const OT = ctx.config.stages[4].oneTree, TC = ctx.config.tree;
@@ -270,11 +272,14 @@ export async function load(ctx) {
       new THREE.Vector3(0, H(0, 0) - S6.tree.sink, 0),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), S6.tree.leanAz), new THREE.Vector3().setScalar(S6.tree.scale * TT.hero),
     ));
-    const sk = TT.sink;
+    const sk = TT.crumble;
     const lagA = new Float32Array(mats.length);
     for (let i = 0; i < mats.length; i++) lagA[i] = i === mats.length - 1 ? 1 - sk.span : r() * (1 - sk.span) * sk.smallMax;
     barkGeo.setAttribute('aM09Lag', new THREE.InstancedBufferAttribute(lagA.slice(), 1));
     leafGeo.setAttribute('aM09Lag', new THREE.InstancedBufferAttribute(lagA.slice(), 1));
+    barkGeo.computeBoundingBox();
+    const topH = Math.max(1e-3, barkGeo.boundingBox.max.y);       // 템플릿 키 (높이 비율 1 = 꼭대기 가지)
+    const dust = buildDust(IN.dust, segs, items, mats, lagA, topH, sk, TT.fall);
 
     const LF = TT.fall;
     const vert = (isClump) => `
@@ -293,21 +298,50 @@ export async function load(ctx) {
                           mix(aM09Leaf.y, ${fx(LF.ground)}, m09fp),
                           aM09Leaf.z * (1.0 + ${fx(LF.spread)} * m09fp) + cos(m09fp * 7.0 + m09fr * 6.2832) * m09sw);
         transformed = m09c0 + m09rel;` : ''}
-        float m09sp = smoothstep(0.0, 1.0, clamp((uM09Sink - aM09Lag) / ${fx(sk.span)}, 0.0, 1.0));
-        transformed.y -= m09sp * ${fx(sk.depth)};                                                          // 땅으로 가라앉음
+        vM09Sp = smoothstep(0.0, 1.0, clamp((uM09Sink - aM09Lag) / ${fx(sk.span)}, 0.0, 1.0));   // 배치 12: 부서짐 진행 (그루마다)
+        vM09P = transformed;                                                                               // 템플릿 좌표 (잎은 떨어진 자리)
       }`;
     const head = (isClump) => `
       uniform float uM09Fall, uM09Sink;
       attribute float aM09Lag;
+      varying vec3 vM09P; varying float vM09Sp;
       ${isClump ? 'attribute vec4 aM09Leaf; varying float vM09R;' : ''}`;
+    // 배치 12 (사용자 2026-12-12 피드백 "땅 속으로가 아니라 먼지로"): 꼭대기부터 아래로 부서짐 — 템플릿 높이 비율 + 잡음이 경계 위면 버림.
+    //   본 재질·그림자 깊이 재질이 같은 식 → 그림자도 같이 부서짐. 경계 바로 아래 얇은 밝은 테두리 (m09e — 본 재질만 씀)
+    const fragHead = `
+      varying vec3 vM09P; varying float vM09Sp;
+      float m09hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float m09noise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(m09hash(i), m09hash(i + vec3(1, 0, 0)), f.x), mix(m09hash(i + vec3(0, 1, 0)), m09hash(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(m09hash(i + vec3(0, 0, 1)), m09hash(i + vec3(1, 0, 1)), f.x), mix(m09hash(i + vec3(0, 1, 1)), m09hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }`;
+    const fragCut = `
+      float m09n = 0.65 * m09noise(vM09P * ${fx(sk.scale)}) + 0.35 * m09noise(vM09P * ${fx(sk.scale * 3.1)} + 7.3);
+      float m09h = vM09P.y / ${fx(topH)} + (m09n - 0.5) * ${fx(2 * sk.noise)};
+      float m09front = mix(${fx(1 + sk.noise + sk.band + 0.02)}, ${fx(-sk.noise - sk.band - 0.05)}, vM09Sp);
+      if (vM09Sp > 0.0 && m09h > m09front) discard;
+      float m09e = vM09Sp > 0.0 ? 1.0 - smoothstep(0.0, ${fx(sk.band)}, m09front - m09h) : 0.0;`;
     const patchVert = (sh, isClump) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>${head(isClump)}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>${vert(isClump)}${isClump ? '\nvM09R = aM09Leaf.w;' : ''}`);
     };
+    const patchFrag = (sh, depth) => {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>${fragHead}`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${fragCut}`);
+      if (!depth) {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <color_fragment>', `#include <color_fragment>
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor(THREE, sk.edge)}, m09e);`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += ${glslColor(THREE, sk.edge)} * ${fx(sk.glow)} * m09e;`);
+      }
+    };
     const barkM = barkMaterial(THREE, TC, 'fresh');
-    barkM.onBeforeCompile = (sh) => patchVert(sh, false);
+    barkM.onBeforeCompile = (sh) => { patchVert(sh, false); patchFrag(sh, false); };
     barkM.customProgramCacheKey = () => 'm09-summer-bark';
     const leafM = new THREE.MeshStandardMaterial({
       name: 'm09_summer_clump', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
@@ -315,6 +349,7 @@ export async function load(ctx) {
     leafM.onBeforeCompile = (sh) => {
       patchClumpNormal(sh);
       patchVert(sh, true);
+      patchFrag(sh, false);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uM09Brown;\nvarying float vM09R;')
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -326,7 +361,7 @@ export async function load(ctx) {
     leafM.customProgramCacheKey = () => 'm09-summer-clump';
     const depthMat = (isClump) => {
       const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-      m.onBeforeCompile = (sh) => patchVert(sh, isClump);
+      m.onBeforeCompile = (sh) => { patchVert(sh, isClump); patchFrag(sh, true); };
       m.customProgramCacheKey = () => `m09-summer-depth-${isClump ? 'clump' : 'bark'}`;
       return m;
     };
@@ -335,7 +370,7 @@ export async function load(ctx) {
       const im = new THREE.InstancedMesh(g, m, mats.length);
       im.name = name;
       im.castShadow = im.receiveShadow = true;
-      im.frustumCulled = false;          // 셰이더가 잎을 흩고 나무를 내림 — 경계 구가 틀림 (밭 하나라 그냥 그림)
+      im.frustumCulled = false;          // 셰이더가 잎을 흩음 — 경계 구가 틀림 (밭 하나라 그냥 그림)
       im.raycast = () => {};
       im.customDepthMaterial = depthMat(isClump);
       extra.push(im.customDepthMaterial);
@@ -349,12 +384,134 @@ export async function load(ctx) {
       return im;
     });
     return {
-      meshes, extra,
-      /** 단계 셋 (각 0..1): 갈색 → 떨어짐 → 가라앉음 */
+      meshes, extra, dust,
+      /** 단계 셋 (각 0..1): 갈색 → 떨어짐 → 부서짐 (배치 12: 가라앉음 대신) */
       set(brown, fall, sink) {
         U.uM09Brown.value = brown; U.uM09Fall.value = fall; U.uM09Sink.value = sink;
         const on = sink < 1;
         meshes.forEach((m) => { m.visible = on; });
+      },
+    };
+  }
+
+  // ---------- 배치 12 (사용자 2026-12-12 피드백): 부서지는 경계에서 먼지가 피어올라 바람에 날려감 ----------
+  //   점 = 가지 마디(시작·가운데·끝) + 떨어진 잎 뭉치 자리 (템플릿 좌표, 높이 순 정렬). 매 프레임 그루마다 경계 높이 ± window 안 점에서
+  //   rate × 배율² 알을 냄 → 인스턴스 행렬로 월드. CPU 고리 버퍼 (max알), 위치·투명도·크기만 올림. 셰이더 경계와 같은 식 (잡음 제외)
+  function buildDust(D, segs, items, mats, lagA, topH, sk, LF) {
+    const sp = [];
+    for (const sg of segs) {
+      for (const k of [0, 0.5, 1]) sp.push([sg.a[0] + (sg.b[0] - sg.a[0]) * k, sg.a[1] + (sg.b[1] - sg.a[1]) * k, sg.a[2] + (sg.b[2] - sg.a[2]) * k]);
+    }
+    for (const it of items) sp.push([it.pos[0] * (1 + LF.spread), LF.ground, it.pos[2] * (1 + LF.spread)]);
+    sp.sort((a, b) => a[1] - b[1]);
+    const sh = Float32Array.from(sp, (p) => p[1] / topH);           // 높이 비율 (정렬됨)
+    const lower = (h) => { let lo = 0, hi = sh.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sh[m] < h) lo = m + 1; else hi = m; } return lo; };
+    const sc = mats.map((m) => m.getMaxScaleOnAxis());
+    const s0 = Math.min(...sc);
+    const rateOf = sc.map((v) => D.rate * Math.min(D.rateMax, (v / s0) ** 2));
+    const acc = new Float32Array(mats.length);
+    const N = D.max, r = mulberry32(D.seed);
+    const pos = new Float32Array(N * 3), aA = new Float32Array(N), aS = new Float32Array(N);
+    const vel = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N).fill(0), size = new Float32Array(N);
+    let next = 0, alive = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aA', new THREE.BufferAttribute(aA, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aS', new THREE.BufferAttribute(aS, 1).setUsage(THREE.DynamicDrawUsage));
+    const DU = { uScale: { value: 1 }, uFogCol: { value: new THREE.Color() }, uFogNear: { value: 10 }, uFogFar: { value: 100 } };
+    const mat = new THREE.ShaderMaterial({
+      uniforms: DU,
+      vertexShader: /* glsl */`
+        attribute float aA; attribute float aS;
+        uniform float uScale, uFogNear, uFogFar;
+        varying float vA; varying float vFog;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float depth = -mv.z;
+          vA = aA;
+          vFog = smoothstep(uFogNear, uFogFar, depth);
+          gl_PointSize = aA > 0.003 ? min(aS * uScale / max(depth, 0.3), 96.0) : 0.0;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */`
+        uniform vec3 uFogCol;
+        varying float vA; varying float vFog;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          float a = 1.0 - smoothstep(0.3, 1.0, d);
+          gl_FragColor = vec4(mix(${glslColor(THREE, D.color)} * ${fx(D.light)}, uFogCol, vFog * ${fx(D.fogK)}), a * vA * ${fx(D.opacity)});
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.name = 'm09_summer_dust';
+    points.frustumCulled = false;
+    points.raycast = () => {};
+    points.renderOrder = 2;
+    points.visible = false;
+    const W = [Math.cos(FL.windAngle), Math.sin(FL.windAngle)];
+    const v = new THREE.Vector3();
+    let clock = 0, spawned = 0;
+    const hiF = 1 + sk.noise + sk.band + 0.02, loF = -sk.noise - sk.band - 0.05;
+    function emit(i, p) {
+      const j = next; next = (next + 1) % N;
+      v.set(p[0], p[1], p[2]).applyMatrix4(mats[i]);
+      pos[j * 3] = v.x + (r() - 0.5) * 0.3 * sc[i]; pos[j * 3 + 1] = v.y; pos[j * 3 + 2] = v.z + (r() - 0.5) * 0.3 * sc[i];
+      const a = r() * Math.PI * 2, h = D.spread * r();
+      vel[j * 3] = Math.cos(a) * h; vel[j * 3 + 1] = D.up[0] + (D.up[1] - D.up[0]) * r(); vel[j * 3 + 2] = Math.sin(a) * h;
+      age[j] = 0; life[j] = D.life[0] + (D.life[1] - D.life[0]) * r();
+      size[j] = D.size[0] + (D.size[1] - D.size[0]) * r();
+      spawned++;
+    }
+    return {
+      points,
+      get spawned() { return spawned; },
+      get alive() { return alive; },
+      /** sink = 부서짐 유니폼 (0..1) · scale = 화면 픽셀 배율 · fog = 장면 안개 */
+      update(dt, sink, scale, fog) {
+        clock += dt;
+        const was = alive;
+        let made = false;
+        if (sink > 0 && sink < 1) {
+          for (let i = 0; i < mats.length; i++) {
+            const q = Math.min(1, Math.max(0, (sink - lagA[i]) / sk.span));
+            if (q <= 0 || q >= 1) continue;
+            const pr = q * q * (3 - 2 * q);
+            const f = hiF + (loF - hiF) * pr;
+            const a = lower(f - D.window), b = lower(f + D.window);
+            if (b <= a) { acc[i] = 0; continue; }
+            acc[i] += rateOf[i] * dt;
+            while (acc[i] >= 1) { acc[i] -= 1; emit(i, sp[a + Math.floor(r() * (b - a))]); made = true; }
+          }
+        }
+        if (!was && !made) return;                       // 먼지 없음 → 비용 0
+        alive = 0;
+        for (let j = 0; j < N; j++) {
+          if (life[j] <= 0) { aA[j] = 0; continue; }
+          age[j] += dt;
+          const k = age[j] / life[j];
+          if (k >= 1) { life[j] = 0; aA[j] = 0; continue; }
+          alive++;
+          const o = j * 3, ph = clock * 1.3 + j * 0.37;
+          // 바람 쪽으로 점점 실림 (windMax까지) + 흔들림 + 감속 (솟음은 천천히 줄어듦)
+          const along = vel[o] * W[0] + vel[o + 2] * W[1];
+          const push = along < D.windMax ? D.wind : 0;
+          vel[o] += (W[0] * push + Math.sin(ph + pos[o + 2] * 0.4) * D.turb) * dt;
+          vel[o + 2] += (W[1] * push + Math.cos(ph * 1.1 + pos[o] * 0.4) * D.turb) * dt;
+          vel[o + 1] += Math.sin(ph * 0.7) * D.turb * 0.4 * dt;
+          const dg = Math.exp(-D.drag * dt);
+          vel[o + 1] *= dg;
+          pos[o] += vel[o] * dt; pos[o + 1] += vel[o + 1] * dt; pos[o + 2] += vel[o + 2] * dt;
+          aA[j] = Math.min(1, age[j] / 0.25) * (1 - k) ** 1.5;
+          aS[j] = size[j] * (1 + (D.grow - 1) * k);
+        }
+        points.visible = alive > 0;
+        geo.attributes.position.needsUpdate = true;
+        geo.attributes.aA.needsUpdate = true;
+        geo.attributes.aS.needsUpdate = true;
+        DU.uScale.value = scale;
+        if (fog) { DU.uFogCol.value.copy(fog.color); DU.uFogNear.value = fog.near; DU.uFogFar.value = fog.far; }
       },
     };
   }
@@ -475,9 +632,11 @@ export async function load(ctx) {
   //   잎이 갈색 + 둘레 풀·먼 나무 황금 → 잎이 떨어짐 → 나무가 가라앉음 → 지평선이 멀어짐(안개 거리 여름 아지랑이 → 9월) → 새싹 → 바람결 → 첫 균열
   const flowOpacity = flow.lines.material.opacity;
   const fog1 = { near: scene.fog.near, far: scene.fog.far };
+  let crumbleV = 0;                // 배치 12: 나무 부서짐 진행 (먼지가 같은 값으로 경계를 따라감)
   function applyIntro(k) {
     fromU.value = 1 - sub01(k, IN.ring);
-    summer.set(sub01(k, IN.brown), sub01(k, IN.fall), sub01(k, IN.sink));
+    crumbleV = sub01(k, IN.crumble);
+    summer.set(sub01(k, IN.brown), sub01(k, IN.fall), crumbleV);
     const fg = smooth01(sub01(k, IN.horizon)), f0 = IN.fogFrom;
     scene.fog.near = fog1.near * (f0 + (1 - f0) * fg);
     scene.fog.far = fog1.far * (f0 + (1 - f0) * fg);
@@ -554,6 +713,7 @@ export async function load(ctx) {
         applyIntro(intro.k);
         introShown = intro.done;
       }
+      summer.dust.update(dt, crumbleV, pxScale, scene.fog);   // 배치 12: 먼지는 변화가 끝난 뒤에도 다 날려갈 때까지
       if (lv < clicks) {
         lv = Math.min(clicks, lv + dt / DR.stepDur);
         const i = Math.floor(lv), k = (i + smooth01(lv - i)) / DR.levels;   // 단계마다 천천히 출발해 천천히 멈춤
