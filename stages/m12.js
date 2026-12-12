@@ -671,9 +671,21 @@ export async function load(ctx) {
     applyHero();
     SPU.uHero.value.set(x, 0, z);
     seedU.uAt.value.set(((x - X0) / W) * NX, ((z - Z0) / D) * NZ);
+    // 배치 10 (사용자 2026-12-12 "한번에 바꾸지 말고 서서히"): 녹는 구멍을 한 번에 뚫지 않고 seedGrow s 동안 0 → meltR로 넓힘 (V 얼룩은 첫 패스만)
+    seedK = 0;
+    seedPass(0);
+    refreshHint();
+  }
+  let seedK = -1;
+  function seedPass(dt) {
+    const first = seedK === 0 && dt === 0;
+    seedK = Math.min(1, seedK + dt / RD.seedGrow);
+    const e = 1 - (1 - seedK) * (1 - seedK);
+    seedU.uSeedR.value = first ? RD.seedR * NX / W : 0;
+    seedU.uMeltR.value = RD.meltR * NX / W * Math.max(e, 0.12);
     seedU.uTime.value = clock;
     swapTo(seedMat);
-    refreshHint();
+    if (seedK >= 1) seedK = -1;
   }
 
   const dbs = new THREE.Vector2();
@@ -705,6 +717,7 @@ export async function load(ctx) {
         SNU.uThick.value = thick;
         capU.uCap.value = lerp(PI.cap[0], PI.cap[1], k);
       }
+      if (seedK >= 0) seedPass(dt);
       if (rdOn) {
         stepAcc = Math.min(stepAcc + RD.steps * dt, RD.maxPerFrame);
         const n = Math.floor(stepAcc);
@@ -759,7 +772,7 @@ export async function load(ctx) {
       const quick = performance.now() - down.t < 600;
       down = null;
       if (moved > 6 || !quick) return;                 // 드래그(궤도 카메라) 제외
-      if (!st.intro.done) { st.intro.skip(); return; } // 11월 → 폭설 변화 중 클릭 (★ 3A): 바로 이 달 모습만 — 녹음 시작으로 세지 않음
+      if (!st.intro.done) { st.intro.skip(); return; } // 11월 → 폭설 변화 중 클릭 (★ 3A): 남은 변화를 빨리 감기만 (배치 10) — 녹음 시작으로 세지 않음
       if (phase !== 'storm') return;                   // 이미 시작함
       ground.constant = -(soilY + SN.lift + thick);
       if (!ev.ray.intersectPlane(ground, hitP) || Math.hypot(hitP.x - PL.cx, hitP.z - PL.cz) > 40) return;

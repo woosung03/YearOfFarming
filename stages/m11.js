@@ -538,11 +538,31 @@ export async function load(ctx) {
     plan = solvePlan(S, strokes, { final: final(), end, tau, prev });
     tDec = plan.tDec;
     decSorted = Array.from(tDec).sort((a, b) => a - b);
-    setTiles(tiles, S, prev, plan, N);
+    setTiles(tiles, S, prev, plan, N, tau);
     writeFrost();
   }
   writeFrost();
 
+  // 배치 10: 다 끝난 뒤 다시 = 한 번에 지우지 않고 타임라인을 draw.rewind s 동안 거꾸로 돌림 (둔덕이 가라앉고 옛 작물이 다시 모임) → tau 0에서 reset
+  //   (tau 0 모습 = reset 직후 모습이라 이어짐). 되감는 동안 누르고 있으면 끝난 뒤 그 자리에서 획 시작
+  let rewind = null;
+  function startRewind(x, z) {
+    rewind = { from: tau, e: 0, R: DR.rewind, hold: [x, z] };
+    running = false;
+    shownK = -1; shownPhase = '';
+    ctx.ui.setHint('밭을 처음으로 되돌립니다.');
+  }
+  function stepRewind(dt) {
+    rewind.e = Math.min(rewind.R, rewind.e + dt);
+    const u = rewind.e / rewind.R, f = u * u * (3 - 2 * u);
+    apply(rewind.from * (1 - f));
+    if (u < 1) return;
+    const hold = rewind.hold;
+    rewind = null;
+    reset();
+    if (hold) { begin(...hold); return; }
+    ctx.ui.setHint('밭을 길게 끌어 고랑을 그으세요.');
+  }
   function reset() {                                 // 다 끝난 뒤 다시 = 처음부터 (도장은 한 번)
     strokes = []; counted = 0; live = null; slotNext = 0;
     tau = 0; running = false;
@@ -662,7 +682,8 @@ export async function load(ctx) {
       U.uTime.value = t;
       ctx.renderer.getDrawingBufferSize(dbs);
       U.uScale.value = dbs.y * 0.5 / Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2));
-      if (running) {
+      if (rewind) stepRewind(dt);
+      else if (running) {
         tau = Math.min(TOTAL, tau + dt);
         if (tau >= TOTAL) {
           running = false;
@@ -671,7 +692,7 @@ export async function load(ctx) {
           if (alive && !ctx.ui.stamp()) st.post?.beat();
         } else hint();
       }
-      if (tau !== applied) apply(tau);
+      if (!rewind && tau !== applied) apply(tau);
       updateCuts(t);
       dustPts.visible = running;
       end();
@@ -689,18 +710,20 @@ export async function load(ctx) {
     onPointer(ev) {
       if (ev.type === 'move') {
         if (live && ev.ray.intersectPlane(ground, hitP)) extend(hitP.x, hitP.z);
+        else if (rewind?.hold && ev.ray.intersectPlane(ground, hitP)) rewind.hold = [hitP.x, hitP.z];
         return;
       }
       if (ev.button !== 0) return;
       if (ev.type === 'down') {
-        if (!st.intro.done) { st.intro.skip(); return; } // 10월 → 11월 변화 중 클릭 (★ 3A): 바로 이 달 모습만
-        if (live || !ev.ray.intersectPlane(ground, hitP) || !inGrid(hitP.x, hitP.z)) return;   // 칸 밖 끌기 = 궤도 카메라
+        if (!st.intro.done) { st.intro.skip(); return; } // 10월 → 11월 변화 중 클릭 (★ 3A): 남은 변화를 빨리 감기 (배치 10)
+        if (live || rewind || !ev.ray.intersectPlane(ground, hitP) || !inGrid(hitP.x, hitP.z)) return;   // 칸 밖 끌기 = 궤도 카메라
         if (final() && running) return;              // 남은 칸이 번지는 중
-        if (final()) reset();                        // 다 끝난 뒤 다시 = 처음부터
+        if (final()) { startRewind(hitP.x, hitP.z); ctx.orbit(false); return; }   // 다 끝난 뒤 다시 = 되감아 처음부터
         begin(hitP.x, hitP.z);
         ctx.orbit(false);                            // 끄는 동안 카메라가 돌지 않게
         return;
       }
+      if (ev.type === 'up' && rewind?.hold) { rewind.hold = null; ctx.orbit(true); return; }
       if (ev.type !== 'up' || !live) return;
       if (ev.ray.intersectPlane(ground, hitP)) extend(hitP.x, hitP.z);
       ctx.orbit(true);
@@ -858,16 +881,22 @@ export function furrowPlan(S) {
  * 고랑 타일을 새 풀이로 고침 (칸이 정해질 때마다 — 메시·재질·지오메트리는 그대로).
  * 바뀐 칸(타일·결정 시각)과 그 이웃(aNb)만 정점 attribute를 다시 쓰고 그 범위만 올림 — 칸 300개 × 169 정점을 매번 다시 만들지 않게. prev null = 전부
  */
-function setTiles(tiles, S, prev, plan, N) {
-  const A = S.area, n = A.cols * A.rows, nv = (S.tile.seg + 1) ** 2;
-  const geo = tiles.geometry, o = tileOpts(S, null, plan, N);
+function setTiles(tiles, S, prev, plan, N, tau = 0) {
+  const A = S.area, n = A.cols * A.rows, nv = (S.tile.seg + 1) ** 2, MT = S.tile.morph;
+  // 배치 10 (사용자 2026-12-12 "한번에 바꾸지 말고 서서히"): 보이는 칸(vis ≤ tau)은 다시 정해져도 사라지지 않음 —
+  //   보이는 시각을 그대로 두고 능선·흙덩이만 옛 모양 → 새 모양으로 morph s 동안 바뀜 (aMorph = 옛 능선 · 옛 흙덩이 · 바뀌기 시작한 시각)
+  const vis = tiles.userData.vis, was = Float32Array.from(vis);
+  for (let c = 0; c < n; c++) vis[c] = prev && was[c] <= tau ? was[c] : plan.tDec[c];
+  const geo = tiles.geometry, o = { ...tileOpts(S, null, plan, N), tDec: vis };
   const arr = { pos: geo.getAttribute('position').array };
-  const attrs = ['aRidge', 'aClod', 'aCell', 'aNb'].map((k) => geo.getAttribute(k));
-  [arr.aRidge, arr.aClod, arr.aCell, arr.aNb] = attrs.map((at) => at.array);
-  const dirty = new Uint8Array(n);
+  const attrs = ['aRidge', 'aClod', 'aCell', 'aNb', 'aMorph'].map((k) => geo.getAttribute(k));
+  [arr.aRidge, arr.aClod, arr.aCell, arr.aNb, arr.aMorph] = attrs.map((at) => at.array);
+  if (!prev) arr.aMorph.fill(-NEVER);
+  const dirty = new Uint8Array(n), morph = new Uint8Array(n);
   for (let c = 0; c < n; c++) {
-    if (prev && prev.wfc.tile[c] === plan.wfc.tile[c] && prev.tDec[c] === plan.tDec[c]) continue;
+    if (prev && prev.wfc.tile[c] === plan.wfc.tile[c] && was[c] === vis[c]) continue;
     dirty[c] = 1;
+    if (prev && was[c] <= tau && prev.wfc.tile[c] !== plan.wfc.tile[c]) morph[c] = 1;
     for (let di = 0; di < 4; di++) { const q = plan.wfc.nb(c, di); if (q >= 0) dirty[q] = 1; }
   }
   for (const at of attrs) at.clearUpdateRanges();
@@ -875,7 +904,16 @@ function setTiles(tiles, S, prev, plan, N) {
     if (!dirty[c]) continue;
     let e = c;
     while (e + 1 < n && dirty[e + 1]) e++;
-    for (let q = c; q <= e; q++) fillTileCell(o, arr, q);
+    for (let q = c; q <= e; q++) {
+      if (!morph[q]) { fillTileCell(o, arr, q); continue; }
+      const p0 = q * nv, oldR = new Float32Array(nv), oldC = new Float32Array(nv);
+      for (let v = 0; v < nv; v++) {          // 지금 보이는 모양 (morph 중이면 그 중간)
+        const p = p0 + v, k = smooth(arr.aMorph[p * 3 + 2], arr.aMorph[p * 3 + 2] + MT, tau);
+        oldR[v] = lerp(arr.aMorph[p * 3], arr.aRidge[p], k); oldC[v] = lerp(arr.aMorph[p * 3 + 1], arr.aClod[p], k);
+      }
+      fillTileCell(o, arr, q);
+      for (let v = 0; v < nv; v++) { const p = p0 + v; arr.aMorph[p * 3] = oldR[v]; arr.aMorph[p * 3 + 1] = oldC[v]; arr.aMorph[p * 3 + 2] = tau; }
+    }
     for (const at of attrs) at.addUpdateRange(c * nv * at.itemSize, (e - c + 1) * nv * at.itemSize);
     c = e;
   }
@@ -923,6 +961,7 @@ function lightStrip(THREE, seg, o) {
 export function furrowTiles(THREE, S, land, plan, N = createNoise(1101)) {
   const tiles = new THREE.Mesh(tileGeometry(THREE, tileOpts(S, land, plan, N)), tileMaterial(THREE, S.tile));
   tiles.name = 'm11_furrow_tiles';
+  tiles.userData.vis = Float32Array.from(plan.tDec);   // 칸이 보이기 시작한 시각 (setTiles — 다시 정해져도 보이는 칸은 그대로)
   tiles.receiveShadow = true;
   // 배치 7 b2: 그림자 = 같은 정점 코드의 깊이 재질 (솟는 능선이 달빛 그림자를 드리움). 장면 추적기가 못 봄 → 무대가 st.tracker.track
   tiles.customDepthMaterial = tiles.material.userData.depth;
@@ -1271,6 +1310,7 @@ function tileGeometry(THREE, o) {
   const arr = {
     pos: new Float32Array(total * 3), aRidge: new Float32Array(total), aClod: new Float32Array(total),
     aCell: new Float32Array(total * 2), aNb: new Float32Array(total * 4),
+    aMorph: new Float32Array(total * 3).fill(-NEVER),   // 옛 능선 · 옛 흙덩이 · 바뀐 시각 (−NEVER = 안 바뀜) — setTiles
   };
   const aBase = new Float32Array(total), aUV = new Float32Array(total * 2);
   const idx = [];
@@ -1306,6 +1346,7 @@ function tileGeometry(THREE, o) {
   geo.setAttribute('aUV', new THREE.BufferAttribute(aUV, 2));
   geo.setAttribute('aCell', dyn(arr.aCell, 2));
   geo.setAttribute('aNb', dyn(arr.aNb, 4));
+  geo.setAttribute('aMorph', dyn(arr.aMorph, 3));
   geo.setIndex(total > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 40);
   return geo;
@@ -1320,6 +1361,7 @@ function tileMaterial(THREE, TL) {
     uSoil: { value: new THREE.Color(TL.soil) }, uRidgeCol: { value: new THREE.Color(TL.ridge) },
     uEmis: { value: new THREE.Color(TL.emissive) }, uFlash: { value: new THREE.Color(TL.flash) },
     uFlashDur: { value: TL.flashDur }, uFlashAmt: { value: TL.flashAmt },
+    uDip: { value: TL.dip }, uOpen: { value: TL.open }, uMorph: { value: TL.morph }, uFlashAtk: { value: TL.flashAttack },
     // 12월 착지(= 11월 끝 고랑)에서 눈이 덮음: 0 = 그대로(11월) → 골부터 하얗게, 능선이 낮아져 땅 아래로 (피드백 2라운드)
     uSnow: { value: 0 }, uSnowCol: { value: new THREE.Color('#FFFFFF') }, uSnowGlow: { value: new THREE.Color(0x000000) },
   };
@@ -1327,8 +1369,8 @@ function tileMaterial(THREE, TL) {
   // 정점 코드 = 본 재질 + 그림자 깊이 재질(배치 7 b2 — 타일이 그림자를 드리움)이 같이 씀
   const vHead = /* glsl */`
       attribute float aBase; attribute float aRidge; attribute float aClod;
-      attribute vec2 aUV; attribute vec2 aCell; attribute vec4 aNb;
-      uniform float uTau, uRise, uLift, uCap, uSnow;
+      attribute vec2 aUV; attribute vec2 aCell; attribute vec4 aNb; attribute vec3 aMorph;
+      uniform float uTau, uRise, uLift, uCap, uSnow, uDip, uOpen, uMorph;
       varying vec2 vUV; varying vec2 vXZ; varying float vSince; varying float vRidgeK; varying vec4 vDEdge;
       flat varying vec4 vOpen;
     `;
@@ -1338,13 +1380,16 @@ function tileMaterial(THREE, TL) {
         float kr = clamp(since / uRise, 0.0, 1.0);
         float bk = kr - 1.0;
         float rise = since < 0.0 ? 0.0 : 1.0 + 2.70158 * bk * bk * bk + 1.70158 * bk * bk;   // easeOutBack
-        vec4 open = step(aNb, vec4(uTau));                       // 1 = 그 변 이웃이 이미 정해짐
+        vec4 open = smoothstep(aNb, aNb + vec4(uOpen), vec4(uTau));   // 1 = 그 변 이웃이 이미 정해짐 (배치 10: uOpen s 동안 서서히 이어짐)
         vec4 dEdge = vec4(1.0 - aUV.y, 1.0 - aUV.x, aUV.y, aUV.x);   // N E S W 변까지 (칸 비율)
         vec4 cap = mix(smoothstep(vec4(0.0), vec4(uCap), dEdge), vec4(1.0), open);
         float capK = cap.x * cap.y * cap.z * cap.w;
-        transformed.y = since < 0.0 ? aBase - 1.0 : aBase + uLift + (aClod + aRidge * capK) * rise;
+        float mk = smoothstep(aMorph.z, aMorph.z + uMorph, uTau);   // 다시 정해진 칸: 옛 모양 → 새 모양
+        float ridge = mix(aMorph.x, aRidge, mk), clod = mix(aMorph.y, aClod, mk);
+        float up = smoothstep(0.0, uRise * 0.5, since);              // 바닥도 땅 밑 uDip m에서 올라옴 (한 번에 생기지 않게)
+        transformed.y = since < 0.0 ? aBase - 1.0 : aBase - uDip + (uLift + uDip) * up + (clod + ridge * capK) * rise;
         transformed.y = mix(transformed.y, aBase - 0.04, smoothstep(0.35, 1.0, uSnow));
-        vUV = aUV; vXZ = position.xz; vSince = since; vRidgeK = aRidge * capK * min(rise, 1.0); vDEdge = dEdge; vOpen = open;`;
+        vUV = aUV; vXZ = position.xz; vSince = since; vRidgeK = ridge * capK * min(rise, 1.0); vDEdge = dEdge; vOpen = open;`;
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
@@ -1356,7 +1401,7 @@ function tileMaterial(THREE, TL) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = vHead + sh.vertexShader.replace('#include <begin_vertex>', vBody);
     sh.fragmentShader = /* glsl */`
-      uniform float uRag, uHeight, uFlashDur, uFlashAmt, uSnow;
+      uniform float uRag, uHeight, uFlashDur, uFlashAmt, uSnow, uFlashAtk;
       uniform vec3 uSoil, uRidgeCol, uEmis, uFlash, uSnowCol, uSnowGlow;
       varying vec2 vUV; varying vec2 vXZ; varying float vSince; varying float vRidgeK; varying vec4 vDEdge;
       flat varying vec4 vOpen;
@@ -1371,7 +1416,7 @@ function tileMaterial(THREE, TL) {
         if (vSince < 0.0) discard;
         // 아직 안 정해진 이웃 쪽 가장자리 = 들쭉날쭉 (흙이 그쪽으로 아직 덜 넘어감 — 격자 선이 생기지 않게)
         float rag = uRag * (0.25 + 0.75 * m11n(vXZ * 3.1));
-        vec4 cut = (1.0 - vOpen) * step(vDEdge, vec4(rag));
+        vec4 cut = (1.0 - vOpen) * step(vDEdge, vec4(rag) * (1.0 - vOpen));   // 이웃이 정해지면 들쭉날쭉이 서서히 메워짐
         if (cut.x + cut.y + cut.z + cut.w > 0.0) discard;
         float rk = clamp(vRidgeK / uHeight, 0.0, 1.0);
         vec3 soil = mix(uSoil, uRidgeCol, smoothstep(0.15, 0.95, rk));
@@ -1380,7 +1425,7 @@ function tileMaterial(THREE, TL) {
         diffuseColor.rgb = mix(soil, uSnowCol, m11sw);`)
       .replace('#include <emissivemap_fragment>', /* glsl */`
         #include <emissivemap_fragment>
-        totalEmissiveRadiance += (uEmis + uFlash * uFlashAmt * exp(-max(vSince, 0.0) / uFlashDur) * (0.4 + 0.6 * rk)) * (1.0 - m11sw) + uSnowGlow * m11sw;`);
+        totalEmissiveRadiance += (uEmis + uFlash * uFlashAmt * exp(-max(vSince, 0.0) / uFlashDur) * clamp(vSince / uFlashAtk, 0.0, 1.0) * (0.4 + 0.6 * rk)) * (1.0 - m11sw) + uSnowGlow * m11sw;`);
   };
   mat.customProgramCacheKey = () => 'm11-tiles';
   return mat;

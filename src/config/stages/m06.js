@@ -14,11 +14,11 @@ export default {
   // 같은 나무 = ctx.config.stages[4].oneTree 골격의 나이 4.0 × 1.05 → 키 ≈ 11 m (싱싱한 잎 뭉치 가득)
   tree: { age: 4.0, scale: 1.05, lean: 0.05, leanAz: 0.15, sink: 0.15, bark: 'fresh', growDepth: 2 },   // growDepth = 이 깊이 이상 마디부터 새 가지가 남
   // 파이프 모델 (골격 + 새 가지 한 그래프): 굵기 = tipR × 끝 수^(1/exp) — 가지가 늘수록 줄기도 굵어짐
-  pipe: { tipR: 0.06, exp: 2.0, maxR: 2.4, flare: 0.7, flareH: 1.8 },
+  pipe: { tipR: 0.06, exp: 2.0, maxR: 2.4, flare: 0.7, flareH: 1.8, follow: 3 },   // follow = 배치 10: 보이는 굵기가 따라가는 빠르기 (/s, 한 번에 굵어지지 않게)
   clumps: {
     leaves: 8, fold: 0.4,
     base: { size: [0.6, 0.9], along: 0.6 },                 // 처음 나무 뭉치 (tipSpots)
-    sc: { size: [0.75, 1.15], maxTips: 2, max: 2600 },      // 새 가지 끝(끝 수 ≤ maxTips) 마디마다 뭉치
+    sc: { size: [0.75, 1.15], maxTips: 2, max: 2600, fadeIn: 0.45, fadeOut: 0.6 },   // 새 가지 끝(끝 수 ≤ maxTips) 마디마다 뭉치 · 배치 10: 생길 때·빠질 때 서서히 (s)
     tint: [0.0, 0.14],                                      // 0 싱싱 (한여름)
     droop: { y: 0.35, squash: 0.3 },                        // 밤에 처짐 (뭉치 크기 배 · 납작)
   },
@@ -89,7 +89,7 @@ export default {
   // (배치 8) 블룸 밝기 문턱 — 공용 0.9면 흰 열기 하늘(지평선 밝기 0.92~0.94)이 통째로 번짐. 1.02 = 하늘·안개(≤ 1.0)는 안 번지고 덧셈 빛만
   bloomThreshold: 1.02,
   goal: 970,                                               // 커밋 ≈ 970 → 도장 (1000 중 — 끝까지 안 닿는 몇 개는 남음)
-  attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25 },
+  attractors: { color: '#FFC94A', night: '#FFE7A0', size: 0.9, day: 0.85, nightK: 1.6, twinkle: 0.25, fadeOut: 0.45 },   // fadeOut = 배치 10: 가지가 닿은 점이 흐려지는 시간 (s)
   // 열기·짧은 밤 (1.5시간 = nightDur s)
   heatTime: 6, coolTime: 5, nightDur: 4,
   night: {

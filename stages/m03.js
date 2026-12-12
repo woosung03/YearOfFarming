@@ -230,6 +230,8 @@ export async function load(ctx) {
   water.points.renderOrder = 4;
   sec.add(water.points);
   const wAge = new Float32Array(WMAX), wLife = new Float32Array(WMAX);
+  const wIn = new Float32Array(WMAX);   // 배치 10: 새로 보이기 시작한 물 알갱이가 W.appear s 동안 서서히 (세대마다 수가 늘 때 한 번에 생기지 않게)
+  let wShown = 0;
   const rnd = mulberry32(303);
   const [bx0, bx1, by0, by1] = W.box;
   const wz = R.zLift + R.zAmp + 0.02;
@@ -324,6 +326,8 @@ export async function load(ctx) {
   let inSection = false, moving = false, viewTok = 0, alive = true;
   let rootsDirty = false, tipClock = 0, doneT = -1, stepped = false;
   let riseT = -1;               // 다 자란 뒤 저절로 밭 위로까지 남은 시간 (−1 = 없음)
+  // 배치 10 (사용자 2026-12-12 "한번에 바꾸지 말고 서서히"): 씨앗이 닿은 뒤 SD.settle s 동안 공중 빛 → 묻힌 빛 · 새싹 · 벽 빛이 서서히
+  let landT = -1, plantK = 0, rotFrom = 0;
   let down = null;
   const segOut = [];
   const curl = [0, 0];
@@ -388,6 +392,7 @@ export async function load(ctx) {
     phase = 'falling';
     fallT = 0;
     fallFrom.copy(seed.position);
+    rotFrom = ((seed.rotation.y % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;   // 닿을 때 0이 되게 (돌다 툭 멈추지 않게)
     fallTo.set(px, SD.y, zW + SD.zOut);
     ctx.ui.setHint('씨앗이 흙에 묻히는 중…');   // (배치 7 a1) 낙하·카메라 이동 동안 — 착지 안내("밭을 클릭…")가 남아 있지 않게
     toSection().then((ok) => { if (ok) { growing = true; growDelay = R.startDelay; hint(); } });
@@ -401,6 +406,7 @@ export async function load(ctx) {
     if (sprout) sprout.visible = true;
     sec.visible = true;
     pulseT = 0;
+    landT = 0; plantK = 0;
     applySprout();
   }
 
@@ -416,6 +422,7 @@ export async function load(ctx) {
     tipN = 0;
     let n = 0;
     const segs = RT.segs;
+    const tipLive = done ? 1 - easeInOut(clamp01(doneT / R.doneDur)) : 1;   // 배치 10: 다 자란 순간 끝 빛이 doneDur 동안 꺼짐
     for (let i = 0; i < segs.length; i++) {
       const b = RT.born[i];
       if (b > g) continue;
@@ -430,7 +437,9 @@ export async function load(ctx) {
       // 끝 빛: 자라는 끝 = 1, 이번 세대 끝에 닿은 뒤 = fade(경로 m) 동안 줄어듦
       let a = 0;
       if (b === g && k < 1) a = 1;
-      else if (RT.term[i] & bit && !done) a = Math.max(0, 1 - (reveal - s.d1) / T.fade);
+      else if (RT.term[i] & bit) a = Math.max(0, 1 - (reveal - s.d1) / T.fade) * tipLive;
+      // 배치 10: 세대가 바뀔 때 앞 세대 끝 빛이 툭 꺼지지 않고 새 세대 첫 1/4 동안 줄어듦
+      if (g > 1 && b < g && (RT.term[i] & (bit >> 1)) && f < 0.25) a = Math.max(a, Math.max(0, 1 - (RT.maxD[g - 1] + 0.01 - s.d1) / T.fade) * (1 - f / 0.25) * tipLive);
       if (a > 0) {
         tips.pos[n * 3] = end[0]; tips.pos[n * 3 + 1] = end[1]; tips.pos[n * 3 + 2] = end[2] + 0.02;
       }
@@ -530,8 +539,11 @@ export async function load(ctx) {
 
   function stepWater(dt, t, count, pull) {
     const ct = t * W.curlTime;
+    for (let i = wShown; i < count; i++) wIn[i] = 0;
+    wShown = count;
     for (let i = 0; i < count; i++) {
       const o = i * 3;
+      wIn[i] = Math.min(1, wIn[i] + dt / W.appear);
       wAge[i] += dt;
       if (wAge[i] >= wLife[i]) spawnWater(i, false);
       let x = water.pos[o], y = water.pos[o + 1];
@@ -553,7 +565,7 @@ export async function load(ctx) {
       if (x < bx0 || x > bx1 || y < by0 || y > by1) { spawnWater(i, false); water.alpha[i] = 0; continue; }
       water.pos[o] = x; water.pos[o + 1] = y;
       const k = wAge[i] / wLife[i];
-      water.alpha[i] = Math.min(1, k * 4) * Math.min(1, (1 - k) * 3) * soak;
+      water.alpha[i] = Math.min(1, k * 4) * Math.min(1, (1 - k) * 3) * soak * wIn[i];
     }
     water.setCount(count);
     water.commit();
@@ -570,7 +582,7 @@ export async function load(ctx) {
   function applySprout() {
     if (!sprout) return;
     sproutPose(growP, pose);
-    sprout.scale.setScalar(0.4 + 0.6 * pose[0]);
+    sprout.scale.setScalar(Math.max((0.4 + 0.6 * pose[0]) * plantK, 1e-4));
     keys.fill(0);
     keys[0] = pose[1]; keys[1] = pose[2];
   }
@@ -598,9 +610,14 @@ export async function load(ctx) {
       const end = ctx.perf.time('m03');
       const hb = heartbeat((t / SD.pulsePeriod) % 1);
       const grownK = growP / G;
+      if (phase === 'planted' && plantK < 1) {
+        landT += dt;
+        plantK = easeInOut(clamp01(landT / SD.settle));
+        applySprout();
+      }
       if (seedMat) {
-        const [g0, g1] = phase === 'planted' ? SD.plantedGlow : [SD.glowBase, SD.glowAmp];
-        seedMat.emissiveIntensity = g0 + g1 * hb;
+        const [g0, g1] = SD.plantedGlow, air = SD.glowBase + SD.glowAmp * hb;
+        seedMat.emissiveIntensity = phase === 'planted' ? air + (g0 + g1 * hb - air) * plantK : air;
       }
       rain.uniforms.uTime.value = t;
       ctx.renderer.getDrawingBufferSize(dbs);
@@ -622,17 +639,17 @@ export async function load(ctx) {
         seed.position.lerpVectors(fallFrom, fallTo, e);
         seed.position.y += Math.sin(fallT * Math.PI) * SD.arc;
         seed.scale.setScalar(SD.hoverScale + (SD.scale - SD.hoverScale) * e);
-        seed.rotation.y += dt * 2;
+        seed.rotation.y = rotFrom * (1 - e) + Math.sin(fallT * Math.PI) * SD.fallSpin;
         halo.position.copy(seed.position).y += SEED_H * seed.scale.x * 0.5;
         halo.scale.setScalar(SD.halo.size + (SD.halo.planted - SD.halo.size) * e);
         if (fallT >= 1) landSeed();
       }
 
       if (phase === 'planted') {
-        halo.position.set(px, SD.y + SEED_H * SD.scale * 0.5, zW + SD.zOut + 0.25);
-        halo.scale.setScalar(SD.halo.planted * (1 + SD.halo.pulse * hb) * (1 + 0.4 * grownK));
-        halo.material.opacity = SD.halo.plantedOpacity;
-        FU.uGlow.value = F.glow * (0.75 + 0.25 * hb) * (1 + 0.5 * grownK);
+        halo.position.set(px, SD.y + SEED_H * SD.scale * 0.5, zW + SD.zOut + 0.25 * plantK);
+        halo.scale.setScalar(SD.halo.planted * (1 + SD.halo.pulse * hb * plantK) * (1 + 0.4 * grownK));
+        halo.material.opacity = SD.halo.opacity + (SD.halo.plantedOpacity - SD.halo.opacity) * plantK;
+        FU.uGlow.value = F.glow * (0.75 + 0.25 * hb) * (1 + 0.5 * grownK) * plantK;
         if (pulseT >= 0) {
           pulseT += dt;
           const k = clamp01(pulseT / F.pulseDur);
@@ -657,6 +674,7 @@ export async function load(ctx) {
         if (doneT >= 0 && doneT < R.doneDur) {   // 다 자란 순간: 뿌리 빛이 조금 더 따뜻해짐
           doneT += dt;
           rootMat.emissiveIntensity = R.emissiveIntensity + (R.doneEmissive - R.emissiveIntensity) * easeInOut(clamp01(doneT / R.doneDur));
+          rootsDirty = true;                       // 끝 빛이 서서히 꺼지게 (writeRoots tipLive)
         }
         // 다 자라면 잠시 뒤 저절로 밭 위로 (이미 올라가 있으면 그대로) → 처음이면 밭 새싹 물결
         if (riseT >= 0 && !moving) {

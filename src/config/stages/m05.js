@@ -34,7 +34,8 @@ export default {
     pathTo: [0.25, 0.75],                                   // 감는 길 끝: 줄기 꼭대기(0.25) / 큰 가지 끝(0.75) 비율 (나머지 = 둘째 가지)
     color: '#55682A', dead: '#7A6040', tint: 0.035,
     leafChance: 0.3, leafScale: 0.8, leafTint: [0.05, 0.3], maxLeaves: 1400,
-    shake: { dur: 0.7, amp: 0.4, hz: 3.2 },
+    shake: { dur: 0.7, amp: 0.4, hz: 3.2, attack: 0.12 },   // attack = 흔들림이 차오르는 비율 (배치 10: 첫 프레임 최대 X)
+    bornDur: 1.6,                                        // (배치 10) 새로 돋은 덩굴이 뿌리부터 자라 나오는 시간 (s)
     sim: { dt: 1 / 30, maxSub: 1 },                     // 프레임당 최대 1걸음 (밀리면 느려질 뿐)
   },
   // 붉은 꽃 = 급한 일. 컵 모양 꽃잎 5장 + 노란 가운데, 크게 (지름 m)
@@ -89,7 +90,7 @@ export default {
   },
   // 클릭: 광선 ↔ 덩굴 점 거리 (m), 급한 덩굴은 거리 × urgentBias (조금 더 잘 잡힘)
   cut: {
-    goal: 5, pickR: 0.8, urgentBias: 0.7, tipDur: 1.8, rootDur: 4, respawn: 7,   // tipDur·rootDur = 시드는 시간 (배치 8: 떨어진 뒤 rope.*Delay부터)
+    goal: 5, pickR: 0.8, urgentBias: 0.7, tipDur: 1.8, rootDur: 4, respawn: 7, fadeOut: 0.5,   // tipDur·rootDur = 시드는 시간 (배치 8: 떨어진 뒤 rope.*Delay부터) · fadeOut = 지우기 전 가늘어지는 시간 (배치 10)
     // (배치 8) 끊는 손맛 [초안] — 섬유질: 잘린 자리에서 per개 튐 (GPU 탄도, 풀 pool개를 돌려 씀). 속도 m/s · 수명 s · 길이·폭 m · 돎 rad/s ·
     //   up = 위로 더함 · spread = 무작위 퍼짐 · stagger = 튀는 시각 흩어짐 (s) · g = 중력. 땅에 닿으면 멈추고 사라짐
     fibers: {

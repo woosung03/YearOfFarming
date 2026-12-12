@@ -89,6 +89,7 @@ export default {
     du: 1.0, dv: 0.5, kill: 0.057, feed: 0.03,
     steps: 300, maxPerFrame: 12,            // 초당 단계 · 프레임당 최대
     seedR: 0.34, meltR: 0.26,               // 클릭 자리 V 얼룩 반지름 · 바로 녹는 자리 반지름 (m, 가장자리 들쭉날쭉)
+    seedGrow: 0.6,                          // 배치 10: 녹는 자리가 0 → meltR로 넓어지는 시간 (s — 클릭 순간 구멍이 한 번에 뚫리지 않게)
     gain: 0.006, refreeze: 0.006,
     vLo: 0.2, vHi: 0.35, melted: 0.5, done: 0.2,
     readEvery: 0.3, reduce: 8,              // 녹은 비율 읽기 간격 (s) · 축소 블록 (칸)

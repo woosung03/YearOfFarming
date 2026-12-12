@@ -8,7 +8,7 @@
 //   안내 "커밋 n / 1000", ≈970에서 도장. 나무가 보이는 위쪽을 채우면 카메라가 물러남(ctx.view).
 // 효과(알고리즘으로 세지 않음): 새 가지 끝 불티, 밤에 잎 처짐·빛 점 밝아짐, 열기 → 하늘 하얗게.
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 5월 끝 모습(덩굴 감긴 마른 나무 · 누런 잎 · 갈라진 땅)에서 시작 → onEnter 뒤 intro.dur 초에
-//   6월 모습 → 그다음 지금 인터랙션 그대로. 변화 중 누르기 = 바로 이 달 모습(skip)만 (성장으로 세지 않음).
+//   6월 모습 → 그다음 지금 인터랙션 그대로. 변화 중 누르기 = 남은 변화 빨리 감기(skip — 배치 10)만 (성장으로 세지 않음).
 //   (피드백 3라운드 ★ "열의 = 메마름을 털어내고 터져 나오는 기운 — 가장 빠르고 힘찬 변화") 단계: 덩굴이 마르고 끝부터 흘러내려 땅에 쌓였다
 //   가라앉음 → 마른 뭉치가 잎으로 터져 흩날리고 같은 가지 끝에 초록 뭉치가 돋음 → 나무 폭발 성장(불티) → 초록이 나무에서 바깥으로 물결처럼
 //   번짐(땅색·균열 닫힘·작물·둘레 풀) → 빛 점(커밋)이 수관에서 솟아 제자리로.
@@ -275,6 +275,17 @@ export async function load(ctx) {
     }
   }
   pipe();
+  // 배치 10 (사용자 2026-12-12 "한번에 바꾸지 말고 서서히"): 가지가 늘어 굵기(rad)가 커질 때 보이는 굵기(radShow)가 PP.follow /s로 따라감
+  const radShow = Float32Array.from(rad);
+  function stepRad(dt) {
+    const k = 1 - Math.exp(-PP.follow * dt);
+    let moving = false;
+    for (let i = 0; i < n; i++) {
+      const d = rad[i] - radShow[i];
+      if (Math.abs(d) > 1e-4) { radShow[i] += d * k; moving = true; } else radShow[i] = rad[i];
+    }
+    return moving;
+  }
 
   // ---------- 유인점 (= 커밋 1000) ----------
   const NA = SC.lobes.reduce((k, l) => k + l.n, 0);
@@ -342,6 +353,7 @@ export async function load(ctx) {
     growFrom = Math.min(growFrom, from);
     relink(from);
     pipe();
+    for (let i = from; i < n; i++) radShow[i] = rad[i];   // 새 마디 = 처음 굵기 그대로 (자람 f가 키움)
     if (commits >= NA || n >= MAXN) done = true;
     return true;
   }
@@ -366,7 +378,7 @@ export async function load(ctx) {
   let nThick = 0, nTwig = 0;
   function assignSlots() {
     nThick = 0; nTwig = 0;
-    for (let i = 0; i < n; i++) slot[i] = twigs && i >= nBase && rad[i] < LOD.twig.r ? -1 - nTwig++ : nThick++;
+    for (let i = 0; i < n; i++) slot[i] = twigs && i >= nBase && radShow[i] < LOD.twig.r ? -1 - nTwig++ : nThick++;
   }
   const seg = { a: [0, 0, 0], b: [0, 0, 0], r: 0 };
   const grownK = (i) => (born[i] < 0 ? 1 : clamp01((clock - born[i]) * SC.rate));
@@ -381,7 +393,7 @@ export async function load(ctx) {
     const L = Math.hypot(dx, dy, dz) || 1;
     const ext = (L * f + rad[i] * 0.5 * f) / L;
     seg.b[0] = px[p] + dx * ext; seg.b[1] = py[p] + dy * ext; seg.b[2] = pz[p] + dz * ext;
-    seg.r = rad[i] * (f < 1 ? 0.4 + 0.6 * f : 1);
+    seg.r = radShow[i] * (f < 1 ? 0.4 + 0.6 * f : 1);
     putSeg(i);
   }
   function drawBranches(from) {
@@ -437,27 +449,52 @@ export async function load(ctx) {
     _s.set(sz, sz * 0.8 * (1 - CL.droop.squash * d), sz);
     clumps.setMatrixAt(k, _m.compose(_p, _q.setFromEuler(_e), _s));
   }
+  // 배치 10: 뭉치는 목록에 들어오면 CL.sc.fadeIn s 동안 커지고, 빠지면(가지가 갈라져 끝 수가 늘면) 바로 안 사라지고 fadeOut s 동안 작아짐
+  const clumpVis = new Float32Array(MAXN), leaving = [];
+  const colorClump = (k, i) => {
+    _col.copy(fresh).lerp(dry, (CL.tint[0] + hash(i, 3) * (CL.tint[1] - CL.tint[0])) * 2).offsetHSL(0, 0, (hash(i, 4) - 0.5) * TC.leaf.jitter);
+    clumps.setColorAt(NBC + k, _col);
+  };
+  function colorLeaving() {
+    leaving.forEach((i, j) => colorClump(clumpNodes.length + j, i));
+    if (clumps.instanceColor) clumps.instanceColor.needsUpdate = true;
+  }
   function rebuildClumpList() {
+    const was = clumpNodes.slice();
     clumpNodes.length = 0;
     for (let i = nBase; i < n && clumpNodes.length < CL.sc.max; i++) if (tips[i] <= CL.sc.maxTips) clumpNodes.push(i);
     clumpGrowFrom = clumpNodes.findIndex((i) => i >= growFrom);
     if (clumpGrowFrom < 0) clumpGrowFrom = clumpNodes.length;
-    clumpNodes.forEach((i, k) => {
-      _col.copy(fresh).lerp(dry, (CL.tint[0] + hash(i, 3) * (CL.tint[1] - CL.tint[0])) * 2).offsetHSL(0, 0, (hash(i, 4) - 0.5) * TC.leaf.jitter);
-      clumps.setColorAt(NBC + k, _col);
-    });
-    if (clumps.instanceColor) clumps.instanceColor.needsUpdate = true;
+    const now = new Set(clumpNodes);
+    for (let j = leaving.length - 1; j >= 0; j--) if (now.has(leaving[j])) leaving.splice(j, 1);
+    for (const i of was) if (!now.has(i) && clumpVis[i] > 0 && NBC + clumpNodes.length + leaving.length < clumps.instanceMatrix.count) leaving.push(i);
+    clumpNodes.forEach((i, k) => colorClump(k, i));
+    colorLeaving();
+  }
+  function stepClumpVis(dt) {
+    let moving = false;
+    for (const i of clumpNodes) if (clumpVis[i] < 1) { clumpVis[i] = Math.min(1, clumpVis[i] + dt / CL.sc.fadeIn); moving = true; }
+    if (!leaving.length) return moving;
+    let gone = false;
+    for (let j = leaving.length - 1; j >= 0; j--) {
+      const i = leaving[j];
+      clumpVis[i] = Math.max(0, clumpVis[i] - dt / CL.sc.fadeOut);
+      if (clumpVis[i] <= 0) { leaving.splice(j, 1); gone = true; }
+    }
+    if (gone) colorLeaving();
+    return true;
   }
   function drawClumps(fromK) {
     if (fromK === 0) bc.forEach((c, k) => writeClump(k, c.x, c.y, c.z, c.ry, c.rx, c.sz));
-    for (let k = fromK; k < clumpNodes.length; k++) {
-      const i = clumpNodes[k];
-      const f = grownK(i);
-      const sz = lerp(CL.sc.size[0], CL.sc.size[1], hash(i, 1)) * (0.2 + 0.8 * f);
+    const put = (k, i) => {
+      const f = grownK(i), v = clumpVis[i], ev = v * v * (3 - 2 * v);
+      const sz = lerp(CL.sc.size[0], CL.sc.size[1], hash(i, 1)) * (0.2 + 0.8 * f) * Math.max(ev, 1e-3);
       const p = parent[i];
       writeClump(NBC + k, lerp(px[p], px[i], f), lerp(py[p], py[i], f), lerp(pz[p], pz[i], f), hash(i, 2) * 6.283, (hash(i, 5) - 0.5) * 0.8, sz);
-    }
-    clumps.count = NBC + clumpNodes.length;
+    };
+    for (let k = fromK; k < clumpNodes.length; k++) put(k, clumpNodes[k]);
+    leaving.forEach((i, j) => put(clumpNodes.length + j, i));
+    clumps.count = NBC + clumpNodes.length + leaving.length;
     clumps.instanceMatrix.needsUpdate = true;
   }
   bc.forEach((c, k) => clumps.setColorAt(k, _col.copy(fresh).lerp(dry, c.t * 2).offsetHSL(0, 0, c.j * TC.leaf.jitter)));
@@ -638,8 +675,15 @@ export async function load(ctx) {
   AP.geo.attributes.position.needsUpdate = true;
   AP.geo.attributes.aSeed.needsUpdate = true;
   scene.add(AP.pts);
-  function writeAttractors() {
-    for (let a = 0; a < NA; a++) AP.alive[a] = aAlive[a];
+  // 배치 10: 가지가 닿은 빛 점은 바로 꺼지지 않고 A.fadeOut s 동안 흐려짐 (커밋 수는 그대로 바로 셈)
+  let apFading = false;
+  function writeAttractors(dt = Infinity) {
+    apFading = false;
+    for (let a = 0; a < NA; a++) {
+      const v = aAlive[a], cur = AP.alive[a];
+      if (cur <= v) AP.alive[a] = v;
+      else { AP.alive[a] = Math.max(v, cur - dt / A.fadeOut); if (AP.alive[a] > v) apFading = true; }
+    }
     AP.geo.attributes.aAlive.needsUpdate = true;
     aDirty = false;
   }
@@ -1001,17 +1045,21 @@ export async function load(ctx) {
           }
         }
       } else if (growFrom < n && grownK(n - 1) < 1) clock += dt;     // 놓은 뒤에도 막 돋던 마디는 끝까지
+      if (grew) rebuildClumpList();
+      const radMoving = stepRad(dt), clumpMoving = stepClumpVis(dt);
       if (grew) {
-        rebuildClumpList();
         for (let i = growFrom; i < n; i++) topY = Math.max(topY, py[i]);
         drawBranches(0);
         drawClumps(0);
       } else if (growFrom < n) {
-        drawBranches(growFrom);
-        drawClumps(droop > 0 ? 0 : clumpGrowFrom);
+        drawBranches(radMoving ? 0 : growFrom);
+        drawClumps(droop > 0 || clumpMoving ? 0 : clumpGrowFrom);
         if (grownK(n - 1) >= 1) { growFrom = n; clumpGrowFrom = clumpNodes.length; }
-      } else if (night > 0) drawClumps(0);
-      if (aDirty) writeAttractors();
+      } else {
+        if (radMoving) drawBranches(0);
+        if (night > 0 || clumpMoving) drawClumps(0);
+      }
+      if (aDirty || apFading) writeAttractors(dt);
       AP.uniforms.uTime.value = t;
       stepSparks(dt);
 
@@ -1042,7 +1090,7 @@ export async function load(ctx) {
     },
     onPointer(ev) {
       if (!alive) return;
-      if (!intro.done) {        // 변화 중 누르기 (★): 바로 이 달 모습만 — 성장으로 세지 않음
+      if (!intro.done) {        // 변화 중 누르기 (★): 남은 변화를 빨리 감기만 (배치 10) — 성장으로 세지 않음
         if (ev.type === 'down' && ev.button === 0) intro.skip();
         return;
       }

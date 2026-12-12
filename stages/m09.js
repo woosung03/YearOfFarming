@@ -585,7 +585,7 @@ export async function load(ctx) {
     },
     onPointer(ev) {
       if (ev.button !== 0) return;
-      if (!intro.done) {                     // 착지 변화 중 클릭 = 바로 이 달 모습 (skip — 메마름 단계로 세지 않음)
+      if (!intro.done) {                     // 착지 변화 중 클릭 = 남은 변화 빨리 감기 (skip, 배치 10 — 메마름 단계로 세지 않음)
         if (ev.type === 'down') intro.skip();
         down = null;
         return;

@@ -176,7 +176,9 @@ export async function load(ctx) {
   const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _up = new THREE.Vector3(), _px = new THREE.Vector3(), _bm = new THREE.Matrix4();
   let count = 0;
 
+  const lastOX = new Float32Array(N), lastOZ = new Float32Array(N);   // 배치 10: 마지막 떨림 자리 (놓아줄 때 툭 제자리로 돌아가지 않게)
   function writeBox(i, ox = 0, oz = 0) {
+    lastOX[i] = ox; lastOZ[i] = oz;
     const k = Math.max(sc[i], 1e-3);      // 0 배율은 법선이 NaN — 아주 작게
     _p.set(px[i] + ox, py[i], pz[i] + oz);
     _s.set(scl[i * 3] * k, scl[i * 3 + 1] * k, scl[i * 3 + 2] * k);
@@ -446,7 +448,8 @@ export async function load(ctx) {
       orientBox(i, _q2);
       _q.fromArray(quat, i * 4).slerp(_q2, Math.min(1, dt * B.turn)).toArray(quat, i * 4);
       // 흩어지는 동안 작아지며 사라짐 (먼저 떠난 상자가 먼저)
-      sc[i] = py[i] > B.ceiling ? 0 : 1 - smooth01((relT - B.lap.dur - Math.min(1.2, delay[i] / RL.stagger) * B.scatter.spread) / B.scatter.fade);
+      // 배치 10: 천장(B.ceiling)에 닿으면 툭 사라지지 않고 아래 B.ceilFade m 동안 작아짐
+      sc[i] = Math.min(smooth01((B.ceiling - py[i]) / B.ceilFade), 1 - smooth01((relT - B.lap.dur - Math.min(1.2, delay[i] / RL.stagger) * B.scatter.spread) / B.scatter.fade));
       writeBox(i);
     }
     crates.instanceMatrix.needsUpdate = true;
@@ -524,7 +527,7 @@ export async function load(ctx) {
     crateMat.emissiveIntensity = CR.glowMax;
     fillU.value = 1e4;           // 놓아준 뒤 = 전체가 금빛 (그다음 흐려짐은 그대로)
     for (let i = 0; i < count; i++) {
-      py[i] = restY[i];
+      px[i] += lastOX[i]; pz[i] += lastOZ[i];   // 배치 10: 떨리던 자리에서 그대로 날아오름 (제자리로 툭 돌아가지 않게)
       sc[i] = 1;
       // 탑: 위에서부터 차례로 떠남 · 이랑 더미: 탑에서 바깥으로 물결처럼. 처음 속도 = 위로 + 탑에서 바깥으로 조금
       delay[i] = i < P
@@ -637,7 +640,7 @@ export async function load(ctx) {
     },
     onPointer(ev) {
       if (phase !== 'tower' || ev.button !== 0) return;
-      if (!intro.done) {                     // 착지 변화 중 누르기 = 바로 이 달 모습 (skip — 놓아주기 게이지로 안 셈)
+      if (!intro.done) {                     // 착지 변화 중 누르기 = 남은 변화 빨리 감기 (skip, 배치 10 — 놓아주기 게이지로 안 셈)
         if (ev.type === 'down') intro.skip();
         return;
       }

@@ -8,7 +8,7 @@
 //   주인공 나무만 (밭 작은 나무는 안 떨어짐). 등불은 없앰 (모델·빛·도장 번짐·등장 ④ 단계).
 // 빛 = 흐린 회색 (공용 빛). 채도는 빠진 채 (reveal.color만큼만 제 색 — 검은 실루엣 금지).
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 3월 끝 모습(이랑에 새싹 · 봄 초록 땅)에서 시작 → onEnter 뒤 intro.dur 초에 4월 모습 →
-//   그다음 인터랙션. 변화 중 잎 뭉치를 스치거나 누르면 바로 이 달 모습(skip).
+//   그다음 인터랙션. 변화 중 잎 뭉치를 스치거나 누르면 남은 변화를 빨리감기(skip, 배치 10 — 서서히).
 //   (피드백 3라운드 ★ "공허함 = 희망차게 자라던 것이 조용히 비어 가는 것") 단계: 새싹이 가라앉고 곧은 초록 어린 나무가 자람 → 머무름 →
 //   잎이 차례로 마르고 나무가 기울고 마른 뭉치가 떨어짐 · 땅·하늘이 회색 · 채도가 빠짐 → 벌레 길·균열이 드러남(배치 9: 등불 대신).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m04.js (ctx.config.stages[4])
@@ -990,11 +990,10 @@ export async function load(ctx) {
       const down = ev.type === 'down' && ev.button === 0;
       if (ev.type !== 'move' && !down) return;
       const hits = pickClumps(ev.ray);
-      // 변화 중 (★): 잎 뭉치를 스치거나 누르면 바로 이 달 모습 → 그 스침은 그대로 이어짐. 다른 곳 움직임은 무시
+      // 변화 중: 잎 뭉치를 스치거나 누르면 남은 변화를 빨리감기 (배치 10 — 한 번에 바뀌지 않게, 1.2 s). 다 자란 뒤부터 잎이 떨어짐
       if (!intro.done) {
-        if (!hits.length && !down) return;
-        intro.skip();
-        if (intro.raw !== introApplied) { applyIntro(intro.raw); introApplied = intro.raw; }
+        if (hits.length || down) intro.skip();
+        return;
       }
       if (!alive) return;
       for (const c of hits) dropClump(c);

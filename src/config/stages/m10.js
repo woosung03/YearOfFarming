@@ -87,6 +87,7 @@ export default {
     lap: { center: [-3, 7, -5], rx: 6.5, rz: 6, rise: 4, start: 0.6, dur: 11 },   // 한 바퀴 (easeInOutCubic, s) — 카드(오른쪽)를 피해 왼쪽으로
     scatter: { ease: 2.5, up: 0.9, sepMul: 2.2, spread: 1.6, fade: 3.5 },        // 한 바퀴 뒤 하늘로 흩어지며 작아짐
     ceiling: 26,            // 이 높이를 넘은 상자는 하늘로 떠난 것 (화면 위로 사라짐 — 빈 하늘을 오래 보지 않게)
+    ceilFade: 3,            // 배치 10: 천장 아래 이만큼(m) 동안 작아지며 사라짐 (한 번에 없어지지 않게)
   },
   // 놓아줄 때 하늘을 올려다보는 시점 (ctx.view) → 다 흩어진 뒤 작업대 빛으로 다가감
   view: {

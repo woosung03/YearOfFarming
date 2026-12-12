@@ -39,6 +39,7 @@ export default {
     scale: 1.3, y: -0.72, zOut: 0.03,                        // 묻힌 씨앗: 배율 · 바닥 높이 · 벽 앞으로 (반쯤 흙 밖)
     ridges: [-1, 0, 1],                                      // 심을 수 있는 이랑 x (클릭 x에 가장 가까운 것)
     fallDur: 1.6, arc: 1.2,                                  // 떨어지는 시간 (s) · 포물선 높이 (m)
+    fallSpin: 1.6, settle: 0.7,                              // 배치 10: 떨어지며 도는 양 (rad, 닿을 때 0) · 닿은 뒤 묻힌 빛·새싹·벽 빛이 바뀌는 시간 (s)
     pulsePeriod: 1.3, glowBase: 0.15, glowAmp: 0.5,          // 심장 박동 (공중) — 배치 7 a1: 커진 씨앗이 앞 키광 + 블룸에 하얗게 타지 않게 0.45 + 1.3 → 0.15 + 0.5
     plantedGlow: [0.1, 0.3],                                // 묻힌 뒤 emissive (흙 속에서 하얗게 타지 않게)
     halo: { color: '#FFD9A0', size: 5.9, opacity: 0.28, pulse: 0.25, planted: 1.4, plantedOpacity: 0.22 },   // 빛 스프라이트 (공중 크기 = 씨앗 ×9에 맞춤 · 묻힌 뒤 크기·세기)
@@ -74,6 +75,7 @@ export default {
   // 물기 (분위기): 단면 앞 평면 입자가 컬 노이즈를 따라 흐르다 가까운 뿌리 끝으로 끌려가 스며듦
   water: {
     counts: [12, 28, 48, 72, 96], size: 0.045, color: '#BFDCFF', opacity: 0.4,
+    appear: 0.8,                            // 배치 10: 새로 보이는 물 알갱이가 서서히 (s)
     curlScale: 0.9, curlTime: 0.12, curlAmp: 0.2,
     reach: 1.4, pull: [0, 0.18, 0.26, 0.34, 0.42], absorb: 0.06,
     box: [-2.6, 2.6, -2.9, -0.25], life: [5, 11], cell: 0.25,   // x0 x1 y0 y1 (씨앗 기준) · 수명 (s) · 끝 찾기 격자 (m)

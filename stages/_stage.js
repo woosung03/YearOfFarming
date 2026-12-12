@@ -15,7 +15,7 @@
 //   buildStage(ctx, opts?)                       → { scene, land, lights, post, tracker, intro } — 위를 한 번에 (자리표시·달 무대 출발점)
 //   opts.intro = { from?, dur?, delay?, tintFrom?, lights?, crowns? } | 없음 (crowns: true = 먼 나무 수관 색도 이전 달 → 이 달 · lights: true = 빛도 이전 달 → 이 달 — 무대가 빛을 직접 바꾸면 끔, 바꾼 뒤엔 intro.relight()) — 이전 달 → 이 달 (배치 6 피드백 2라운드, 사용자 2026-12-10)
 //       착지 때는 이전 달 모습(땅색·먼 나무 수관 색·하늘·안개·빛 세기·색·해 위치 = from 달, 기본 = 8달 순서의 앞 달)이고 intro.start() 뒤 dur 초에 이 달로.
-//       st.intro = { k, raw, done, start(), update(dt), skip(), onDone(fn) } — k = 0 이전 달 → 1 이 달 (smoothstep).
+//       st.intro = { k, raw, done, start(), update(dt), skip()(빨리감기), finish()(바로), onDone(fn) } — k = 0 이전 달 → 1 이 달 (smoothstep).
 //       무대는 onEnter에서 start(), update에서 update(dt)를 부르고, 자기 오브젝트 변화는 intro.k로 직접. 무대 load()가 돌려주는 객체에
 //       intro: st.intro를 넣으면 tools/shot field 촬영이 변화가 끝난 뒤를 찍는다 (__yof.introK).
 import * as THREE from 'three';
@@ -537,6 +537,9 @@ function createIntro(ctx, scene, land, o) {
   }
   const done = [];
   let t = -delay, started = false;
+  // (배치 10, 사용자 2026-12-12 "어떤 상호작용을 하던 한번에 바꾸지 말고 서서히") skip = 빨리감기:
+  //   남은 변화를 D.rush초 안에 끝냄. 시간 t를 에르미트 곡선으로 당겨 속도가 지금 속도에서 이어져 빨라짐 (점프 없음)
+  let rush = null;   // { t0, e, R, m0 }
   const I = {
     k: 0, raw: 0, done: false, from,
     apply() {
@@ -564,17 +567,33 @@ function createIntro(ctx, scene, land, o) {
     start() {
       started = true;
       // 배치 7 A8: 도장 있는 달에 다시 오면 변화를 바로 끝냄 (재방문 8~10 s 기다림 없앰)
-      if ((o.skipIfStamped ?? D.skipIfStamped) && ctx.ui?.hasStamp?.()) I.skip();
+      if ((o.skipIfStamped ?? D.skipIfStamped) && ctx.ui?.hasStamp?.()) I.finish();   // 덮개 아래 착지 = 바로 (인터랙션 아님)
     },
     update(dt) {
       if (!started || I.done) return;
-      t += dt;
+      if (rush) {
+        rush.e = Math.min(rush.R, rush.e + dt);
+        const u = rush.e / rush.R, u2 = u * u, u3 = u2 * u;
+        // f(0)=0 f(1)=1 f'(0)=m0(=지금 속도에서 이어짐) f'(1)=0(부드럽게 멈춤) — m0 ≤ 1이면 단조
+        const f = (u3 - 2 * u2 + u) * rush.m0 + (-2 * u3 + 3 * u2);
+        t = rush.t0 + (dur - rush.t0) * f;
+      } else t += dt;
       I.raw = Math.min(Math.max(t / dur, 0), 1);
       I.k = I.raw * I.raw * (3 - 2 * I.raw);
       I.apply();
       if (I.raw >= 1) { I.done = true; for (const f of done.splice(0)) f(); }
     },
-    skip() { started = true; t = dur; I.update(0); },
+    /** 변화 중 인터랙션 = 빨리감기 (D.rush초, 서서히). 여러 번 불러도 한 번만 */
+    skip() {
+      if (I.done || rush) return;
+      started = true;
+      const t0 = Math.max(t, 0), rem = dur - t0;
+      const R = Math.min(D.rush ?? 1.2, rem);
+      if (R <= 0) { I.finish(); return; }
+      rush = { t0, e: 0, R, m0: R / rem };
+    },
+    /** 바로 끝 모습 (도장 있는 달 재방문 — 덮개 아래에서만) */
+    finish() { started = true; rush = null; t = dur; I.update(0); },
     onDone(f) { if (I.done) f(); else done.push(f); },
   };
   I.apply();

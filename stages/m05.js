@@ -7,7 +7,7 @@
 // 인터랙션: 좌클릭 = 붉은 꽃이 핀 덩굴(급한 일)만 끊김(잘린 쪽이 시들어 사라짐), 다른 덩굴은 흔들리기만 → 계속 감아 오름.
 //   급한 덩굴 5줄기 끊으면 도장. 손글씨: "…급한 일들만 우선 처리하고 넘기는 기억"
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 4월 끝 모습(기운 어린 나무들 · 덩굴 없음 · 묵은 밭 색)에서 시작 → onEnter 뒤 intro.dur 초에
-//   5월 모습 → 그다음 지금 인터랙션 그대로. 변화 중 클릭 = 바로 이 달 모습(skip)만 (끊기로 세지 않음).
+//   5월 모습 → 그다음 지금 인터랙션 그대로. 변화 중 클릭 = 남은 변화 빨리 감기(skip — 배치 10)만 (끊기로 세지 않음).
 //   (피드백 3라운드 ★ "인내의 시간 = 느리고 끈질기게 감아 오르는 시간") 단계: 나무가 4월 → 5월로 자람 → 가뭄(균열이 벌어지고 땅·하늘 호박색) →
 //   덩굴이 땅을 짧게 기어 와 밑동에서부터 나무를 따라 천천히, 멈칫멈칫 감아 오름 → 붉은 꽃이 하나씩 핌. 땅 위 마른 잎 뭉치 없음.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m05.js (ctx.config.stages[5]) · 나무 골격 = stages[4].oneTree
@@ -601,7 +601,7 @@ export async function load(ctx) {
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3(), _c = new THREE.Color();
   let nSeg = 0, nLeaf = 0, nFlower = 0;
-  function emit(ns, { wither = 0, shake = 0, tint = 0, sink = 0, upTo = Infinity, bury = false }, t) {
+  function emit(ns, { wither = 0, shake = 0, tint = 0, sink = 0, upTo = Infinity, bury = false, fade = 1 }, t) {   // fade = 굵기·잎·꽃 배율 (배치 10: 사라질 때 서서히)
     const n = Math.min(ns.length, Math.ceil(upTo));      // (피드백 2라운드) 변화 중엔 뿌리부터 upTo 점까지만 (끝이 가늘게)
     const end = Math.min(ns.length, upTo);                // (피드백 3라운드) 소수 = 마지막 마디를 그만큼만 → 끝이 매끈하게 자라남
     const fr = upTo < ns.length ? upTo - Math.floor(upTo) : 0;
@@ -627,7 +627,7 @@ export async function load(ctx) {
       if (i > 0 && nSeg < segCap) {
         const taper = upTo < ns.length ? Math.min(1, V.growTip[0] + (end - 1 - i) / V.growTip[1])   // (3라운드) 자라는 끝: 더 뾰족하게
           : Math.min(1, 0.4 + (end - 1 - i) / V.taper);
-        const r = vr * taper * (1 - wither * 0.6);
+        const r = vr * taper * (1 - wither * 0.6) * fade;
         // (배치 7 a5) 마디 = 점 → 점 그대로. 이음매는 앞 마디 끝 반구가 덮음 (예전: 양 끝을 반지름 0.55배 늘려 덮음 → 꺾인 곳 납작 뚜껑이 보였음)
         let dx = x - px, dz = z - pz;
         const dl = Math.hypot(dx, y - py, dz) || 1; dx /= dl; dz /= dl;   // 잎 방향용 (수평 성분)
@@ -639,7 +639,7 @@ export async function load(ctx) {
         nSeg++;
         // 잎: 마디 옆으로 (땅 = 옆·위로 / 감긴 = 줄기 바깥으로)
         if (nd.leaf && i < n - 1 && nLeaf < V.maxLeaves) {
-          const ls = V.leafScale * (1 + nd.h * 0.4) * (1 - wither) * Math.min(1, (end - 1 - i) / 4);   // 끝 뒤에서 펼쳐짐
+          const ls = V.leafScale * (1 + nd.h * 0.4) * (1 - wither) * fade * Math.min(1, (end - 1 - i) / 4);   // 끝 뒤에서 펼쳐짐
           if (ls > 0.02) {
             if (nd.c) _d.set(nd.dx, nd.dy, nd.dz);
             else _d.set(-dz * nd.leaf, 0.55, dx * nd.leaf);
@@ -655,7 +655,7 @@ export async function load(ctx) {
       }
       if (nd.fl && nFlower < F.max) {
         const k = easeOut(clamp01(nd.fT / F.bloomDur)) * (introR < 1 ? flowerIntro(nd) : 1);   // (3라운드) 변화 끝에 하나씩 핌
-        const sc = F.size / 1.04 * k * (1 - wither * 0.85);
+        const sc = F.size / 1.04 * k * (1 - wither * 0.85) * fade;
         if (sc > 0.01) {
           if (nd.c) _d.set(nd.dx, nd.dy * 0.5 + 0.5, nd.dz).normalize();
           else {                                          // 땅 꽃: 관람자 쪽으로 기울여 꽃 얼굴이 보이게
@@ -676,11 +676,15 @@ export async function load(ctx) {
     nSeg = 0; nLeaf = 0; nFlower = 0;
     if (introR < 1) { climbMax = 0; for (const v of vines) climbMax = Math.max(climbMax, v.nodes.length - groundN(v)); }
     for (const v of vines) {
-      emit(v.nodes, { shake: v.shakeT >= 0 ? 1 - v.shakeT / V.shake.dur : 0, tint: v.tint, upTo: vineShow(v), bury: true }, t);
+      // (배치 10) 흔들림 = 짧게 올라갔다 줄어듦 (첫 프레임 최대 X) · 새로 돋은 덩굴 = 뿌리부터 자라 나옴
+      const sk = v.shakeT >= 0 ? v.shakeT / V.shake.dur : -1;
+      const shake = sk < 0 ? 0 : Math.min(1, sk / V.shake.attack) * (1 - sk);
+      const upTo = v.bornT !== undefined && v.bornT < V.bornDur ? 1 + (v.nodes.length - 1) * ease(v.bornT / V.bornDur) : vineShow(v);
+      emit(v.nodes, { shake, tint: v.tint, upTo, bury: true }, t);
     }
     for (const pc of pieces) {
       const k = clamp01((pc.t - (pc.delay ?? 0)) / (pc.dur - (pc.delay ?? 0)));   // (배치 8) 떨어진 뒤부터 시듦
-      emit(pc.nodes, { wither: k, tint: pc.tint, sink: k * k * vr * 2.5 }, t);
+      emit(pc.nodes, { wither: k, tint: pc.tint, sink: k * k * vr * 2.5, fade: clamp01((pc.dur - pc.t) / CUT.fadeOut) }, t);   // (배치 10) 지우기 전 가늘어져 사라짐
     }
     tubes.commit(nSeg);
     if (tubes.mesh.instanceColor) tubes.mesh.instanceColor.needsUpdate = true;
@@ -1002,10 +1006,10 @@ export async function load(ctx) {
     fiber.burst(_cp, _ct, _co);
     for (const nd of ns) { nd.x = nd.wx; nd.z = nd.wz; nd.y = nd.wy; nd.c = true; }   // 조각 = 지금 자리 (emit이 그대로 씀)
     // (배치 8) 줄: 잘린 쪽 = 잘린 끝부터 떨어져 늘어지고 땅에 닿음 · 뿌리 쪽 = 잘린 끝 몇 점만 처짐. 시듦은 떨어진 뒤(delay)부터
-    const tip = ns.slice(i + 1), root = ns.slice(0, i);    // 그리기 순서는 그대로 (끝이 가늘게) · 뿌리 쪽 줄은 잘린 끝부터 거꾸로
+    const tip = ns.slice(i), root = ns.slice(0, i);   // (배치 10) 잘린 점 i(꽃)는 잘린 쪽에 남아 시듦 (한 번에 사라지지 않게)    // 그리기 순서는 그대로 (끝이 가늘게) · 뿌리 쪽 줄은 잘린 끝부터 거꾸로
     const awayT = [_ct.x, _ct.y, _ct.z], awayR = [-_ct.x, -_ct.y, -_ct.z];
     pieces.push({ nodes: tip, t: 0, rt: 0, delay: RP.tipDelay, dur: RP.tipDelay + CUT.tipDur, tint: v.tint,     // 잘린 쪽: 빨리 시듦
-      rope: ropePiece(tip, wasC.slice(i + 1), v.path, RP.tipFree, awayT) });
+      rope: ropePiece(tip, wasC.slice(i), v.path, RP.tipFree, awayT) });
     pieces.push({ nodes: root, t: 0, rt: 0, delay: RP.rootDelay, dur: RP.rootDelay + CUT.rootDur, tint: v.tint,  // 뿌리 쪽: 천천히
       rope: ropePiece(root.slice().reverse(), wasC.slice(0, i).reverse(), v.path, RP.rootFree, awayR) });
     respawns.push(CUT.respawn);
@@ -1088,6 +1092,7 @@ export async function load(ctx) {
       for (const v of vines) {
         for (const nd of v.nodes) if (nd.fl && nd.fT < F.bloomDur) nd.fT += dt;
         if (v.shakeT >= 0) { v.shakeT += dt; if (v.shakeT >= V.shake.dur) v.shakeT = -1; }
+        if (v.bornT !== undefined && v.bornT < V.bornDur) v.bornT += dt;
       }
       for (let k = pieces.length - 1; k >= 0; k--) { pieces[k].t += dt; if (pieces[k].t >= pieces[k].dur) pieces.splice(k, 1); }
       stepPieces(dt);                                   // (배치 8) 잘린 조각 줄 시뮬
@@ -1102,7 +1107,7 @@ export async function load(ctx) {
       }
       for (let k = respawns.length - 1; k >= 0 && intro.done; k--) {
         respawns[k] -= dt;
-        if (respawns[k] <= 0) { respawns.splice(k, 1); if (vines.length < V.maxVines) spawnVine(rand() * Math.PI * 2); }
+        if (respawns[k] <= 0) { respawns.splice(k, 1); if (vines.length < V.maxVines) spawnVine(rand() * Math.PI * 2).bornT = 0; }   // (배치 10) 자라 나옴
       }
       if (sub) fixClimbDirs();
       draw(t);
@@ -1116,7 +1121,7 @@ export async function load(ctx) {
     onExit() { alive = false; },
     onPointer(ev) {
       if (ev.type !== 'down' || ev.button !== 0 || !alive) return;
-      if (!intro.done) { intro.skip(); return; }        // 변화 중 클릭 (★): 바로 이 달 모습만 — 끊기로 세지 않음
+      if (!intro.done) { intro.skip(); return; }        // 변화 중 클릭 (★): 남은 변화를 빨리 감기만 (배치 10) — 끊기로 세지 않음
       _ray.copy(ev.ray);
       const hit = pick(_ray);
       if (!hit) return;
