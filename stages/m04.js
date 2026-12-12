@@ -773,12 +773,13 @@ export async function load(ctx) {
     else ctx.ui.setHint(`마른 잎이 우수수 떨어집니다. (${dropped} / ${DR.goal})`);
   }
   /** 광선이 스친 달린 뭉치들 (가까운 순, 최대 DR.perMove) — 뭉치 반지름 + DR.brush 안 */
-  const _cc = new THREE.Vector3(), _cs = new THREE.Vector3(), _cq = new THREE.Quaternion();
+  const _cc = new THREE.Vector3(), _cs = new THREE.Vector3(), _cq = new THREE.Quaternion(), _pm = new THREE.Matrix4();
   function pickClumps(ray) {
     const hits = [];
     for (let c = 0; c < NH; c++) {
       if (cState[c]) continue;
-      clumpM[c].decompose(_cc, _cq, _cs);
+      clumps.getMatrixAt(c, _pm).decompose(_cc, _cq, _cs);   // 지금 보이는 자리 (변화 중엔 자라는 가지 위 — clumpM은 끝 자리)
+      if (_cs.x < 0.05) continue;                             // 아직 안 돋은 뭉치
       const r = Math.max(_cs.x, _cs.z) * DR.reach + DR.brush;
       if (ray.distanceSqToPoint(_cc) > r * r) continue;
       hits.push([ray.origin.distanceToSquared(_cc), c]);
