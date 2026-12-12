@@ -301,9 +301,10 @@ export function createCameraDirector({ camera, controls, hooks }) {
   }
 
   /** 허브: 문 앞 → 문간 통과(점점 빨라지며 빛에 잠김) → 무대 대기 */
-  function passDoor() {
+  /** h = 통과할 문 heading. SWITCH는 push 때 pose.h가 아직 옛 달이라 반드시 넘김 (사용자 2026-12-12: 3→4월에 3월 문으로 들어가려 함) */
+  function passDoor(h = pose.h) {
     push({
-      to: doorThroughPose(pose.h), dur: SM.pass.dur, ease: SM.pass.ease,
+      to: doorThroughPose(h), dur: SM.pass.dur, ease: SM.pass.ease,
       veil: (k) => smooth(SM.pass.veilFrom, SM.pass.veilTo, k),
       start: () => sfx('door', { phase: 'pass' }),
       end: () => awaitStage(),
@@ -499,7 +500,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
         },
         end: () => { pose.h = normH(h2); doors[i0] = 0; },
       });
-      passDoor();
+      passDoor(normH(h2));
     });
   }
 
