@@ -26,14 +26,14 @@ function heartbeat(phase) {
 const SEED_H = 0.416;   // m03_seed 높이 (배율 1, 생성기 SEED_R 0.16 × STRETCH 1.3 × 2)
 
 /**
- * 뿌리 L-System 세대 1..G를 미리 계산 (원점 = 씨앗 밑, 단면 평면 z = 0).
+ * 뿌리 L-System 세대 1..G를 미리 계산 (원점 = 씨앗 밑, 거북이 좌표 — 3D, z = 단면 평면에서 앞뒤 · 벽 앞으로 접는 건 load의 lift).
  * 마디 길이 고정 + 상태 해시 흔들림 → G(n)의 그림이 G(n+1) 안에 그대로 남음 → 마지막 세대 마디 목록 하나에
  * 마디마다 처음 나온 세대(born) · 세대별 파이프 굵기(radius[g]) · 그 세대의 끝인가(term 비트)를 붙인다.
  */
 function buildRoots(R, origin) {
   const key = (s) => `${s.a.map((v) => Math.round(v * 1000)).join(',')}>${s.b.map((v) => Math.round(v * 1000)).join(',')}`;
   const opts = {
-    origin, heading: [0, -1, 0], normal: [0, 0, 1], angle: R.angle, seg: R.seg, jitter: R.jitter,
+    origin, heading: [0, -1, 0], normal: [0, 0, 1], angle: R.angle, seg: R.seg, jitter: R.jitter, wobble: R.wobble,
     tropism: { dir: [0, -1, 0], k: R.tropism },
   };
   const gens = [];
@@ -128,8 +128,8 @@ export async function load(ctx) {
   const GH = S.ghost;
   const ghostSegs = turtle(lsystem(R.axiom, R.rule, GH.gens), {
     origin: [GH.x, SD.y + SEED_H * SD.scale * 0.15, 0], heading: [0, -1, 0], normal: [0, 0, 1],
-    angle: R.angle, seg: R.seg * 2 ** (R.gens - GH.gens), jitter: R.jitter, tropism: { dir: [0, -1, 0], k: R.tropism },
-  }).segs;
+    angle: R.angle, seg: R.seg * 2 ** (R.gens - GH.gens), jitter: R.jitter, wobble: R.wobble, tropism: { dir: [0, -1, 0], k: R.tropism },
+  }).segs;   // 배치 12: 3D 뿌리 — 유령 줄은 단면 셰이더 안이라 xy(벽에 비친 그림)만 씀
 
   // ---------- 벽 단면 판 (무대 좌표 그대로, 열마다 윗변 = 벽 바로 뒤 지면 높이 — 땅 격자 0.25 m 열에 맞춤) ----------
   function buildFace() {
@@ -198,7 +198,11 @@ export async function load(ctx) {
   // 뿌리 L-System (#09): 세대 1..G 미리 계산 → 마디를 원통 InstancedMesh(_tree.js createBranches)로
   const RT = buildRoots(R, [0, SD.y + SEED_H * SD.scale * 0.15, 0]);
   const noise = createNoise(303);
-  const lift = (p) => { p[2] = R.zLift + R.zAmp * (0.5 + 0.5 * noise.noise3(p[0] * 2.2, p[1] * 2.2, 3.1)); };
+  // 배치 12 (사용자 2026-12-12 "뿌리 2D → 3D"): 거북이 z를 벽 앞 반공간으로 — 벽 뒤(−z)는 앞으로 접고(|z|) knee 넘으면 max까지 부드럽게 눌러 담음.
+  //   점마다 정해진 함수라 세대가 늘어도 옛 마디 자리 그대로 (buildRoots 짝 맞추기는 거북이 좌표로 이미 끝남)
+  const DZ = R.depth, zSpan = DZ.max - DZ.knee;
+  const fold = (z) => { const u = Math.abs(z); return u <= DZ.knee ? u : DZ.knee + zSpan * Math.tanh((u - DZ.knee) / zSpan); };
+  const lift = (p) => { p[2] = R.zLift + R.zAmp * (0.5 + 0.5 * noise.noise3(p[0] * 2.2, p[1] * 2.2, 3.1)) + fold(p[2]); };
   for (const s of RT.segs) { s.a = s.a.slice(); s.b = s.b.slice(); lift(s.a); lift(s.b); }
   const rootMat = new THREE.MeshStandardMaterial({
     name: 'm03_root', color: '#FFFFFF', roughness: 0.8,
