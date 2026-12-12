@@ -816,7 +816,8 @@ export async function load(ctx) {
       lT[i] = drand() * 10;
       lGround[i] = 0;
       lState[i] = 1;
-      _lc.setRGB(ca[c * 3], ca[c * 3 + 1], ca[c * 3 + 2]).offsetHSL((drand() - 0.5) * 0.02, 0, (drand() - 0.5) * LF.jitter);
+      _lc.setRGB(ca[c * 3], ca[c * 3 + 1], ca[c * 3 + 2]).offsetHSL((drand() - 0.5) * 0.02, 0, (drand() - 0.5) * LF.jitter)
+        .multiplyScalar(lerp(LF.tone[0], LF.tone[1], drand()));   // 뭉치 잎은 정점 AO(0.5~1)·기울어 빛을 덜 받음 → 낱잎도 그만큼 어둡게
       loose.setColorAt(i, _lc);
     }
     loose.instanceColor.needsUpdate = true;

@@ -63,7 +63,8 @@ export default {
     goal: 20, reach: 0.85, brush: 0.2, perMove: 2,
     fall: { speed: 2.2, min: 0.9, max: 2.4, drift: [0.3, 1.1], sway: 0.35, spin: 1.6 },
     burst: [8, 13],
-    leaf: { pool: 360, size: [0.32, 0.46], fallSpeed: [0.55, 1.0], sway: [0.15, 0.35], swayHz: [0.5, 1.1], spin: [1.5, 4.5], spread: [0.3, 1.1], drag: 1.2, jitter: 0.08 },
+    leaf: { pool: 360, size: [0.32, 0.46], fallSpeed: [0.55, 1.0], sway: [0.15, 0.35], swayHz: [0.5, 1.1], spin: [1.5, 4.5], spread: [0.3, 1.1], drag: 1.2, jitter: 0.08,
+      tone: [0.5, 0.7] },   // 낱잎 밝기 배율 — 1이면 뭉치보다 확 밝아 보임 (배치 9 PC 포스터)
   },
   // (배치 8) 마른 잎 뭉치 바람 [초안] — 정점 셰이더 (m04.js windVert). 뭉치마다 위상 = 자리 해시 (밭 나무는 + 템플릿 안 뭉치 자리)
   //   amp = 큰 흔들림 (m, 월드) · flutter = 잎 떨림 (m) · speed = 시간 배 · field = 밭 작은 나무 세기 배 · dir = 바람 방향 (월드, 정규화함)
