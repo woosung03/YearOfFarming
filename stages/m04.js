@@ -65,13 +65,14 @@ function patchWind(sh, U, kind) {
 //   되돌려 로컬로 (windVert와 같은 식). 뭉치는 제 가운데 둘레로 돌며 작아짐 + 색 단계에서 흩어지듯 디더 discard (불투명 그대로)
 //   project_vertex 바로 앞 = 자람(_tree.js patchFieldGrow) · 바람 패치 뒤. fieldG()·uFScale0/1 = patchFieldGrow 것을 씀
 const FLY_PARS = /* glsl */`
-  attribute float aFly;
+  uniform float uFlyBase, uFlySpeed;   // (배치 13) aFly 속성 대신 계산 — 속성이 16칸을 넘으면 잎 재질이 안 그려짐 (4월 밭 잎이 안 보이던 원인)
   uniform float uFlyT, uFlyDur, uFlyStag;
   uniform vec3 uFlyDir, uFlySide; uniform vec4 uFlyMove;`;
 const flyVert = (vary) => /* glsl */`
   ${vary ? 'vFlyA = 1.0;' : ''}
   #ifdef USE_INSTANCING
-  { float fh = fract(sin(dot(aT3, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  { float aFly = uFlyBase + length(instanceMatrix[3].xz) / uFlySpeed;   // 그루 날림 시작 = 늦음 + 주인공(원점)에서 거리 / 속도 + 자람 (CPU fWaveT0 + FF.grow와 같은 식)
+    float fh = fract(sin(dot(aT3, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     float fh2 = fract(fh * 7.13 + 0.37);
     float fk = clamp((uFlyT - aFly - fh * uFlyStag) / uFlyDur, 0.0, 1.0);
     ${vary ? 'vFlyA = 1.0 - smoothstep(0.45, 1.0, fk);' : ''}
@@ -116,7 +117,7 @@ function chainFly(mat, FLY, depth) {
 function flyUniforms(THREE, FF) {
   const dir = new THREE.Vector3(FF.dir[0], 0, FF.dir[2]).normalize();
   return {
-    uFlyT: { value: -1 }, uFlyDur: { value: FF.fly }, uFlyStag: { value: FF.stagger },
+    uFlyT: { value: -1 }, uFlyDur: { value: FF.fly }, uFlyStag: { value: FF.stagger }, uFlyBase: { value: FF.delay + FF.grow }, uFlySpeed: { value: FF.speed },
     uFlyDir: { value: dir }, uFlySide: { value: new THREE.Vector3(-dir.z, 0, dir.x) },
     uFlyMove: { value: new THREE.Vector4(FF.dist, FF.rise, FF.swirl, FF.spin) },
   };
@@ -506,7 +507,6 @@ export async function load(ctx) {
     fLeafGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(fTile, 2));
     fBarkGeo.setAttribute('aLag', fLagV.attr());
     fLeafGeo.setAttribute('aLag', fLagV.attr());
-    fLeafGeo.setAttribute('aFly', new THREE.InstancedBufferAttribute(fFlyAt.slice(), 1));
     for (const [im, name, kind] of [[fBark, 'm04_field_trees', 'bark'], [fLeaf, 'm04_field_clumps', 'clump']]) {
       im.name = name;
       im.castShadow = true;
