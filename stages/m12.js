@@ -12,6 +12,8 @@
 // 피드백 3라운드 (사용자 2026-12-10 ★ 1A·2A·3A): 변화를 9 s 동안 단계로 하나씩 — ① 어두워지고 구름이 달을 덮음 ② 눈이 내리기 시작·안개
 // ③ 눈이 쌓임(고랑 골부터 메워짐) → 판자 틀이 흙에서 올라오며 눈 모자로 둘레가 드러남 ④ 착지부터 서 있던 어두운 헛간 실루엣에 눈이 쌓여
 // 흰 윤곽 = "모든 게 묻혀 끝날 것 같은 어둠 — 그 안에 아직 서 있는 것". 노이즈 디졸브·빨강 번쩍 없음. 변화 중 클릭 = 바로 이 달(skip).
+// 배치 12 (사용자 2026-12-12 피드백 "새싹이 심어지는 화단 없애 그냥 땅에서 자라게"): 판자 틀·흙빛 밭·돋움 삭제 → 새싹이 둘레와 같은
+// 평평한 눈땅에서 자람 (눈 덮개 가장자리는 땅으로 파고들어 이어짐, 맨흙은 녹은 자리에서만). 위 ③의 판자 틀 단계는 없어짐.
 // 재사용 원천 = works/m12.js (Gray-Scott 식 — 옮겨 씀, 원본은 그대로). 3월 새싹 = stages/_tree.js loadSeed(import만)의 자식 m03_sprout.
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m12.js (ctx.config.stages[12])
 import { buildStage } from './_stage.js';
@@ -42,10 +44,13 @@ export async function load(ctx) {
   const W = 2 * PL.hw, D = 2 * PL.hd;
   const renderer = ctx.renderer;
 
-  // ---------- 땅: 밭 바닥 = 평평한 흙(조금 돋움), 둘레는 펴서 판자 틀이 앉게, 헛간 자리 비움 ----------
+  // ---------- 땅: 밭 자리 = 둘레와 같은 평평한 눈땅 (배치 12 — 판자 틀·흙빛 밭 없앰, 펴기만), 헛간 자리 비움 ----------
+  //   눈 덮개 밑에만 맨땅(이 달 땅 흙색)이 가장자리 안쪽에서 들쭉날쭉 짙어짐 → 녹은 자리에서만 흙이 보임
   const N = createNoise(1212);
   const outD = (x, z) => Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
-  const cSoil = new THREE.Color(PL.soil);
+  const inD = (x, z) => Math.min(x - X0, X1 - x, z - Z0, Z1 - z);   // 밭 안 가장자리까지 (m, 밖은 음수)
+  const LM = ctx.config.land.months[ctx.month], BR = PL.bare;
+  const cBare = new THREE.Color(LM.soil), cPatch = new THREE.Color(LM.patches?.color ?? LM.soil), tmpBare = new THREE.Color();
   const clear = [];
   for (let z = Z0 - 0.6; z <= Z1 + 0.6; z += 0.9) for (let x = X0 - 0.6; x <= X1 + 0.6; x += 0.9) clear.push({ x, z, r: 0.9 });
   clear.push({ x: BA.x, z: BA.z, r: 3.6 });
@@ -65,9 +70,9 @@ export async function load(ctx) {
         return lerp(y, 0, kb);
       },
       tint: (x, z, c) => {
-        const d = outD(x, z);
-        if (d > 0.3) return;
-        c.lerp(cSoil, 1 - smooth(0, 0.3, d));
+        const d = inD(x, z) + BR.wobble * N.noise2(x * 0.9 + 31, z * 0.9 - 17);
+        if (d <= BR.inset) return;
+        c.lerp(tmpBare.copy(cBare).lerp(cPatch, BR.patch * (0.5 + 0.5 * N.noise2(x * 0.45, z * 0.45))), BR.amount * smooth(BR.inset, BR.inset + BR.fade, d));
       },
       clear,
     },
@@ -157,12 +162,7 @@ export async function load(ctx) {
     calmApplied = k;
   }
 
-  // ---------- 판자 틀 (밭 둘레, 메시 1개 — 판자·말뚝 + 쌓여 가는 눈 모자) ----------
-  const frame = boardFrame(THREE, PL, X0, X1, Z0, Z1, land);
-  scene.add(frame);
-  const capU = frame.material.userData.u;
-  // 착지(11월 끝)엔 흙 속에 묻혀 있음 → ③ 눈이 쌓이는 동안 올라오며 눈 모자 → 흰 사각 둘레 (피드백 3라운드 ★ 2A). 묻혀 있는 동안 그림자 안 드리움
-  frame.castShadow = false;
+  // (배치 12: 밭 둘레 판자 틀 삭제 — 사용자 2026-12-12 피드백. 눈 덮개 가장자리가 둘레 눈땅으로 파고들어 이어짐 = snowMaterial uEdge)
 
   // ---------- 작은 새 헛간 = 허브 헛간 glb를 작게 (재질은 복제 — 허브 헛간과 공유하지 않음). 폭설 속 실루엣 ----------
   //   피드백 3라운드 (★ 1A): 착지부터 어두운 실루엣으로 서 있음(밝기 × dark) → ④ 윗면부터 눈이 쌓여 흰 윤곽 → 잦아들 때 붉은 헛간
@@ -506,7 +506,8 @@ export async function load(ctx) {
       ph.push(rnd() * 60);
     }
     for (let i = 0; i < GL.plot; i++) {        // 밭 눈 위 (녹으면 꺼짐)
-      pos.push(lerp(X0 + 0.1, X1 - 0.1, rnd()), soilY + SN.lift + PI.thick[1] + 0.02, lerp(Z0 + 0.1, Z1 - 0.1, rnd()));
+      const ei = SN.edge.w + SN.edge.wobble;      // 배치 12: 덮개 가장자리(두께가 줄어드는 띠) 밖은 비움 — 뜬 반짝임 없게
+      pos.push(lerp(X0 + ei, X1 - ei, rnd()), soilY + SN.lift + PI.thick[1] + 0.02, lerp(Z0 + ei, Z1 - ei, rnd()));
       ph.push(rnd() * 60);
     }
     const g = new THREE.BufferGeometry();
@@ -599,7 +600,6 @@ export async function load(ctx) {
   let thick = PI.thick[0];
   let fallAmt = 0, introApplied = -1;
   const sk = (w, raw) => smooth(w[0], w[1], raw);
-  const frameY0 = frame.position.y;
   function applyIntro() {
     const I = st.intro, raw = I.raw;
     if (raw === introApplied) return;
@@ -638,11 +638,6 @@ export async function load(ctx) {
       crownCols.forEach((c, i) => crowns.setColorAt(i, tmpC.copy(treeDark).lerp(c, pk)));
       crowns.instanceColor.needsUpdate = true;
     }
-    //    판자 틀이 흙에서 올라오며 눈 모자 → 흰 사각 둘레 (★ 2A)
-    const fk = sk(ST.frame, raw);
-    frame.position.y = frameY0 - (1 - fk) * IN.frameDepth;
-    capU.uCap.value = lerp(IN.capFrom, PI.cap[0], fk);
-    frame.castShadow = fk > 0.5;             // 묻혀 있어도 그림 (땅이 가림) — 올라오는 순간 셰이더 컴파일 멈칫 방지
     // ④ 헛간 윗면에 눈이 쌓여 흰 윤곽 → 폭설 속 실루엣 (★ 1A)
     barnU.uSnow.value = sk(ST.barn, raw);
   }
@@ -715,7 +710,6 @@ export async function load(ctx) {
         const k = smooth(0, PI.dur, pileT);
         thick = lerp(PI.thick[0], PI.thick[1], k);
         SNU.uThick.value = thick;
-        capU.uCap.value = lerp(PI.cap[0], PI.cap[1], k);
       }
       if (seedK >= 0) seedPass(dt);
       if (rdOn) {
@@ -916,60 +910,6 @@ function mergeByMaterial(THREE, root, keyOf = () => null) {
   return out;
 }
 
-/** 밭 둘레 판자 + 모서리 말뚝 + 그 위 눈 모자 — 메시 1개 (정점색). 눈 모자는 밑(aBot)에서 위로 uCap배 두꺼워짐 (쌓임) */
-function boardFrame(THREE, PL, X0, X1, Z0, Z1, land) {
-  const B = PL.board;
-  const parts = [];
-  const cBoard = new THREE.Color(B.color), cSnow = new THREE.Color(B.snow);
-  const add = (w, h, d, x, y, z, col, ry, cap) => {
-    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
-    g.deleteAttribute('uv');
-    if (ry) g.rotateY(ry);
-    g.translate(x, y, z);
-    const n = g.attributes.position.count;
-    const c = new Float32Array(n * 3);
-    // 면마다 밝기 = 고정 해시 (배치 7 b3: Math.random → 늘 같은 판자 — 정점 6개 = 면 하나, 판자 번호 + 면 번호로)
-    const pid = parts.length;
-    for (let i = 0; i < c.length; i += 3) {
-      const hx = Math.sin((pid * 7 + Math.floor(i / 18)) * 12.9898 + 4.1414) * 43758.5453;
-      const s = 0.9 + 0.2 * (hx - Math.floor(hx));
-      c[i] = col.r * s; c[i + 1] = col.g * s; c[i + 2] = col.b * s;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    g.setAttribute('aBot', new THREE.BufferAttribute(new Float32Array(n).fill(cap ? y - h / 2 : 0), 1));
-    g.setAttribute('aCap', new THREE.BufferAttribute(new Float32Array(n).fill(cap ? 1 : 0), 1));
-    parts.push(g);
-  };
-  const y0 = Math.min(land.heightAt(X0, Z0), land.heightAt(X1, Z1), land.heightAt(X0, Z1), land.heightAt(X1, Z0)) - 0.06;
-  const W = X1 - X0, D = Z1 - Z0, t = B.t, h = B.h + PL.raise;
-  for (const [len, x, z, ry] of [[W + 2 * t, (X0 + X1) / 2, Z0 - t / 2, 0], [W + 2 * t, (X0 + X1) / 2, Z1 + t / 2, 0],
-    [D, X0 - t / 2, (Z0 + Z1) / 2, Math.PI / 2], [D, X1 + t / 2, (Z0 + Z1) / 2, Math.PI / 2]]) {
-    add(len, h, t, x, y0 + h / 2, z, cBoard, ry, false);
-    add(len * 0.97, B.snowT, t + 0.05, x, y0 + h + B.snowT / 2 - 0.01, z, cSnow, ry, true);
-  }
-  for (const [x, z] of [[X0 - t / 2, Z0 - t / 2], [X1 + t / 2, Z0 - t / 2], [X0 - t / 2, Z1 + t / 2], [X1 + t / 2, Z1 + t / 2]]) {
-    add(B.post, B.postH + PL.raise, B.post, x, y0 + (B.postH + PL.raise) / 2, z, cBoard, 0, false);
-    add(B.post + 0.06, B.snowT * 1.6, B.post + 0.06, x, y0 + B.postH + PL.raise + B.snowT * 0.7, z, cSnow, 0, true);
-  }
-  const geo = mergeGeometries(parts);
-  parts.forEach((g) => g.dispose());
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-  const u = { uCap: { value: 1 } };
-  mat.userData.u = u;
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = 'attribute float aBot; attribute float aCap; uniform float uCap;\n' + sh.vertexShader.replace('#include <begin_vertex>', /* glsl */`
-      #include <begin_vertex>
-      if (aCap > 0.5) transformed.y = aBot + (transformed.y - aBot) * uCap;`);
-  };
-  mat.customProgramCacheKey = () => 'm12-frame';
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'm12_board_frame';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
 /**
  * 폭설 눈발 (Points 하나): 점마다 상자 안 자리 + (빠르기 배율·크기·흔들림 위상·순번) — 누적 이동 uFall × 빠르기 배율을 더한 뒤
  * 카메라 앞 상자(uCenter, uBox)로 감싸 돎(mod). 점 하나 = 화면에서 움직이는 방향으로 늘어난 줄기(노출 uBlur초). 안개만큼 흐려지고
@@ -1087,17 +1027,24 @@ function snowMaterial(THREE, SN, PI, stateU, RD) {
     uWet: { value: new THREE.Color(SN.wet) }, uWetRough: { value: SN.wetRough },
     uFront: { value: new THREE.Color(SN.front[0]) }, uFrontAmt: { value: SN.frontAmt },
     uDrift: { value: SN.drift },
+    uEdge: { value: new THREE.Vector3(SN.edge.w, SN.edge.sink, SN.edge.wobble) },   // 배치 12: 가장자리 폭 · 파고듦 · 들쭉날쭉 (m)
   };
   mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, stateU, u);
     sh.vertexShader = STATE_GLSL + /* glsl */`
       uniform float uThick, uTh, uDrift;
+      uniform vec3 uEdge;
       varying vec2 vRdUv;
       float m12h(vec2 uv) {                    // 눈 두께 (질척하면 얇아짐) + 바람에 쌓인 잔물결
         vec2 q = vec2(uv.x / uBox.z, uv.y / uBox.w);
         float drift = uDrift * (sin(q.x * 2.3 + q.y * 1.1) * sin(q.y * 3.1 - q.x * 0.7) + 0.5 * sin(q.x * 5.3 - q.y * 4.1));
-        return (uThick + drift) * (1.0 - smoothstep(uTh * 0.3, uTh, m12melt(uv)));
+        float t = (uThick + drift) * (1.0 - smoothstep(uTh * 0.3, uTh, m12melt(uv)));
+        // 배치 12 (판자 틀 없앰): 가장자리 uEdge.x m 동안 두께 → 0, 그리고 uEdge.y m 땅 아래로 (둘레 눈땅에 이어짐). 착지 중 덮개가 흙 아래(t < 0)면 그대로
+        vec2 qe = vec2(1.0 / uBox.z, 1.0 / uBox.w) - q;
+        float ed = min(min(q.x, qe.x), min(q.y, qe.y)) + uEdge.z * (0.6 * sin(q.x * 1.9 + q.y * 0.7) * sin(q.y * 2.3 - q.x * 1.1) + 0.4 * sin(q.x * 4.7 + q.y * 3.9));
+        float e = smoothstep(0.0, uEdge.x, ed);
+        return (t > 0.0 ? t * e : t) - (1.0 - e) * uEdge.y;
       }
     ` + sh.vertexShader
       .replace('#include <beginnormal_vertex>', /* glsl */`
