@@ -36,13 +36,22 @@
     },
     async 4(shot) {
       await land(4);
-      const L = Y().config.stages[4].lanterns;
-      for (const [i, [x, z]] of L.pos.entries()) {
-        const p = at(4, [x, L.hitY * L.scale, z]);
-        await Y().until(() => { Y().pointer('move', p[0], p[1], 0); return P(4).lit >= i + 1; }, { max: 10 });
-        await Y().advance(0.6);
-        await shot(i === 0 ? 'mid' : 'end');
-      }
+      // (배치 9) 달린 잎 뭉치를 차례로 스침 (stage.poster.next = 아직 달린 뭉치 자리) — 절반쯤 = mid (낱잎이 흩날리는 중), 도장 뒤 = end
+      const brush = (n) => Y().until(() => {
+        const s = P(4);
+        if (s.dropped >= n || !s.next) return true;
+        const [x, y] = at(4, s.next);
+        Y().pointer('move', x, y, 0);
+        return false;
+      }, { max: 30, stepSec: 0.2 });
+      const goal = P(4).goal || 20;
+      await brush(Math.ceil(goal / 2));
+      await Y().advance(0.5);
+      await shot('mid');
+      await brush(goal);
+      await Y().until(() => P(4).falling === 0, { max: 10 });
+      await Y().advance(2.5);
+      await shot('end');
     },
     async 5(shot) {
       await land(5, { intro: false });                          // 덩굴 자람 = intro 자체 (누르면 건너뜀 → 누르지 않음)

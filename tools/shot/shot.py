@@ -208,12 +208,16 @@ def run_flow(page, base, errors):
     wait_state(page, "FIELD")
     wait_still(page)
     page.screenshot(path=str(OUT / "flow_5_field_m04.png"))
-    # 4월 무대: 등불 둘에 차례로 마우스를 올림 = 도장 (stages/m04.js, CONFIG.stages[4].lanterns)
-    pts = page.evaluate("""() => { const L = window.__yof.config.stages[4].lanterns;
-      return L.pos.map(([x, z]) => window.__yof.project(4, [x, L.hitY * L.scale, z])); }""")
-    for pt in pts:
-        page.mouse.move(pt[0], pt[1])
-        settle(page, 5000)
+    # 4월 무대 (배치 9): 달린 잎 뭉치를 차례로 스침 = 뭉치 drop.goal개 떨어지면 도장 (stages/m04.js stage.poster.next)
+    for _ in range(80):
+        st4 = page.evaluate("""() => { const s = window.__yof.poster(4) || {};
+          return { stamped: !!s.stamped, pt: s.next ? window.__yof.project(4, s.next) : null }; }""")
+        if st4["stamped"] or not st4["pt"]:
+            break
+        x, y = st4["pt"]
+        page.mouse.move(x + 6, y + 3)
+        page.mouse.move(x, y, steps=3)
+        settle(page, 120)
     try:
         page.wait_for_function("document.querySelector('#stamps li.stamped')", timeout=30000)
     except Exception:  # noqa: BLE001 - reported below as a flow error
@@ -239,7 +243,7 @@ def run_flow(page, base, errors):
     stamps = page.eval_on_selector_all("#stamps li.stamped", "els => els.map(e => e.dataset.month)")
     print(f"  flow stamped months: {stamps}  (expect ['4'])")
     if stamps != ["4"]:
-        errors.append(f"flow: stamp after hovering 4월 lanterns = {stamps}, expected ['4']")
+        errors.append(f"flow: stamp after brushing 4월 leaf clumps = {stamps}, expected ['4']")
 
 
 def measure(page, secs):
