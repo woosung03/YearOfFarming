@@ -112,4 +112,13 @@ export default {
       { mode: 'ring', count: 500, h: [0.2, 0.5], r: [18, 55], colors: ['#7C8460', '#8E8C68'] },
     ],
   },
+  // 배치 12 (사용자 2026-12-12 피드백): 도장 뒤 밭 나무 물결 — 도장 delay초 뒤 주인공 나무(원점)에서 speed m/s로 퍼짐:
+  //   그루마다 grow초에 배율 1 → scale (서서히) → 다 커진 뒤 잎 뭉치가 바람에 날아감 (뭉치마다 stagger초 안에서 늦게 출발, fly초 동안
+  //   돌며 바람 쪽 dist m · 위로 rise m · 옆 소용돌이 swirl m · 돎 spin rad, 작아지며 흩어져 사라짐) → 앙상한 가지만 남음 (그 무대 동안 유지)
+  //   dir = 바람 방향 (수평, 정규화) = wind.dir
+  fieldFly: Object.freeze({
+    delay: 2, speed: 4, scale: 1.3, grow: 3,
+    fly: 4, stagger: 1.8,
+    dir: Object.freeze([1, 0, 0.35]), dist: 4.5, rise: 2.6, swirl: 0.5, spin: 5,
+  }),
 };
