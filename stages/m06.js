@@ -4,7 +4,7 @@
 //   하늘에 떠 있는 빛 점 1000개 = 유인점 = 해야 할 일(커밋). 각 유인점은 가장 가까운 가지 마디를 끌고(influence 안),
 //   끌린 마디는 끄는 유인점들의 평균 방향으로 한 마디(step) 뻗음. 닿은(kill 거리) 유인점은 사라짐 = 커밋 하나.
 //   굵기 = 파이프 모델(골격 + 새 가지 한 그래프 — 가지가 늘수록 줄기도 굵어짐).
-// 인터랙션: 나무(또는 빛 점 덩어리)를 누르고 있는 동안 = 성장(초당 세대). 열이 차면(6 s) 짧은 밤(1.5시간 = 4 s) → 새벽에 다시.
+// 인터랙션: 나무(또는 빛 점 덩어리)를 누르고 있는 동안 = 성장(초당 세대). 열이 차면(heatTime s) 짧은 밤(1.5시간 = nightDur s) → 새벽에 다시.
 //   안내 "커밋 n / 1000", ≈970에서 도장. 나무가 보이는 위쪽을 채우면 카메라가 물러남(ctx.view).
 // 효과(알고리즘으로 세지 않음): 새 가지 끝 불티, 밤에 잎 처짐·빛 점 밝아짐, 열기 → 하늘 하얗게.
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 5월 끝 모습(덩굴 감긴 마른 나무 · 누런 잎 · 갈라진 땅)에서 시작 → onEnter 뒤 intro.dur 초에
@@ -21,7 +21,6 @@ import {
 } from './_tree.js';
 import { ramp, tuftIntro, landCracks, envIntro, landWave } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { glowTexture, createGlowPoints } from './_fx.js';
 import { heatPass } from './m05.js';                     // (배치 8) 열 패스 공용 (5월 아지랑이와 같은 셰이더 — 6월은 화면 가장자리)
 
 export const month = 6;
@@ -55,6 +54,17 @@ function shadowProxy(THREE, src, geo, depthMat) {
   im.raycast = () => {};
   if (depthMat) im.customDepthMaterial = depthMat;
   return im;
+}
+
+/** 배치 12: 위 뚜껑만 있는 원통 (반지름 1, 높이 0 → 1) — 열린 원통 끝의 빈 테두리가 가는 자식 옆으로 보이던 것을 덮음.
+ *  아래 끝은 부모 안에 묻히므로 안 막음 (삼각형 radial개만 더) */
+function cappedCylinder(THREE, radial) {
+  const g = new THREE.CylinderGeometry(1, 1, 1, radial, 1, false);
+  const bottom = g.groups[2];                               // 몸통 · 위 뚜껑 · 아래 뚜껑 순서
+  if (bottom) g.setIndex(Array.from(g.index.array.subarray(0, bottom.start)));
+  g.clearGroups();
+  g.translate(0, 0.5, 0);
+  return g;
 }
 
 // 밭 작은 나무 자람 셰이더 = _tree.js fieldGrow* (피드백 1라운드 6월 것을 피드백 2라운드에 4·5·6월 공용으로 옮김)
@@ -101,6 +111,51 @@ function attractorPoints(THREE, n, A) {
   pts.frustumCulled = false;
   pts.raycast = () => {};
   return { pts, pos, alive, seed, uniforms, geo };
+}
+
+/** 배치 12: 불티 점 (공용 _fx.js createGlowPoints를 대신 — 부드러운 둥근 빛 · 화면 크기 비례 · 작으면 굳은 점 대신 흐리게).
+ *  alpha = 칸마다 0..1 (무대가 나타남·사라짐을 칠함 — 0 = 안 그림). 덧셈 섞기 */
+function sparkPoints(THREE, cap, SP) {
+  const pos = new Float32Array(cap * 3), alpha = new Float32Array(cap);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1).setUsage(THREE.DynamicDrawUsage));
+  const uniforms = {
+    uAlpha: { value: SP.opacity }, uSize: { value: SP.size }, uScale: { value: 600 }, uMinPx: { value: SP.minPx },
+    uColor: { value: new THREE.Color(SP.color) },
+  };
+  const points = new THREE.Points(geo, new THREE.ShaderMaterial({
+    name: 'm06_sparks', uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      attribute float aAlpha; uniform float uSize, uScale, uMinPx; varying float vA;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float px = uSize * uScale / max(-mv.z, 0.01) * (0.6 + 0.4 * aAlpha);   // 사라질 때 조금 작아짐
+        float k = clamp(px / uMinPx, 0.0, 1.0);
+        vA = aAlpha * k * k;                                // uMinPx보다 작으면 그 크기로 그리되 흐리게 (빛 양 비례)
+        gl_PointSize = vA > 0.003 ? max(px, uMinPx) : 0.0;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uAlpha; uniform vec3 uColor; varying float vA;
+      void main() {
+        if (vA <= 0.003) discard;
+        vec2 c = gl_PointCoord - 0.5;
+        float d2 = dot(c, c) * 4.0;                         // 0 가운데 → 1 가장자리
+        if (d2 >= 1.0) discard;
+        float a = (exp(-d2 * 3.5) - 0.0302) / 0.9698;       // 가우스 — 가장자리에서 0으로 (테두리 없음)
+        gl_FragColor = vec4(uColor, uAlpha * vA * a);
+      }`,
+  }));
+  points.frustumCulled = false;
+  points.raycast = () => {};
+  return {
+    points, pos, alpha, uniforms,
+    commit() {
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.aAlpha.needsUpdate = true;
+    },
+  };
 }
 
 /** (피드백 3라운드) 떨어지는 마른 잎 — 마른 뭉치가 터질 때 흩어져 팔랑이며 내려앉고, 잠깐 누웠다 땅에 가라앉음 (사라지지 않고 묻힘).
@@ -200,6 +255,7 @@ function leafFall(THREE, scene, land, cap, P) {
 export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
+  const JT = S.joint ?? { ext: 0.5, cap: false };
   const OT = ctx.config.stages[4].oneTree;
   const TC = ctx.config.tree;
   const TR = S.tree, PP = S.pipe, CL = S.clumps, SC = S.sc, A = S.attractors, NT = S.night, R = S.retreat, SP = S.sparks, IN = S.intro;
@@ -292,13 +348,27 @@ export async function load(ctx) {
   const atx = new Float32Array(NA), aty = new Float32Array(NA), atz = new Float32Array(NA);
   const aAlive = new Uint8Array(NA).fill(1), aNear = new Int32Array(NA).fill(-1), aD = new Float32Array(NA).fill(Infinity);
   {
+    // 배치 12: 처음 나무 마디에서 SC.clear 안 · 수관 밑(SC.minY) 아래는 안 놓음 (시작하자마자 닿거나 밑동 쪽으로 끌지 않게)
+    const clear2 = (SC.clear ?? 0) ** 2, minY = baseY + (SC.minY ?? -Infinity);
+    const nearBase = (x, y, z) => {
+      for (let i = 0; i < nBase; i++) if ((x - px[i]) ** 2 + (y - py[i]) ** 2 + (z - pz[i]) ** 2 < clear2) return true;
+      return false;
+    };
+    // 단위 구 안 점은 전처럼 rand로 (처음 나무 잎 뭉치 등 뒤의 rand 순서 그대로) · 걸러진 점만 따로 시드로 다시 고름
+    const ar = mulberry32(6066), arnd = () => ar() * 2 - 1;
+    const inBall = (R) => { for (;;) { const x = R(), y = R(), z = R(); if (x * x + y * y + z * z <= 1) return [x, y, z]; } };
     let k = 0;
     for (const L of SC.lobes) {
-      for (let j = 0; j < L.n;) {
-        const x = rnd(-1, 1), y = rnd(-1, 1), z = rnd(-1, 1);
-        if (x * x + y * y + z * z > 1) continue;
-        atx[k] = L.c[0] + x * L.r[0]; aty[k] = baseY + L.c[1] + y * L.r[1]; atz[k] = L.c[2] + z * L.r[2];
-        k++; j++;
+      for (let j = 0; j < L.n; j++) {
+        let [x, y, z] = inBall(() => rnd(-1, 1));
+        let X, Y, Z;
+        for (let tries = 0; ; tries++) {
+          X = L.c[0] + x * L.r[0]; Y = baseY + L.c[1] + y * L.r[1]; Z = L.c[2] + z * L.r[2];
+          if (tries >= 50 || (Y >= minY && !nearBase(X, Y, Z))) break;   // (못 찾으면 그냥 놓음 — 커밋 수 1000 그대로)
+          [x, y, z] = inBall(arnd);
+        }
+        atx[k] = X; aty[k] = Y; atz[k] = Z;
+        k++;
       }
     }
   }
@@ -360,13 +430,14 @@ export async function load(ctx) {
 
   // ---------- 가지 ----------
   const barkMat = barkMaterial(THREE, TC, TR.bark);
-  const branches = createBranches(THREE, TC, { capacity: MAXN, material: barkMat, radial: 6, open: true });
+  const branchGeo = (radial) => (JT.cap ? { geometry: cappedCylinder(THREE, radial) } : { radial, open: true });   // 배치 12 뚜껑
+  const branches = createBranches(THREE, TC, { capacity: MAXN, material: barkMat, ...branchGeo(6) });
   branches.mesh.name = 'm06_tree';
   branches.mesh.frustumCulled = false;
   branches.mesh.raycast = () => {};
   scene.add(branches.mesh);
   // (배치 8) 잔가지 LOD: 새 가지 중 반지름 < LOD.twig.r = 둘레 LOD.twig.radial · 그림자 없음 (두 번째 InstancedMesh). 칸 번호는 drawBranches(0)에서 다시 매김
-  const twigs = LOD.twig.on ? createBranches(THREE, TC, { capacity: MAXN, material: barkMat, radial: LOD.twig.radial, open: true }) : null;
+  const twigs = LOD.twig.on ? createBranches(THREE, TC, { capacity: MAXN, material: barkMat, ...branchGeo(LOD.twig.radial) }) : null;
   if (twigs) {
     twigs.mesh.name = 'm06_tree_twigs';
     twigs.mesh.frustumCulled = false;
@@ -388,10 +459,10 @@ export async function load(ctx) {
     if (p < 0) { seg.a[0] = px[i]; seg.a[1] = py[i]; seg.a[2] = pz[i]; seg.b[0] = px[i]; seg.b[1] = py[i] + 1e-4; seg.b[2] = pz[i]; seg.r = 0; putSeg(i); return; }
     const f = grownK(i);
     seg.a[0] = px[p]; seg.a[1] = py[p]; seg.a[2] = pz[p];
-    // 끝을 반지름만큼 늘려 꺾인 곳 틈을 덮음
+    // 끝을 반지름 JT.ext배 늘려 꺾인 곳 틈을 덮음
     let dx = px[i] - px[p], dy = py[i] - py[p], dz = pz[i] - pz[p];
     const L = Math.hypot(dx, dy, dz) || 1;
-    const ext = (L * f + rad[i] * 0.5 * f) / L;
+    const ext = (L * f + rad[i] * JT.ext * f) / L;
     seg.b[0] = px[p] + dx * ext; seg.b[1] = py[p] + dy * ext; seg.b[2] = pz[p] + dz * ext;
     seg.r = radShow[i] * (f < 1 ? 0.4 + 0.6 * f : 1);
     putSeg(i);
@@ -403,7 +474,7 @@ export async function load(ctx) {
     twigs?.commit(nTwig);
   }
 
-  // ---------- 잎 뭉치: 처음 나무(고정) + 새 가지 끝(끝 수 ≤ maxTips) ----------
+  // ---------- 잎 뭉치: 처음 나무(고정) + 새 가지 끝 (배치 12: 진짜 끝 마디 + 그 뒤 CL.tip.back마디 — 가지 줄에 꿰인 구슬 없앰) ----------
   const clumpGeo = leafClumpGeometry(THREE, { leaves: CL.leaves, cols: 4, rows: 2, fold: CL.fold, seed: 63 });
   const baseSpots = tipSpots(segs, { rand, minDepth: 1, along: CL.base.along });
   const NBC = baseSpots.length;
@@ -459,10 +530,17 @@ export async function load(ctx) {
     leaving.forEach((i, j) => colorClump(clumpNodes.length + j, i));
     if (clumps.instanceColor) clumps.instanceColor.needsUpdate = true;
   }
+  const clumpMark = new Uint8Array(MAXN);
   function rebuildClumpList() {
     const was = clumpNodes.slice();
     clumpNodes.length = 0;
-    for (let i = nBase; i < n && clumpNodes.length < CL.sc.max; i++) if (tips[i] <= CL.sc.maxTips) clumpNodes.push(i);
+    clumpMark.fill(0, 0, n);
+    for (let i = nBase; i < n; i++) {
+      if (kids[i]) continue;
+      clumpMark[i] = 1;                                      // 가지 끝
+      for (let j = parent[i], b = 0; b < CL.tip.back && j >= nBase && kids[j] === 1; j = parent[j], b++) clumpMark[j] = 1;   // 갈라지지 않은 마지막 마디들
+    }
+    for (let i = nBase; i < n && clumpNodes.length < CL.sc.max; i++) if (clumpMark[i]) clumpNodes.push(i);   // 번호 순 (clumpGrowFrom)
     clumpGrowFrom = clumpNodes.findIndex((i) => i >= growFrom);
     if (clumpGrowFrom < 0) clumpGrowFrom = clumpNodes.length;
     const now = new Set(clumpNodes);
@@ -490,7 +568,14 @@ export async function load(ctx) {
       const f = grownK(i), v = clumpVis[i], ev = v * v * (3 - 2 * v);
       const sz = lerp(CL.sc.size[0], CL.sc.size[1], hash(i, 1)) * (0.2 + 0.8 * f) * Math.max(ev, 1e-3);
       const p = parent[i];
-      writeClump(NBC + k, lerp(px[p], px[i], f), lerp(py[p], py[i], f), lerp(pz[p], pz[i], f), hash(i, 2) * 6.283, (hash(i, 5) - 0.5) * 0.8, sz);
+      // 배치 12: 가지 방향 바깥으로 CL.tip.out × 크기 · 위로 up × 크기 · 옆으로 조금 (가지 줄 한가운데에 꿰이지 않게)
+      const dx = px[i] - px[p], dy = py[i] - py[p], dz = pz[i] - pz[p], dl = Math.hypot(dx, dy, dz) || 1;
+      const o = CL.tip.out * sz / dl, j = 0.3 * sz;
+      writeClump(NBC + k,
+        lerp(px[p], px[i], f) + dx * o + (hash(i, 6) - 0.5) * j,
+        lerp(py[p], py[i], f) + dy * o + CL.tip.up * sz,
+        lerp(pz[p], pz[i], f) + dz * o + (hash(i, 7) - 0.5) * j,
+        hash(i, 2) * 6.283, (hash(i, 5) - 0.5) * 0.8, sz);
     };
     for (let k = fromK; k < clumpNodes.length; k++) put(k, clumpNodes[k]);
     leaving.forEach((i, j) => put(clumpNodes.length + j, i));
@@ -687,38 +772,58 @@ export async function load(ctx) {
     AP.geo.attributes.aAlive.needsUpdate = true;
     aDirty = false;
   }
-  const glowTex = glowTexture(THREE);
-  const sparks = createGlowPoints(THREE, { capacity: SP.count, color: SP.color, size: SP.size, opacity: 0.5, map: glowTex });
+  // 배치 12 (사용자 2026-12-12 "마우스 클릭 시 나오는 파티클의 모습이 이상함"): 공용 createGlowPoints 대신 무대 안 방출기 (sparkPoints) —
+  //   빈 칸에만 놓음(가득 차면 건너뜀 — 살아 있는 불티를 덮어써 튀지 않게) · 나타남·사라짐 둘 다 서서히 · 크기 = 해상도 비례(resize) ·
+  //   새 가지는 돋는 동안 보이는 끝에서 (다 자란 자리에서 미리 나오지 않게). 무작위는 따로 시드 (성장 모양이 불티에 따라 바뀌지 않게)
+  const sparks = sparkPoints(THREE, SP.count, SP);
   sparks.points.name = 'm06_sparks';
+  sparks.uniforms.uScale.value = AP.uniforms.uScale.value;
   scene.add(sparks.points);
-  const spV = new Float32Array(SP.count * 3), spLife = new Float32Array(SP.count);
-  let spHead = 0;
-  /** 불티 하나 (R = 무작위 — 착지 변화는 따로 시드: 성장 rand 순서를 바꾸지 않게) */
-  function emitSparkAt(x, y, z, R = rand) {
-    const k = spHead; spHead = (spHead + 1) % SP.count;
+  const spRand = mulberry32(6088);
+  const spV = new Float32Array(SP.count * 3), spLife = new Float32Array(SP.count), spLife0 = new Float32Array(SP.count);
+  const spFree = Array.from({ length: SP.count }, (_, k) => SP.count - 1 - k);   // 빈 칸 쌓음
+  let sparksLive = 0;
+  /** 불티 하나 (R = 무작위 — 착지 변화는 irand) · 빈 칸 없으면 건너뜀 */
+  function emitSparkAt(x, y, z, R = spRand) {
+    if (!spFree.length) return;
+    const k = spFree.pop();
     sparks.pos[k * 3] = x; sparks.pos[k * 3 + 1] = y; sparks.pos[k * 3 + 2] = z;
     const a = R() * 6.283, u = -0.2 + R() * 1.2;
     const s = SP.speed * (0.4 + R() * 0.6);
     spV[k * 3] = Math.cos(a) * Math.sqrt(1 - u * u) * s; spV[k * 3 + 1] = u * s; spV[k * 3 + 2] = Math.sin(a) * Math.sqrt(1 - u * u) * s;
-    spLife[k] = SP.life * (0.6 + R() * 0.4);
+    spLife[k] = spLife0[k] = SP.life * (0.6 + R() * 0.4);
+    sparks.alpha[k] = 0;
+    sparksLive++;
   }
-  const emitSpark = (i) => emitSparkAt(px[i], py[i], pz[i]);
-  let sparksLive = 0;
+  // 새 마디 불티 = 돋는 동안(1 / SC.rate s) 아무 때나 그때 보이는 가지 끝에서 (clock 기준 — 놓은 뒤에도 마저 돋는 동안 나옴)
+  const spPend = [];                                          // [마디, 나올 clock] …
+  const queueSpark = (i) => spPend.push(i, born[i] + (0.1 + spRand() * 0.8) / SC.rate);
+  function flushSparks() {
+    let w = 0;
+    for (let r = 0; r < spPend.length; r += 2) {
+      const i = spPend[r], at = spPend[r + 1];
+      if (clock >= at || i >= n) {
+        if (i < n) {
+          const p = parent[i], f = grownK(i);
+          emitSparkAt(lerp(px[p], px[i], f), lerp(py[p], py[i], f), lerp(pz[p], pz[i], f));
+        }
+      } else { spPend[w++] = i; spPend[w++] = at; }
+    }
+    spPend.length = w;
+  }
   function stepSparks(dt) {
     if (!sparksLive) return;
-    let live = 0;
     const dk = Math.exp(-SP.drag * dt);
     for (let k = 0; k < SP.count; k++) {
-      if (spLife[k] <= 0) { sparks.alpha[k] = 0; continue; }
+      if (spLife[k] <= 0) continue;
       spLife[k] -= dt;
+      if (spLife[k] <= 0) { sparks.alpha[k] = 0; spFree.push(k); sparksLive--; continue; }
       spV[k * 3] *= dk; spV[k * 3 + 1] = spV[k * 3 + 1] * dk + SP.lift * dt; spV[k * 3 + 2] *= dk;
       sparks.pos[k * 3] += spV[k * 3] * dt; sparks.pos[k * 3 + 1] += spV[k * 3 + 1] * dt; sparks.pos[k * 3 + 2] += spV[k * 3 + 2] * dt;
-      sparks.alpha[k] = clamp01(spLife[k] / SP.life) ** 0.7;
-      live++;
+      const L0 = spLife0[k];
+      sparks.alpha[k] = ease(clamp01((L0 - spLife[k]) / SP.fadeIn)) * ease(clamp01(spLife[k] / (SP.fadeOut * L0)));
     }
-    sparks.setCount(SP.count);
     sparks.commit();
-    sparksLive = live;
   }
 
   // ---------- 하늘: 열기(하얗게) · 짧은 밤 ----------
@@ -733,6 +838,12 @@ export async function load(ctx) {
   let heatVis = 0, nightT = -1;
   /** 열기 0..1 → 보이는 단계 목표 (stepped: 넘은 문턱 수 / 문턱 수) */
   const heatGoal = (h) => (HS.stepped ? HS.steps.filter((x) => h >= x).length / HS.steps.length : h);
+  /** 배치 12: 단계 하나 안에서 천천히 들어가 천천히 멈춤 (단계 경계에서 이어짐) */
+  const heatShow = (v) => {
+    if (!HS.stepped) return v;
+    const u = v * HS.steps.length, f = Math.floor(u);
+    return (f + ease(u - f)) / HS.steps.length;
+  };
   /** 짧은 밤 들어갈 때 암전 (NE.in s에 dip까지 → hold → NE.out s에 풀림 — 하늘은 그 아래에서 NE.fall s에 밤으로) */
   function nightDip(t) {
     if (t < 0) return 0;
@@ -743,9 +854,10 @@ export async function load(ctx) {
   function applySky(heatK, nightK) {
     let w = 0, dawn = 0;
     if (nightK >= 0) {
-      const fall = nightT >= 0 ? ease(clamp01(nightT / NE.fall)) : ease(clamp01(nightK / 0.22));   // (배치 8) 초 단위 (암전 아래에서)
-      dawn = ease(clamp01((nightK - 0.45) / 0.3));
-      const back = ease(clamp01((nightK - 0.78) / 0.22));
+      // (배치 8) 초 단위 (암전 아래에서) · 배치 12: 밤 시작부터 잰 시간으로 (전엔 암전이 끝나면 다른 식으로 바뀌어 하늘이 한 번 낮 쪽으로 튀었음)
+      const fall = ease(clamp01((nightK * S.nightDur) / NE.fall));
+      dawn = ease(ramp(nightK, NT.dawn));
+      const back = ease(ramp(nightK, NT.back));
       w = fall * (1 - back);
     }
     const hw = S.heatSky.weight * heatK, hc = HS.warm * heatK;
@@ -917,7 +1029,7 @@ export async function load(ctx) {
         const f = visAt(sg.i, age);
         if (f < 1) sg.r /= lerp(1, 0.4 + 0.6 * f, e);        // 나이 4.0에서 걸친 마디: 그래프처럼 끝까지 굵게
         const dx = sg.b[0] - sg.a[0], dy = sg.b[1] - sg.a[1], dz = sg.b[2] - sg.a[2], L = Math.hypot(dx, dy, dz) || 1;
-        const ext = sg.r * 0.5 * e / L;                       // 그래프처럼 끝을 반지름 절반 늘림 (꺾인 곳 틈)
+        const ext = sg.r * JT.ext * e / L;                    // 그래프처럼 끝을 반지름 JT.ext배 늘림 (꺾인 곳 틈)
         sg.b[0] += dx * ext; sg.b[1] += dy * ext; sg.b[2] += dz * ext;
         branches.writeAt(j, sg);
       });
@@ -933,6 +1045,9 @@ export async function load(ctx) {
         cPos[c * 3] = sg.a[0] + (sg.b[0] - sg.a[0]) * f + A.off[0] * rs;
         cPos[c * 3 + 1] = sg.a[1] + (sg.b[1] - sg.a[1]) * f + A.off[1] * rs;
         cPos[c * 3 + 2] = sg.a[2] + (sg.b[2] - sg.a[2]) * f + A.off[2] * rs;
+        // 배치 12: 다 자라 갈 때 끝 그리기(bc 자리)로 미리 옮겨 둠 — 변화가 끝나 그래프로 바꿔 그릴 때 뭉치가 몇 cm 튀지 않게
+        const wB = e ** 4;
+        cPos[c * 3] = lerp(cPos[c * 3], bc[c].x, wB); cPos[c * 3 + 1] = lerp(cPos[c * 3 + 1], bc[c].y, wB); cPos[c * 3 + 2] = lerp(cPos[c * 3 + 2], bc[c].z, wB);
       }
       cRs = rs;
     }
@@ -943,7 +1058,6 @@ export async function load(ctx) {
         const sg = cur[Math.floor(irand() * cur.length)];
         if (sg.depth >= 2) emitSparkAt(sg.b[0], sg.b[1], sg.b[2], irand);
       }
-      sparksLive = 1;
     }
     // ② 잎 바꿈: 마른 뭉치는 터지며 빠르게 줄고, 같은 자리 초록 뭉치가 green0에서 돋아 자람
     for (let c = 0; c < NBC; c++) {
@@ -1025,12 +1139,15 @@ export async function load(ctx) {
       // (배치 8) 보이는 열 단계: 목표 쪽으로 stepDur s에 차오름 (내려갈 땐 coolTime 따라 천천히)
       const hg = heatGoal(heat);
       const hv0 = heatVis;
-      heatVis = hg > heatVis ? Math.min(hg, heatVis + dt / HS.stepDur) : Math.max(hg, heatVis - dt / Math.max(0.3, HS.stepDur * 2));
+      // 배치 12: 단계 하나(1 / 문턱 수)가 stepDur s에 (전엔 0..1 전체가 stepDur s → 단계 하나 ≈ 0.12 s에 뒤집혔음)
+      const stepSpan = HS.stepped ? 1 / HS.steps.length : 1;
+      heatVis = hg > heatVis ? Math.min(hg, heatVis + dt * stepSpan / HS.stepDur) : Math.max(hg, heatVis - dt * stepSpan / Math.max(0.3, HS.stepDur * 2));
       if (heatVis !== hv0) skyDirty = true;
       if (nightT >= 0) { nightT += dt; if (nightT > NE.in + NE.hold + NE.out) nightT = -1; }
-      if (skyDirty) applySky(heatVis, nightK);
+      const hs = heatShow(heatVis);
+      if (skyDirty) applySky(hs, nightK);
       heatFx.update(t, ctx.renderer);
-      heatFx.set({ edge: HS.edge.amp * heatVis, tintK: HS.edge.tintK * heatVis, dip: nightDip(nightT) });
+      heatFx.set({ edge: HS.edge.amp * hs, tintK: HS.edge.tintK * hs, dip: nightDip(nightT) });
 
       let grew = false;
       if (rate > 0) {
@@ -1040,8 +1157,7 @@ export async function load(ctx) {
           itAcc -= 1;
           if (iterate()) {
             grew = true;
-            for (const i of newNodes) if (rand() < SP.perNode) emitSpark(i);
-            sparksLive = 1;
+            for (const i of newNodes) if (spRand() < SP.perNode) queueSpark(i);
           }
         }
       } else if (growFrom < n && grownK(n - 1) < 1) clock += dt;     // 놓은 뒤에도 막 돋던 마디는 끝까지
@@ -1061,6 +1177,7 @@ export async function load(ctx) {
       }
       if (aDirty || apFading) writeAttractors(dt);
       AP.uniforms.uTime.value = t;
+      if (spPend.length) flushSparks();
       stepSparks(dt);
 
       // 커밋 ≈ goal → 도장 + 마지막 넓은 구도 / 나무가 보이는 위쪽을 채우면 물러남
@@ -1107,10 +1224,10 @@ export async function load(ctx) {
     resize: (w, h) => {
       st.post.resize(w, h);
       AP.uniforms.uScale.value = h / (2 * tanH);
+      sparks.uniforms.uScale.value = h / (2 * tanH);      // 배치 12: 불티 크기도 해상도 따라
     },
     dispose() {
       alive = false;
-      glowTex.dispose();
       fieldExtra.forEach((m) => m.dispose());
       st.dispose();
     },
