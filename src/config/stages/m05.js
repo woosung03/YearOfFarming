@@ -26,6 +26,7 @@ export default {
     bury: [3, 2.4], growTip: [0.15, 5],                     // (피드백 3라운드) 뿌리 끝 점 수만큼 흙 속으로 (반지름 배) · 변화 중 자라는 끝 가늘기 (끝 반지름 비 · 점 수)
     restLen: 0.45, maxEdge: 0.72,                           // 이웃 점 쉬는 길이 / 이보다 길면 점 끼움
     repelR: 1.0, repel: 0.45, attract: 0.35, align: 0.16, maxStep: 0.07,
+    relax: 0.5,   // 배치 11 (사용자 2026-12-12 "덩굴이 서로 충돌해 부들거림"): 한 걸음에 힘의 이만큼만 옮김. 1이면 반발·스프링이 매 걸음 넘쳐 덩굴 전체가 두 모양 사이를 오감(땅 점 87%가 걸음마다 0.07 m 왕복) → 0.5면 멈춤
     growRate: 1.4, nodeRate: 3.0, growZone: 30, tipShare: 0.65,   // 초당 끼우는 점 · 점 예산 · 생장점 가까이 비율
     groundMax: 110, active: 80,                            // 땅 점 상한 · 활성 구간 (생장점에서 이만큼, 그 뒤는 굳음)
     tipSpeed: 0.9, steer: 0.7, wander: 1.0, wanderFreq: 0.12,

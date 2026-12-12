@@ -530,7 +530,7 @@ export async function load(ctx) {
         const fl = Math.hypot(ax, az), sc = fl > V.maxStep ? V.maxStep / fl : 1;
         fx[i] = ax * sc; fz[i] = az * sc;
       }
-      for (let i = lo; i < last; i++) { ns[i].x += fx[i]; ns[i].z += fz[i]; keepGround(ns[i]); }
+      for (let i = lo; i < last; i++) { ns[i].x += fx[i] * V.relax; ns[i].z += fz[i] * V.relax; keepGround(ns[i]); }   // 배치 11: 덜 옮김 = 두 모양 사이 왕복(부들거림) 없음
 
       if (growing) {
         // 생장점: 나무 쪽으로 + 노이즈 헤맴 → 줄기에 닿으면 감기 시작
