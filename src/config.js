@@ -848,7 +848,7 @@ export const CONFIG = Object.freeze({
     radius: 17,             // 가꾸는 밭 반지름 (m) — 그림자 맵·조명 거리 기준 (= land.fieldR)
     skyRadius: 900,
     fogNear: 40, fogFar: 260,
-    intro: Object.freeze({ dur: 5, delay: 0.6, skipIfStamped: true, rush: 1.2 }),   // rush = 변화 중 인터랙션 → 남은 변화를 이 초 안에 서서히 끝냄 (배치 10)   // skipIfStamped = 배치 7 A8 (도장 있는 달 재방문 = 바로) · 이전 달 → 이 달 변화 (s) — 착지(onEnter) 뒤 delay 기다렸다 dur 동안 (배치 6 피드백 2라운드)
+    intro: Object.freeze({ dur: 5, delay: 0.6, skipIfStamped: false, rush: 0 }),   // 배치 10b (사용자 2026-12-12 "클릭하거나 방향키를 눌러도 변하는 속도가 느려야"): rush 0 = 변화 중 인터랙션이 변화를 빨리 감지 않음 · skipIfStamped false = 도장 있는 달 재방문도 같은 속도로 (배치 7 A8 '재방문 = 바로' 폐기) · 이전 달 → 이 달 변화 (s) — 착지(onEnter) 뒤 delay 기다렸다 dur 동안 (배치 6 피드백 2라운드)
     shadow: Object.freeze({ mapSize: 2048, margin: 1.25, bias: -0.0004, normalBias: 0.03 }),
     // keyAz = 키 방위 (rad, 0 = 관람자 반대쪽 −Z, π = 관람자 쪽 +Z) — 배치 7 A2: 카메라 쪽 3/4 앞. 림은 뒤 (rimAz)
     light: Object.freeze({ hemi: 0.9, key: 2.2, rim: 0.9, keyAz: 2.45, rimAz: -0.7 }),

@@ -585,10 +585,10 @@ function createIntro(ctx, scene, land, o) {
     },
     /** 변화 중 인터랙션 = 빨리감기 (D.rush초, 서서히). 여러 번 불러도 한 번만 */
     skip() {
-      if (I.done || rush) return;
+      if (I.done || rush || !(D.rush > 0)) return;   // 배치 10b: rush 0 = 아무것도 안 함 (변화는 제 속도 그대로)
       started = true;
       const t0 = Math.max(t, 0), rem = dur - t0;
-      const R = Math.min(D.rush ?? 1.2, rem);
+      const R = Math.min(D.rush, rem);
       if (R <= 0) { I.finish(); return; }
       rush = { t0, e: 0, R, m0: R / rem };
     },
