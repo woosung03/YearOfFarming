@@ -197,7 +197,18 @@ export function createCameraDirector({ camera, controls, hooks }) {
   function leaveBlocked() { return seg !== null || queue.length > 0 || dragging || waiting; }
 
   // ---------- 무대 카메라 ----------
-  const orbitOf = (cam) => ({ ...CONFIG.stage.orbit, ...(cam?.orbit || {}) });
+  let orbitOver = null;       // 무대가 잠깐 바꾼 궤도 한계 (ctx.orbitLimits) — 착지·이탈 때 비움
+  const orbitOf = (cam) => ({ ...CONFIG.stage.orbit, ...(cam?.orbit || {}), ...(orbitOver || {}) });
+
+  /** 극각·방위각 한계 — 방위각은 대표 구도 방향(무대 pose) 기준 ±azimuth */
+  function setAngleLimits(o, cam) {
+    controls.minPolarAngle = o.minPolar;
+    controls.maxPolarAngle = o.maxPolar;
+    const p = v3(cam.pose.position), t = v3(cam.pose.target);
+    const az = Math.atan2(p.x - t.x, p.z - t.z);
+    controls.minAzimuthAngle = az - o.azimuth;
+    controls.maxAzimuthAngle = az + o.azimuth;
+  }
 
   function setDistLimits(d) {
     const o = orbitOf(stageCam);
@@ -223,6 +234,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
   }
 
   function landStage(cam) {
+    orbitOver = null;
     const o = orbitOf(cam);
     const pos = v3(cam.pose.position);
     const look = v3(cam.pose.target);
@@ -231,11 +243,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
     camera.lookAt(look);
     lookNow.copy(look);
     setDistLimits(null);
-    controls.minPolarAngle = o.minPolar;
-    controls.maxPolarAngle = o.maxPolar;
-    const az = Math.atan2(pos.x - look.x, pos.z - look.z);
-    controls.minAzimuthAngle = az - o.azimuth;
-    controls.maxAzimuthAngle = az + o.azimuth;
+    setAngleLimits(o, cam);
     controls.update();
     controls.enabled = o.enabled !== false;
     veil = 0;
@@ -385,6 +393,18 @@ export function createCameraDirector({ camera, controls, hooks }) {
     });
   }
 
+  /**
+   * i번 달 무대가 FIELD일 때만. 궤도 한계를 잠깐 바꿈 (ctx.orbitLimits).
+   *   o = { minPolar?, maxPolar?, azimuth?, minDistance?, maxDistance? } (빠진 값 = 무대 orbit) | null(무대 orbit으로 되돌림)
+   *   지금 거리는 늘 한계 안에 둠 (켜는 순간 튀지 않게). ctx.view(target·distance)를 이어 부르면 거리 한계는 그 거리 기준으로 다시 잡힘
+   */
+  function fieldOrbit(i, o) {
+    if (state !== STATE.FIELD || i !== index || !stageCam) return;
+    orbitOver = o ? { ...o } : null;
+    setDistLimits(camera.position.distanceTo(controls.target));
+    setAngleLimits(orbitOf(stageCam), stageCam);
+  }
+
   // ---------- 상태 전이 ----------
   const introEase = () => ({ h: C.intro.easeTwist, s: C.intro.easeOut, ls: C.intro.easeOut, y: C.intro.easeY, ly: C.intro.easeY });
 
@@ -461,6 +481,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
   function leaveField(nextState) {
     endView(false);
     controls.enabled = false;
+    orbitOver = null;
     hooks.onLeaveField?.(index);
     setState(nextState);
   }
@@ -607,6 +628,7 @@ export function createCameraDirector({ camera, controls, hooks }) {
     startIntro, skipIntro,
     rotate, rotateTo, drop, rise, switchTo,
     fieldView,
+    fieldOrbit,
     dragStart, dragMove, dragEnd,
     jump,
   };

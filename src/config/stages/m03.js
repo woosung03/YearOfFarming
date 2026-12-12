@@ -70,7 +70,11 @@ export default {
   //   세대 1·2 = near(가까이, 씨앗이 트는 것) → 진행 stepAt을 넘으면 한 번 stepDur 동안 물러남 (이동 중에도 Esc·← → 이탈 가능 — design-camera)
   // autoRise = 다 자라 도장 뒤 단면에 있으면 이만큼 (s) 뒤 저절로 밭 위로 → 밭 새싹 물결이 끝 장면 (사용자 2026-12-10 ★ 승인)
   //   offX = 시선 x (이랑 기준) — 배치 12: 3D 뿌리는 좌우가 고르게 퍼져(예전 2D는 오른쪽으로 쏠림) 0.55 → 0.2로 뿌리 덩이를 화면 가운데에
-  view: { dist: 7.4, eyeY: 0.9, lookY: -1.25, near: { dist: 4.4, lookY: -0.55 }, stepAt: 2, stepDur: 2.4, offX: 0.2, dur: 2.8, autoRise: 1.5 },
+  //   orbit = 단면 시점에서 돌려 보기 한계 (사용자 2026-12-12 "뿌리가 성장하는 도중에 카메라 고정 말고 회전 가능하게").
+  //     기본 단면 극각 ≈ 1.29(멀리)·1.25(가까이) rad. maxPolar 1.32 = 카메라가 땅(밭 쪽 바깥 지면 y 0)보다 0.6 m 넘게 위에 머묾,
+  //     azimuth = 정면(+Z) 기준 ±rad — 벽 뒤로는 못 돌아감. 거리 4 ~ 11 m
+  view: { dist: 7.4, eyeY: 0.9, lookY: -1.25, near: { dist: 4.4, lookY: -0.55 }, stepAt: 2, stepDur: 2.4, offX: 0.2, dur: 2.8, autoRise: 1.5,
+    orbit: { minPolar: 0.9, maxPolar: 1.32, azimuth: 0.6, minDistance: 4, maxDistance: 11 } },
   // 밭 새싹 (사용자 지시 2026-12-10): 처음엔 맨 이랑 → 심은 뒤 처음 밭 위로 올라갈 때 씨앗 자리에서 바깥으로 물결처럼,
   //   심은 새싹과 같은 모델·같은 자람 곡선(sprout)으로 서서히 돋음 ("내가 심은 씨앗처럼 위로 서서히")
   //   layer = 자리를 빌릴 땅 풀 무리 층(src/config.js land.months[3].tufts[0] = 이랑 새싹, 메시 stage_tufts_0 — 숨김)

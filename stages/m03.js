@@ -357,12 +357,15 @@ export async function load(ctx) {
     ctx.camera.getWorldDirection(_d);
     return Math.abs(_d.x) < 0.03 * Math.hypot(_d.x, _d.z) && _d.z < 0;
   }
+  //   단면에 도착하면 궤도 카메라를 다시 켬 — 한계는 V.orbit (사용자 2026-12-12: 뿌리가 자라는 동안 돌려 보기).
+  //   이미 단면에서 물러날 때(세대 3)는 대표 구도로 돌아가지 않음 — ctx.view가 사용자가 돌려 놓은 수평 방향을 지키고 거리·높이만 바꿈
   async function toSection(dur = V.dur) {
     const tok = ++viewTok;
+    const already = inSection;
     inSection = true;
     moving = true;
-    ctx.orbit(false);                                   // 단면 시점 동안 궤도 카메라 끔 (극각 제한 밖 시점)
-    if (!facingWall()) {
+    ctx.orbit(false);                                   // 이동 동안만 끔 (두 이동 사이 한 프레임에 한계로 튀지 않게)
+    if (!already && !facingWall()) {
       await ctx.view(null);
       if (tok !== viewTok || !alive) return false;
     }
@@ -370,15 +373,19 @@ export async function load(ctx) {
     const dist = far ? V.dist : V.near.dist, lookY = far ? V.lookY : V.near.lookY;
     const h = V.eyeY - lookY;
     if (far) stepped = true;
+    ctx.orbitLimits(V.orbit);                           // ctx.view 전에 — 거리 한계가 단면 값을 따르게
     await ctx.view({ target: [px + V.offX, lookY, zW], distance: Math.hypot(dist, h), height: h, dur });
     if (tok !== viewTok) return false;
     moving = false;
+    if (alive) ctx.orbit(true);
     return alive;
   }
   function toAbove() {
     const tok = ++viewTok;
     inSection = false;
     moving = true;
+    ctx.orbit(false);
+    ctx.orbitLimits(null);        // 대표 구도 한계로 (ctx.view(null)의 거리 한계도 이걸 따름)
     startFieldSprouts();          // 심은 뒤 처음 올라갈 때 한 번 — 밭 새싹이 씨앗 자리에서 바깥으로 돋음
     ctx.view(null).then(() => {
       if (tok !== viewTok || !alive) return;

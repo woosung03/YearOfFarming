@@ -40,6 +40,9 @@
 //   이동 중 궤도 카메라는 꺼지고 끝나면 이전 상태로. 거리 제한은 distance를 담도록 넓혀지고 null·이탈 때 복원.
 //   이동 중에도 Esc ← → 이탈은 받는다(이동을 끊고 약속을 resolve) → 무대는 onExit 뒤 then 콜백을 무시할 것.
 //   이동 중에 ctx.view를 또 부르면 앞 이동은 끝점으로 순간이동한다 → 차례로 이을 때는 앞 약속의 then에서 부를 것 (9·10월).
+// ctx.orbitLimits(o) — 궤도 한계를 잠깐 바꿈 (예: 3월 단면 시점에서 돌려 보기). o = { minPolar, maxPolar, azimuth,
+//   minDistance, maxDistance } 일부 (빠진 값 = 무대 orbit) | null(되돌림). 방위각 기준 = 대표 구도 방향. 착지·이탈 때 저절로 비워짐.
+//   ctx.view(target·distance) 전에 부르면 거리 한계도 이 값을 따름. 켜는 순간 튀지 않게 지금 시점이 한계 안인지 확인할 것.
 // ctx.perf — 성능 예산(CPU 시뮬 ≤ 2 ms/프레임) 측정: const end = ctx.perf.time('rd'); …; end();
 //   또는 ctx.perf.cpu('rd', ms). ?perf 오버레이·tools/shot --perf 표에 라벨별 평균 ms가 나온다.
 import * as THREE from 'three';
@@ -87,6 +90,8 @@ export function createStageCtx({ month, renderer, camera, ui, perf, controls, di
     }),
     /** 무대 궤도 카메라 켜기/끄기 (드래그를 무대가 써야 할 때) */
     orbit: (enabled) => { controls.enabled = enabled; },
+    /** 무대 궤도 한계 잠깐 바꾸기 — { minPolar, maxPolar, azimuth, minDistance, maxDistance } 일부 | null(되돌림). 착지·이탈 때 저절로 되돌아감 */
+    orbitLimits: (o) => director.fieldOrbit(index, o),
     /** 무대 안 시점 이동 — 머리 주석 참고 */
     view: (opts) => director.fieldView(index, opts && {
       target: toV(opts.target), distance: opts.distance, height: opts.height, dur: opts.dur,
