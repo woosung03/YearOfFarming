@@ -1,16 +1,16 @@
-// 4월 공허함 — 돌보지 못한 어린 나무 + 등불 둘 (배치 6 wt-a). SoT = design-works/m04.md §C안 무대 · §배치 6 구현
+// 4월 공허함 — 돌보지 못한 어린 나무 (배치 6 wt-a · 배치 9 잎 떨어짐). SoT = design-works/m04.md §C안 무대 · §배치 9 잎 떨어짐
 // 흐린 회색 묵은 밭(4월 땅 — 잡초) 한가운데 기운 어린 나무 = 1학기 한 그루 골격(_tree.js treeSkeleton)의 나이 2.45.
-// 잎 = 마른 잎 뭉치(덩어리 — 종이 조각 금지), 발치에 꺼져 가는 등불 둘(팀원과 나).
-// 주인공 = 어린 나무 + 등불 둘, 알고리즘 = Random Walk(#44) 하나:
-//   벌레가 잎 마스크(뭉치 하나 = 아틀라스 칸 하나) 위를 무작위로 걸으며 파먹음 — 어둠에서 빠르고 등불 빛 안에서 느려짐(관람자가 비추는
-//   등불 밝기가 걸음 속도를 바꿈) · 밑동 둘레 갈라진 땅도 Random Walk 균열(조각 타일 아님).
-// 인터랙션: 등불에 마우스를 올린 동안만 그 빛 반경 안에서 벌레 길(구멍·갉힌 가장자리·벌레)과 갈라진 땅이 드러남(셰이더 uniform 공통),
-//   떼면 천천히 어두워짐. 시간이 갈수록 등불은 피곤해져 약해짐. 두 등불을 다 켜 보면 도장.
-// 빛 = 등불 점광원 2개(그림자 없음) + 유리 emissive + 가산 빛. 밖은 채도만 빼고 조금 어둡게(검은 실루엣 금지).
+// 잎 = 마른 잎 뭉치(덩어리 — 종이 조각 금지). 알고리즘 = Random Walk(#44) 하나:
+//   벌레가 잎 마스크(뭉치 하나 = 아틀라스 칸 하나) 위를 무작위로 걸으며 파먹음 · 밑동 둘레 갈라진 땅도 Random Walk 균열(조각 타일 아님).
+//   (배치 9, 사용자 2026-12-12 ★) 벌레 길(구멍·갉힌 가장자리·벌레)과 갈라진 땅은 늘 보임(조금 흐리게 — reveal.show), 벌레 속도 일정.
+// 인터랙션 (배치 9, 사용자 2026-12-12 ★ "등불 연출 → 나무를 건드리면 잎사귀가 우수수"): 마우스가 달린 잎 뭉치를 스치면(호버) 그 뭉치가
+//   가지에서 떨어져 땅에 내려앉고, 낱잎이 우수수 흩날려 땅에 쌓임. 나무는 점점 앙상해짐(다시 들어오면 처음부터). 뭉치 drop.goal개 → 도장.
+//   주인공 나무만 (밭 작은 나무는 안 떨어짐). 등불은 없앰 (모델·빛·도장 번짐·등장 ④ 단계).
+// 빛 = 흐린 회색 (공용 빛). 채도는 빠진 채 (reveal.color만큼만 제 색 — 검은 실루엣 금지).
 // 착지 (피드백 2라운드, 사용자 2026-12-10 ★): 3월 끝 모습(이랑에 새싹 · 봄 초록 땅)에서 시작 → onEnter 뒤 intro.dur 초에 4월 모습 →
-//   그다음 지금 인터랙션 그대로. 변화 중 등불에 올리거나 누르면 바로 이 달 모습(skip).
+//   그다음 인터랙션. 변화 중 잎 뭉치를 스치거나 누르면 바로 이 달 모습(skip).
 //   (피드백 3라운드 ★ "공허함 = 희망차게 자라던 것이 조용히 비어 가는 것") 단계: 새싹이 가라앉고 곧은 초록 어린 나무가 자람 → 머무름 →
-//   잎이 차례로 마르고 나무가 기울고 마른 뭉치가 떨어짐 · 땅·하늘이 회색 · 채도가 빠짐 → 등불이 땅에서 올라오며 켜짐.
+//   잎이 차례로 마르고 나무가 기울고 마른 뭉치가 떨어짐 · 땅·하늘이 회색 · 채도가 빠짐 → 벌레 길·균열이 드러남(배치 9: 등불 대신).
 // 계약 = src/stage-ctx.js 머리 주석. 수치 = src/config/stages/m04.js (ctx.config.stages[4])
 import { buildStage } from './_stage.js';
 import {
@@ -20,37 +20,19 @@ import {
 } from './_tree.js';
 import { ramp, tuftIntro, envIntro } from './_intro1.js';
 import { mulberry32 } from '../src/algo/noise.js';
-import { glowTexture } from './_fx.js';
 
 export const month = 4;
-export const assets = ['models/m04_lantern.glb', 'models/m03_seed.glb'];
+export const assets = ['models/m03_seed.glb'];
 
 const clamp01 = (k) => Math.min(1, Math.max(0, k));
 const lerp = (a, b, k) => a + (b - a) * k;
-const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const ease = (k) => k * k * (3 - 2 * k);
 
 // ---------- 드러남 (잎·가지·벌레·땅 공통 uniform) ----------
-// (배치 8) 가장자리: 1 − smoothstep(core, 1 + soft, d / R) — 반경 끝에서 뚝 끊기지 않고 R × (1 + soft)까지 꼬리 ·
-//   따뜻한 번짐 = 같은 곡선을 R × (1 + soft + bleed.r)까지 → 빛 바로 밖 고리에 채도가 덜 빠지고 따뜻한 색이 스밈
+// (배치 9) 등불 빛 반경 대신 무대 전체 한 값: uShow = 벌레 길·균열·벌레가 보이는 정도 (늘 보이되 조금 흐리게) ·
+//   uColK = 채도 빠진 회색 → 제 색 몫 (공허함 — 거의 회색)
 const REVEAL_PARS = /* glsl */`
-  varying vec3 vRvPos;
-  uniform vec3 uLan0, uLan1; uniform vec2 uLanR, uLanK; uniform vec2 uLanEdge; uniform vec3 uBleed; uniform vec3 uBleedCol;
-  uniform float uDesat, uDim, uGain, uHoleK; uniform vec3 uWarm;
-  vec2 lanK2(float d, float R, float K) {
-    float x = d / max(R, 1e-4);
-    return K * vec2(1.0 - smoothstep(uLanEdge.x, 1.0 + uLanEdge.y, x), 1.0 - smoothstep(uLanEdge.x, 1.0 + uLanEdge.y + uBleed.x, x));
-  }
-  vec2 revealK2(vec3 p) {
-    return clamp(max(lanK2(distance(p, uLan0), uLanR.x, uLanK.x), lanK2(distance(p, uLan1), uLanR.y, uLanK.y)), 0.0, 1.0);
-  }
-  float revealK(vec3 p) { return revealK2(p).x; }`;
-const REVEAL_VERT = /* glsl */`
-  { vec4 rp = vec4(transformed, 1.0);
-  #ifdef USE_INSTANCING
-    rp = instanceMatrix * rp;
-  #endif
-    vRvPos = (modelMatrix * rp).xyz; }`;
+  uniform float uShow, uColK, uDesat, uDim, uHoleK;`;
 // (배치 8) 마른 잎 뭉치 바람: 뭉치마다 위상 다르게 (인스턴스 자리 해시 + 밭 나무는 템플릿 안 뭉치 자리 aT3) 흔들림 + 잎 떨림.
 //   변위는 월드 단위(uWindDir) → 인스턴스 회전·배율을 되돌려 로컬로. project_vertex 바로 앞 (자람·드러남 패치 뒤). WK = 세기 배 식
 const WIND_PARS = /* glsl */`
@@ -77,7 +59,7 @@ function patchWind(sh, U, kind) {
 }
 
 /**
- * 재질에 드러남을 덧붙임. kind = 'bark' | 'leaf'(마스크 구멍·갉힌 가장자리) | 'bug' | 'crack'(균열 원판 — 빛 안에서만 보임)
+ * 재질에 드러남을 덧붙임. kind = 'bark'(낱잎도) | 'leaf'(마스크 구멍·갉힌 가장자리) | 'bug' | 'crack'(균열 원판 — uShow만큼 보임)
  * 이미 있던 onBeforeCompile(잎 뭉치 법선 패치)은 먼저 부름. grow = 밭 작은 나무 자람 uniform (피드백 2라운드 — _tree.js patchFieldGrow)
  */
 function revealify(mat, U, kind, grow = null) {
@@ -85,18 +67,21 @@ function revealify(mat, U, kind, grow = null) {
     if (kind === 'leaf') patchClumpNormal(sh);
     Object.assign(sh.uniforms, U);
     const leaf = kind === 'leaf', crack = kind === 'crack';
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vRvPos;
-        ${leaf ? 'attribute vec2 aTile; varying vec2 vTile; varying vec2 vLeafUv;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        ${REVEAL_VERT}
-        ${leaf ? 'vTile = aTile; vLeafUv = uv;' : ''}`);
+    if (crack) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vCrackXZ;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrackXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    }
+    if (leaf) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aTile; varying vec2 vTile; varying vec2 vLeafUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTile = aTile; vLeafUv = uv;');
+    }
     let body;
     if (crack) {
       body = /* glsl */`
-        float rvK = revealK(vRvPos);
-        vec2 cq = vRvPos.xz - uCrackC;
+        float rvK = uShow;
+        vec2 cq = vCrackXZ - uCrackC;
         float ck = texture2D(uCrack, cq / (2.0 * uCrackR) + 0.5).r;
         float edge = 1.0 - smoothstep(0.65, 1.0, length(cq) / uCrackR);
         diffuseColor.rgb = mix(uDry, uCrackCol, ck);
@@ -105,8 +90,7 @@ function revealify(mat, U, kind, grow = null) {
       // (배치 8) 구멍은 드러남이 holeK → holeK + holeSoft 사이에서 가운데부터 커짐 (빛 가장자리에서 뚝 나타나지 않게) ·
       //   벌레 길 깊이감: 흐린 마스크(8탭)로 구멍 둘레를 넓게 어둡게 + 위쪽 가장자리 안쪽 그림자
       body = /* glsl */`
-        vec2 rv2 = revealK2(vRvPos);
-        float rvK = rv2.x;
+        float rvK = uShow;
         ${leaf ? `vec2 mUv = vTile + vLeafUv * uTileSize;
         float mk = texture2D(uMask, mUv).r;
         if (mk < 0.5 * smoothstep(uHoleK, uHoleK + uHoleSoft, rvK)) discard;
@@ -119,22 +103,18 @@ function revealify(mat, U, kind, grow = null) {
           #undef EATEN
           diffuseColor.rgb *= 1.0 - clamp(rim * uRim.y + shd * uRim.w, 0.0, 0.85) * rvK; }` : ''}
         { vec3 base = diffuseColor.rgb; float lum = dot(base, vec3(0.3, 0.59, 0.11));
-          float kd = max(rvK, rv2.y * uBleed.z);
-          diffuseColor.rgb = mix(mix(base, vec3(lum), uDesat) * uDim, base, kd);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uBleedCol, rv2.y * (1.0 - 0.5 * rvK) * uBleed.y); }`;
+          diffuseColor.rgb = mix(mix(base, vec3(lum), uDesat) * uDim, base, uColK); }`;
     }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         ${REVEAL_PARS}
         ${leaf ? 'varying vec2 vTile; varying vec2 vLeafUv; uniform sampler2D uMask; uniform vec2 uTileSize, uMaskTexel; uniform vec4 uRim; uniform float uHoleSoft;' : ''}
-        ${crack ? 'uniform sampler2D uCrack; uniform vec2 uCrackC; uniform float uCrackR, uDryA; uniform vec3 uDry, uCrackCol;' : ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${body}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        ${crack ? '' : 'totalEmissiveRadiance += uWarm * uGain * rvK * (diffuseColor.rgb + 0.05);'}`);
+        ${crack ? 'varying vec2 vCrackXZ; uniform sampler2D uCrack; uniform vec2 uCrackC; uniform float uCrackR, uDryA; uniform vec3 uDry, uCrackCol;' : ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${body}`);
     if (grow) patchFieldGrow(sh, grow, leaf ? 'clump' : 'bark');   // 마지막에 → begin_vertex·color_fragment 바로 뒤 (드러남보다 먼저)
     if (leaf) patchWind(sh, U, grow ? 'field' : 'leaf');             // (배치 8) project_vertex 바로 앞 = 자람 뒤
   };
-  mat.customProgramCacheKey = () => `m04_${kind}${grow ? '_grow' : ''}_b8`;
+  mat.customProgramCacheKey = () => `m04_${kind}${grow ? '_grow' : ''}_b9`;
   return mat;
 }
 
@@ -199,18 +179,16 @@ export async function load(ctx) {
   const { THREE } = ctx;
   const S = ctx.config.stages[ctx.month];
   const TC = ctx.config.tree;
-  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, L = S.lanterns, RV = S.reveal, FT = S.fieldTrees, IN = S.intro;
+  const OT = S.oneTree, TR = S.tree, CL = S.clumps, B = S.bugs, K = S.cracks, RV = S.reveal, DR = S.drop, FT = S.fieldTrees, IN = S.intro;
   const WD = S.wind;                                        // (배치 8) 마른 잎 뭉치 바람
   const rand = mulberry32(404);
   const frand = mulberry32(FT.seed);                        // 밭 작은 나무 (주인공 rand 순서를 바꾸지 않게 따로)
 
-  // ---------- 땅 (4월: 울퉁불퉁 묵은 밭 + 잡초) — 나무·등불 둘레 잡초만 비움 ----------
+  // ---------- 땅 (4월: 울퉁불퉁 묵은 밭 + 잡초) — 나무 둘레 잡초만 비움 ----------
   const clear = [{ x: 0, z: 0, r: S.clear.r }];
-  for (const [x, z] of L.pos) clear.push({ x, z, r: 0.9 });
   // (피드백 3라운드) 먼 나무 수관·빛도 3월 → 4월 (공용 opt-in) — 섞는 시점은 무대가 envIntro로 '비어 감' 단계에 맞춤
   const st = buildStage(ctx, { land: { ...S.land, clear }, light: { light: S.light }, intro: { dur: IN.dur, crowns: true, lights: true } });
   const { scene, land } = st;
-  const glowTex = glowTexture(THREE);
   const C = S.camera;
 
   // 밭 작은 나무 자리 (피드백 1라운드): 이랑 꼭대기 · 주인공 둘레·카메라 앞 부채꼴 비움
@@ -231,14 +209,9 @@ export async function load(ctx) {
 
   // ---------- 드러남 uniform ----------
   const U = {
-    uLan0: { value: new THREE.Vector3() }, uLan1: { value: new THREE.Vector3() },
-    uLanR: { value: new THREE.Vector2(1, 1) }, uLanK: { value: new THREE.Vector2(0, 0) },
-    uDesat: { value: RV.desat }, uDim: { value: RV.dim }, uGain: { value: RV.gain }, uHoleK: { value: RV.holeK },
-    uWarm: { value: new THREE.Color(RV.warm) },
-    // (배치 8) 빛 가장자리 · 따뜻한 번짐 · 구멍 서서히 · 벌레 길 깊이 · 바람
-    uLanEdge: { value: new THREE.Vector2(RV.edge[0], RV.edge[1]) },
-    uBleed: { value: new THREE.Vector3(RV.bleed.r, RV.bleed.warm, RV.bleed.relief) },
-    uBleedCol: { value: new THREE.Vector3(...RV.bleed.mul) },
+    uShow: { value: 0 }, uColK: { value: RV.color },        // (배치 9) 등불 대신 무대 전체 한 값 — 착지 땐 0, 비어 감 끝에 RV.show
+    uDesat: { value: RV.desat }, uDim: { value: RV.dim }, uHoleK: { value: RV.holeK },
+    // (배치 8) 구멍 서서히 · 벌레 길 깊이 · 바람
     uHoleSoft: { value: RV.holeSoft },
     uRim: { value: new THREE.Vector4(RV.rim.r, RV.rim.k, RV.rim.shadow, RV.rim.shadowK) },
     uWind: { value: new THREE.Vector4(WD.amp, WD.flutter, WD.speed, WD.field) },
@@ -265,6 +238,7 @@ export async function load(ctx) {
     spots.push({ pos: [sp.pos[0] + (rand() - 0.5) * 0.7, sp.pos[1] + (rand() - 0.6) * 0.5, sp.pos[2] + (rand() - 0.5) * 0.7], dir: sp.dir, seg: sp.seg, base: sp.base ?? sp.pos });
   }
   const NH = spots.length, NA = NH + CL.fallen, NC = NA + fFallen.length;   // NA = 아틀라스 칸을 가진 뭉치 · 그 뒤 = 작은 나무 발치 (칸은 빌려 씀)
+  const cState = new Uint8Array(NH);                        // (배치 9) 달린 뭉치: 0 달림 · 1 떨어지는 중 · 2 땅에 내려앉음
   const clumpGeo = leafClumpGeometry(THREE, { leaves: CL.leaves, cols: CL.cols, rows: CL.rows, fold: CL.fold, seed: 41 });
   const frames = clumpGeo.userData.leaves;
   const fresh = new THREE.Color(TC.leaf.fresh), dry = new THREE.Color(TC.leaf.dry), dead = new THREE.Color(TC.leaf.dead);
@@ -529,8 +503,11 @@ export async function load(ctx) {
   bugMesh.castShadow = false;
   scene.add(bugMesh);
   const bugs = [];
-  function hop(b) {                       // 아직 남은 달린 뭉치의 아무 잎으로 옮겨 감
-    b.c = Math.floor(rand() * NH);
+  function hop(b) {                       // 아직 남은 달린 뭉치의 아무 잎으로 옮겨 감 (배치 9: 떨어진 뭉치 빼고 — 다 떨어지면 숨음)
+    const left = [];
+    for (let c = 0; c < NH; c++) if (!cState[c]) left.push(c);
+    b.gone = left.length === 0;
+    b.c = left.length ? left[Math.floor(rand() * left.length)] : 0;
     b.j = Math.floor(rand() * CL.leaves);
     do { b.x = cellW * (0.25 + rand() * 0.5); b.y = cellH * (0.15 + rand() * 0.7); } while (!inLeaf(b.x / cellW, b.y / cellH));
     b.a = rand() * Math.PI * 2;
@@ -542,50 +519,42 @@ export async function load(ctx) {
     bugMesh.setMatrixAt(k, new THREE.Matrix4().makeScale(0, 0, 0));   // 첫 프레임 전엔 숨김 (기본 행렬 = 원점 단위 구)
   }
 
-  // ---------- 등불 두 개 (팀원과 나) ----------
-  const lanternRoots = await Promise.all(L.pos.map(() => ctx.loadGLB('models/m04_lantern.glb')));
-  const lanterns = lanternRoots.map((root, i) => {
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      o.material = o.material.clone();          // 같은 glb 둘 + 로더 캐시 — 재질을 따로
-      o.raycast = () => {};
-      o.castShadow = true;
-    });
-    const [x, z] = L.pos[i];
-    const gy = land.heightAt(x, z) - 0.03;
-    root.position.set(x, gy, z);
-    root.rotation.y = L.yaw[i];
-    root.scale.setScalar(L.scale);
-    root.name = `m04_lantern_${i}`;
-    scene.add(root);
-    const glass = root.getObjectByName('m04_lantern_glass');
-    const gm = glass.material;
-    gm.color.set(L.glassOff);
-    gm.emissive = new THREE.Color(L.color);
-    gm.emissiveIntensity = 0;
-    const light = new THREE.PointLight(L.color, 0, L.lightDist, 2);
-    light.position.set(x, gy + L.lightY, z);
-    light.castShadow = false;
-    scene.add(light);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, color: L.color, opacity: 0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    halo.scale.setScalar(L.halo.size);
-    root.updateMatrixWorld(true);
-    glass.getWorldPosition(halo.position);
-    halo.raycast = () => {};
-    scene.add(halo);
-    const center = new THREE.Vector3(x, gy + L.hitY * L.scale, z);
-    U[`uLan${i}`].value.copy(halo.position);
-    return { root, gm, light, halo, center, level: L.idle[0], phase: i * 1.7 + 0.4, lit: false, gy, haloY: halo.position.y, lightY: light.position.y };
-  });
+  // ---------- 낱잎 (배치 9 — 스친 뭉치에서 우수수 흩날려 땅에 쌓임) ----------
+  //   잎 한 장 = 뭉치 잎과 같은 접힌 잎 모양(종이 조각 아님), 색 = 떨어진 뭉치 색. 풀(pool) DR.leaf.pool장 — 다 쓰면 가장 오래 쌓인 잎부터 다시 씀
+  const LF = DR.leaf;
+  const leafOneGeo = leafClumpGeometry(THREE, { leaves: 1, cols: 1, rows: 1, fold: CL.fold, shell: 0, seed: 47 });
+  leafOneGeo.deleteAttribute('uv');
+  leafOneGeo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...leafOneGeo.userData.leaves[0].normal), new THREE.Vector3(0, 1, 0)));   // 잎 면 = +Y
+  leafOneGeo.computeVertexNormals();
+  leafOneGeo.getAttribute('color').array.fill(1);
+  const looseMat = revealify(new THREE.MeshStandardMaterial({
+    name: 'm04_loose_leaf', color: '#FFFFFF', vertexColors: true, roughness: TC.leaf.roughness, side: THREE.DoubleSide,
+  }), U, 'bark');
+  const loose = new THREE.InstancedMesh(leafOneGeo, looseMat, LF.pool);
+  loose.name = 'm04_loose_leaves';
+  loose.raycast = () => {};
+  loose.frustumCulled = false;
+  loose.castShadow = false;
+  loose.receiveShadow = true;
+  {
+    const z0 = new THREE.Matrix4().makeScale(0, 0, 0), c0 = new THREE.Color(1, 1, 1);
+    for (let k = 0; k < LF.pool; k++) { loose.setMatrixAt(k, z0); loose.setColorAt(k, c0); }
+  }
+  scene.add(loose);
+  // 낱잎 상태 (typed): 자리 · 옆 속도 · 낙하 속도 · 흔들림(폭·빠르기·위상) · 돌기 축·빠르기 · 크기 · 땅 높이 · 0 빈 / 1 떨어짐 / 2 쌓임 · 쌓인 차례
+  const lP = new Float32Array(LF.pool * 3), lV = new Float32Array(LF.pool * 2), lFall = new Float32Array(LF.pool);
+  const lSway = new Float32Array(LF.pool * 3), lAxis = new Float32Array(LF.pool * 3), lSpin = new Float32Array(LF.pool);
+  const lSize = new Float32Array(LF.pool), lGround = new Float32Array(LF.pool), lT = new Float32Array(LF.pool);
+  const lState = new Uint8Array(LF.pool), lAge = new Float64Array(LF.pool);
+  let lNext = 0, lOrder = 0;
+  const drand = mulberry32(4949);                           // 떨어짐 무작위 (주인공 rand 순서 그대로)
 
   // ---------- 이전 달 → 이 달 (피드백 2라운드 착지 · 3라운드 단계, 사용자 2026-12-10 ★): 3월 끝 → 4월 ----------
-  // 착지 = 3월 끝 모습: 주인공 자리 새싹 하나 + 밭 작은 나무 자리마다 새싹(3월 m03_sprout 끝 모양을 구운 대역) · 봄 초록 땅 · 등불 없음.
+  // 착지 = 3월 끝 모습: 주인공 자리 새싹 하나 + 밭 작은 나무 자리마다 새싹(3월 m03_sprout 끝 모양을 구운 대역) · 봄 초록 땅.
   // 단계 (intro.raw = 시간 비례, IN.dur 초 — 한 번에 하나씩, 3라운드 "희망차게 자라던 것이 조용히 비어 가는 것"):
   //   ① 자람 IN.grow: 새싹이 땅으로 가라앉고 같은 자리에서 곧은 초록 어린 나무가 자람 (주인공 CPU treeAt · 밭 셰이더) — 3월 땅·하늘·채도 그대로
   //   ② 머무름  ③ 비어 감 IN.wither: 뭉치마다 차례로 잎이 마름 · 껍질 마름 · 나무가 기움 · 마른 뭉치가 가지에서 떨어져 내려앉음 · 잡초가 돋음 ·
-  //      땅·하늘·빛·먼 나무 3월 → 4월(envIntro) · 채도가 빠짐  ④ 등불 IN.lanterns: 땅에서 올라오며 약하게 켜짐 (그 빛 안에 벌레 구멍)
+  //      땅·하늘·빛·먼 나무 3월 → 4월(envIntro) · 채도가 빠짐  ④ (배치 9) 벌레 길·균열·벌레가 드러남 IN.show (등불 대신)
   //   끝(raw 1) = 정지 모습 그대로 되돌리고 대역 숨김
   const intro = st.intro;
   const env = envIntro(intro);
@@ -669,16 +638,6 @@ export async function load(ctx) {
     fBark.instanceMatrix.needsUpdate = true;
     fLeaf.instanceMatrix.needsUpdate = true;
   }
-  function placeLanterns(kr) {
-    lanterns.forEach((l, i) => {
-      const off = -IN.lanterns.depth * (1 - kr);
-      l.root.position.y = l.gy + off;
-      l.root.visible = kr > 0;
-      l.halo.position.y = l.haloY + off;
-      l.light.position.y = l.lightY + off;
-      U[`uLan${i}`].value.copy(l.halo.position);
-    });
-  }
   /** r = intro.raw 0 (3월 끝) → 1 (4월 정지 모습). 1이면 끝 모습 그대로 되돌리고 대역 숨김 */
   function applyIntro(r) {
     if (r >= 1) {
@@ -695,7 +654,7 @@ export async function load(ctx) {
       U.uDesat.value = RV.desat;
       U.uDim.value = RV.dim;
       setFieldTilt(1);
-      placeLanterns(1);
+      U.uShow.value = RV.show;
       if (sproutMain) sproutMain.visible = false;
       if (sproutField) sproutField.visible = false;
       tuftWeeds?.set(1);
@@ -768,7 +727,7 @@ export async function load(ctx) {
     const kd = ease(ramp(r, LD.dry));
     barkMat.color.copy(barkFresh).lerp(barkDry, kd);
     fBarkMat?.color.copy(barkFresh).lerp(barkDry, kd);
-    // 채도가 빠짐 (등불 빛 밖 = 흐린 회색 — 처음엔 제 색)
+    // 채도가 빠짐 (흐린 회색 — 처음엔 제 색)
     const kds = ease(ramp(r, IN.desat));
     U.uDesat.value = RV.desat * kds;
     U.uDim.value = lerp(1, RV.dim, kds);
@@ -797,51 +756,153 @@ export async function load(ctx) {
     tuftWeeds?.set(ease(ramp(r, IN.weeds.k)));
     tuftRing?.set(ease(ramp(r, IN.ring.k)));
     env.set(ease(ramp(r, IN.env)));
-    // ④ 등불이 땅에서 올라옴 (켜짐은 update — 밝기 IN.lanterns.light)
-    placeLanterns(1 - (1 - ramp(r, IN.lanterns.rise)) ** 2);
+    // ④ (배치 9) 벌레 길·균열·벌레가 드러남 (등불 대신)
+    U.uShow.value = RV.show * ease(ramp(r, IN.show));
   }
   applyIntro(0);
   if (sproutField) sproutField.computeBoundingSphere();
 
   // ---------- 상태 ----------
-  let fatigue = 0, hovered = -1, alive = true, stamped = false;
-  let stampT = -1;               // (배치 7 a3) 도장 순간 뒤 시간 — 두 등불 빛이 한 번 크게 번졌다 돌아옴 (−1 = 없음)
-  const SF = S.stampFx;
-  /** 도장 번짐 0 → 1 → 0 (빨리 차오르고 천천히 가라앉음) */
-  function stampW() {
-    if (stampT < 0) return 0;
-    const k = stampT / SF.dur;
-    if (k >= 1) { stampT = -1; return 0; }
-    return k < SF.rise ? ease(k / SF.rise) : 1 - ease((k - SF.rise) / (1 - SF.rise));
-  }
+  let alive = true, stamped = false, dropped = 0;
   let maskDirty = false, maskClock = 0, windT = 0;
-  const lanR = [0, 0], lanK = [0, 0];
   const _p = new THREE.Vector3();
-  /** 셰이더와 같은 드러남 (CPU — 벌레 걸음·보임) */
-  function revealAt(p) {
-    let k = 0;
-    lanterns.forEach((l, i) => {
-      const d = p.distanceTo(l.halo.position);
-      const r = lanR[i];
-      const s = r > 1e-4 ? 1 - THREE.MathUtils.smoothstep(d / r, RV.edge[0], 1 + RV.edge[1]) : 0;   // 셰이더 lanK2와 같은 곡선
-      k = Math.max(k, lanK[i] * s);
-    });
-    return clamp01(k);
-  }
-  function litCount() { return lanterns.filter((l) => l.lit).length; }
+  // (배치 9) 떨어지는 뭉치 = { c, t, dur, from(p·q·s), to(p·q·s), side, swayA, spinAx, spin }
+  const falls = [];
   function hint() {
-    const n = litCount();
-    if (n >= 2) ctx.ui.setHint('두 등불을 모두 켜 보았습니다. (2 / 2)');
-    else if (n === 1) ctx.ui.setHint('등불 하나가 나무를 비췄습니다. 다른 등불도 켜 보세요. (1 / 2)');
+    if (dropped >= DR.goal) ctx.ui.setHint(`마른 잎 뭉치를 ${DR.goal}개 떨어뜨렸습니다. (${DR.goal} / ${DR.goal})`);
+    else ctx.ui.setHint(`마른 잎이 우수수 떨어집니다. (${dropped} / ${DR.goal})`);
   }
-  function pickLantern(ray) {
-    let best = -1, bestT = Infinity;
-    lanterns.forEach((l, i) => {
-      if (ray.distanceSqToPoint(l.center) > L.hitR * L.hitR) return;
-      const t = ray.origin.distanceTo(l.center);
-      if (t < bestT) { bestT = t; best = i; }
-    });
-    return best;
+  /** 광선이 스친 달린 뭉치들 (가까운 순, 최대 DR.perMove) — 뭉치 반지름 + DR.brush 안 */
+  const _cc = new THREE.Vector3(), _cs = new THREE.Vector3(), _cq = new THREE.Quaternion();
+  function pickClumps(ray) {
+    const hits = [];
+    for (let c = 0; c < NH; c++) {
+      if (cState[c]) continue;
+      clumpM[c].decompose(_cc, _cq, _cs);
+      const r = Math.max(_cs.x, _cs.z) * DR.reach + DR.brush;
+      if (ray.distanceSqToPoint(_cc) > r * r) continue;
+      hits.push([ray.origin.distanceToSquared(_cc), c]);
+    }
+    hits.sort((a, b) => a[0] - b[0]);
+    return hits.slice(0, DR.perMove).map((h) => h[1]);
+  }
+  /** 낱잎 n장을 뭉치 c 둘레에서 흩날림 (색 = 뭉치 색, 조금씩 다르게) */
+  const _lc = new THREE.Color();
+  function burst(c, n) {
+    clumpM[c].decompose(_cc, _cq, _cs);
+    const R = Math.max(_cs.x, _cs.z) * 0.8;
+    const ca = clumps.instanceColor.array;
+    for (let k = 0; k < n; k++) {
+      let i = lNext;
+      // 빈 칸 → 아니면 가장 오래 쌓인 잎 (떨어지는 잎은 건드리지 않음)
+      for (let tries = 0; tries < LF.pool && lState[i] === 1; tries++) i = (i + 1) % LF.pool;
+      if (lState[i] === 1) return;
+      if (lState[i] === 2) {
+        let old = i, oa = Infinity;
+        for (let j = 0; j < LF.pool; j++) { if (lState[j] === 0) { old = j; break; } if (lState[j] === 2 && lAge[j] < oa) { oa = lAge[j]; old = j; } }
+        i = old;
+      }
+      lNext = (i + 1) % LF.pool;
+      const a = drand() * Math.PI * 2, rr = R * Math.sqrt(drand()), up = (drand() - 0.3) * R;
+      lP[i * 3] = _cc.x + Math.cos(a) * rr; lP[i * 3 + 1] = _cc.y + up; lP[i * 3 + 2] = _cc.z + Math.sin(a) * rr;
+      const sp = lerp(LF.spread[0], LF.spread[1], drand());
+      lV[i * 2] = Math.cos(a) * sp; lV[i * 2 + 1] = Math.sin(a) * sp;
+      lFall[i] = lerp(LF.fallSpeed[0], LF.fallSpeed[1], drand());
+      lSway[i * 3] = lerp(LF.sway[0], LF.sway[1], drand()); lSway[i * 3 + 1] = lerp(LF.swayHz[0], LF.swayHz[1], drand()) * Math.PI * 2; lSway[i * 3 + 2] = drand() * Math.PI * 2;
+      _ip.set(drand() - 0.5, drand() - 0.5, drand() - 0.5).normalize();
+      _ip.toArray(lAxis, i * 3);
+      lSpin[i] = lerp(LF.spin[0], LF.spin[1], drand());
+      lSize[i] = lerp(LF.size[0], LF.size[1], drand());
+      lT[i] = drand() * 10;
+      lGround[i] = 0;
+      lState[i] = 1;
+      _lc.setRGB(ca[c * 3], ca[c * 3 + 1], ca[c * 3 + 2]).offsetHSL((drand() - 0.5) * 0.02, 0, (drand() - 0.5) * LF.jitter)
+        .multiplyScalar(lerp(LF.tone[0], LF.tone[1], drand()));   // 뭉치 잎은 정점 AO(0.5~1)·기울어 빛을 덜 받음 → 낱잎도 그만큼 어둡게
+      loose.setColorAt(i, _lc);
+    }
+    loose.instanceColor.needsUpdate = true;
+  }
+  /** 낱잎 움직임: 옆으로 흔들리며 천천히 떨어지고 돎 → 땅에 닿으면 납작하게 쌓임 */
+  const _lq = new THREE.Quaternion(), _la = new THREE.Vector3(), _le = new THREE.Euler();
+  function stepLeaves(dt) {
+    let moved = false;
+    for (let i = 0; i < LF.pool; i++) {
+      if (lState[i] !== 1) continue;
+      moved = true;
+      lT[i] += dt;
+      const t = lT[i], damp1 = Math.exp(-LF.drag * dt);
+      lV[i * 2] *= damp1; lV[i * 2 + 1] *= damp1;
+      const sw = Math.cos(t * lSway[i * 3 + 1] + lSway[i * 3 + 2]) * lSway[i * 3] * lSway[i * 3 + 1];   // 흔들림 속도 (자리 = 폭 × sin)
+      const x = lP[i * 3] + (lV[i * 2] + sw * 0.8) * dt, z = lP[i * 3 + 2] + (lV[i * 2 + 1] + sw * 0.35) * dt;
+      // 흔들림 끝(옆으로 크게 갈 때) 조금 덜 떨어짐 — 잎이 미끄러지듯
+      const y = lP[i * 3 + 1] - lFall[i] * (1 - 0.45 * Math.abs(Math.sin(t * lSway[i * 3 + 1] + lSway[i * 3 + 2]))) * dt;
+      lP[i * 3] = x; lP[i * 3 + 2] = z;
+      const gy = land.heightAt(x, z) + 0.015;
+      _la.fromArray(lAxis, i * 3);
+      if (y <= gy) {
+        lP[i * 3 + 1] = gy;
+        lState[i] = 2;
+        lAge[i] = ++lOrder;
+        _le.set((drand() - 0.5) * 0.35, drand() * Math.PI * 2, (drand() - 0.5) * 0.35, 'YXZ');   // 잎 면(+Y, 접힘 위)이 하늘로 — 납작
+        _lq.setFromEuler(_le);
+        loose.setMatrixAt(i, _im.compose(_ip.set(x, gy, z), _lq, _is.setScalar(lSize[i])));
+        continue;
+      }
+      lP[i * 3 + 1] = y;
+      _lq.setFromAxisAngle(_la, t * lSpin[i]);
+      loose.setMatrixAt(i, _im.compose(_ip.set(x, y, z), _lq, _is.setScalar(lSize[i])));
+    }
+    if (moved) loose.instanceMatrix.needsUpdate = true;
+  }
+  /** 달린 뭉치 c를 떨어뜨림: 가지에서 떨어져 옆으로 흔들리며 땅에 납작하게 내려앉음 + 낱잎 우수수 */
+  function dropClump(c) {
+    cState[c] = 1;
+    windAttr[c] = 0;                                         // 바람 흔들림 끔 (행렬이 움직임)
+    clumpGeo.getAttribute('aWind').needsUpdate = true;
+    const from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+    clumpM[c].decompose(from.p, from.q, from.s);
+    const side = drand() * Math.PI * 2, dist = lerp(DR.fall.drift[0], DR.fall.drift[1], drand());
+    const tx = from.p.x + Math.cos(side) * dist, tz = from.p.z + Math.sin(side) * dist;
+    const to = {
+      p: new THREE.Vector3(tx, land.heightAt(tx, tz) + from.s.y * CL.fallenFlat * 0.45, tz),
+      q: new THREE.Quaternion().setFromEuler(new THREE.Euler((drand() - 0.5) * 0.3, drand() * Math.PI * 2, (drand() - 0.5) * 0.3)),
+      s: new THREE.Vector3(from.s.x * 1.15, from.s.y * CL.fallenFlat, from.s.z * 1.15),
+    };
+    const h = Math.max(0.2, from.p.y - to.p.y);
+    const dur = THREE.MathUtils.clamp(h / DR.fall.speed, DR.fall.min, DR.fall.max);
+    const spinAx = new THREE.Vector3(drand() - 0.5, 0.3, drand() - 0.5).normalize();
+    falls.push({ c, t: 0, dur, from, to, side, swayA: DR.fall.sway * (0.6 + drand() * 0.8), spinAx, spin: DR.fall.spin * (drand() < 0.5 ? -1 : 1) });
+    burst(c, Math.round(lerp(DR.burst[0], DR.burst[1], drand())));
+    for (const b of bugs) if (b.c === c) hop(b);            // 그 뭉치 위 벌레는 남은 달린 뭉치로 옮겨 감
+    dropped++;
+    hint();
+    if (!stamped && dropped >= DR.goal && alive) { stamped = true; ctx.ui.stamp(); }   // 같은 프레임 (+ 공용 stampBeat)
+  }
+  const _fq = new THREE.Quaternion();
+  function stepFalls(dt) {
+    if (!falls.length) return;
+    for (let k = falls.length - 1; k >= 0; k--) {
+      const f = falls[k];
+      f.t += dt;
+      const u = clamp01(f.t / f.dur);
+      const yk = u * u * (1.6 - 0.6 * u);                     // 처음엔 천천히 → 빨라짐 (끝은 조금 늦춤 — 내려앉음)
+      _ip.lerpVectors(f.from.p, f.to.p, u);
+      _ip.y = lerp(f.from.p.y, f.to.p.y, yk);
+      const sw = Math.sin(u * Math.PI * 2.2) * f.swayA * Math.sin(u * Math.PI);
+      _ip.x += Math.cos(f.side + 1.57) * sw; _ip.z += Math.sin(f.side + 1.57) * sw;
+      _iq.copy(f.from.q).slerp(f.to.q, ease(u));
+      _fq.setFromAxisAngle(f.spinAx, f.spin * Math.sin(u * Math.PI) * 0.6);
+      _iq.premultiply(_fq);
+      _is.lerpVectors(f.from.s, f.to.s, ease(u));
+      clumps.setMatrixAt(f.c, _im.compose(_ip, _iq, _is));
+      if (u >= 1) {
+        cState[f.c] = 2;
+        clumpM[f.c].copy(_im);
+        falls.splice(k, 1);
+        clumps.computeBoundingSphere();
+      }
+    }
+    clumps.instanceMatrix.needsUpdate = true;
   }
 
   // 벌레 자리: 뭉치 행렬 × 잎 위 (u, v), 방향 = 걸음 방향, 위 = 잎 법선
@@ -871,32 +932,36 @@ export async function load(ctx) {
     _f.crossVectors(_x, _n).normalize();
     _bm.makeBasis(_x, _n, _f);
     _q.setFromRotationMatrix(_bm);
-    _m.compose(_p, _q, _s.set(B.size[1], B.size[2], B.size[0]).multiplyScalar(show));   // 빛 가장자리에서 서서히 (뚝 나타나지 않게)
+    _m.compose(_p, _q, _s.set(B.size[1], B.size[2], B.size[0]).multiplyScalar(show));   // 등장 끝에 서서히 (뚝 나타나지 않게)
     bugMesh.setMatrixAt(k, _m);
   }
 
   function stepBugs(dt) {
     const sdt = dt * S.timeScale;
     const turnP = Math.min(1, sdt * B.turn);
+    const show = THREE.MathUtils.smoothstep(U.uShow.value, RV.bugShow[0], RV.bugShow[1]);   // (배치 9) 늘 보임 — 등장 끝에 서서히
     bugs.forEach((b, k) => {
-      _p.fromArray(clumpLeafPoint(frames[b.j], b.x / cellW, b.y / cellH)).applyMatrix4(clumpM[b.c]);
-      const light = revealAt(_p);
-      const dist = B.speed * cellH * sdt * lerp(B.darkK, B.lightK, light);   // 어둠에서 빠르고 빛 안에서 느림
+      if (b.gone) { placeBug(k, b, 0); return; }
+      const dist = B.speed * cellH * sdt * B.k;             // (배치 9) 속도 일정 (등불 빛 없음)
       b.life += sdt;
-      if (!walk(b, dist, turnP) || b.life > 40) { hop(b); placeBug(k, b, false); return; }
+      if (!walk(b, dist, turnP) || b.life > 40) { hop(b); placeBug(k, b, 0); return; }
       if (Math.hypot(b.x - b.cx, b.y - b.cy) > 0.7) {
         b.cx = b.x; b.cy = b.y;
         if (carve(b.c, b.j, b.x, b.y, B.bite)) maskDirty = true;
       }
-      placeBug(k, b, THREE.MathUtils.smoothstep(light, RV.bugShow[0], RV.bugShow[1]));
+      placeBug(k, b, show);
     });
     bugMesh.instanceMatrix.needsUpdate = true;
   }
 
   return {
     scene,
-    /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) */
-    get poster() { return { hovered, lit: litCount(), fatigue, stamped }; },
+    /** tools/shot 포스터·검증용 진행 상태 (읽기 전용) — next = 아직 달린 뭉치 하나의 월드 자리 (스칠 곳) */
+    get poster() {
+      let next = null;
+      for (let c = 0; c < NH && !next; c++) if (!cState[c]) { clumpM[c].decompose(_cc, _cq, _cs); next = _cc.toArray(); }
+      return { dropped, goal: DR.goal, falling: falls.length, stamped, next };
+    },
     camera: {
       pose: { position: [...C.position], target: [...C.target] },
       orbit: { ...C.orbit },
@@ -906,35 +971,12 @@ export async function load(ctx) {
       const end = ctx.perf.time('m04');
       intro.update(dt);
       if (intro.raw !== introApplied) { applyIntro(intro.raw); introApplied = intro.raw; }
-      const live = intro.done;                              // 변화 중: 등불은 올라오며 약하게 켜지기만, 벌레·피로는 멈춤
-      if (live) fatigue = Math.min(1, fatigue + dt / L.tireDur);
-      const wake = L.idle[0] * ease(ramp(intro.raw, IN.lanterns.light));
-      if (stampT >= 0) stampT += dt;
-      const sw = stampW();
-      lanterns.forEach((l, i) => {
-        const on = i === hovered;
-        const target = on ? lerp(L.hover[0], L.hover[1], fatigue) : lerp(L.idle[0], L.idle[1], fatigue);
-        if (live) l.level = damp(l.level, target, target > l.level ? L.rise : L.fall, dt);
-        else l.level = wake;
-        if (on && !l.lit && l.level >= target * L.litShare) {
-          l.lit = true;
-          hint();
-          if (!stamped && litCount() === lanterns.length && alive) { stamped = true; stampT = 0; ctx.ui.stamp(); }   // + 공용 stampBeat ('yof:stamp')
-        }
-        const fl = 1 + L.flicker * Math.sin(t * L.flickerHz * 6.283 + l.phase) * Math.sin(t * 1.3 + l.phase * 2);
-        const v = clamp01(l.level * fl + SF.glow * sw);
-        l.gm.emissiveIntensity = L.glow * v * v;
-        l.light.intensity = L.light * v * v;
-        l.halo.material.opacity = L.halo.opacity * v;
-        l.halo.scale.setScalar(L.halo.size * (1 + SF.halo * sw));
-        lanR[i] = RV.radius * Math.pow(v, 0.6) * (1 + SF.spread * sw);
-        lanK[i] = clamp01(v * 1.15);
-      });
-      U.uLanR.value.set(lanR[0], lanR[1]);
-      U.uLanK.value.set(lanK[0], lanK[1]);
+      const live = intro.done;                              // 변화 중: 벌레 멈춤
       windT += dt;
       U.uWindT.value = windT;
       if (live) stepBugs(dt);
+      stepFalls(dt);
+      stepLeaves(dt);
       maskClock -= dt;
       if (maskDirty && maskClock <= 0) { maskTex.needsUpdate = true; maskDirty = false; maskClock = 1 / B.uploadHz; }
       end();
@@ -942,18 +984,19 @@ export async function load(ctx) {
     onEnter() { intro.start(); },
     onExit() {
       alive = false;            // 이탈: 도장·안내 약속 무시 — 장면은 hide()에서 dispose
-      hovered = -1;
     },
     onPointer(ev) {
       const down = ev.type === 'down' && ev.button === 0;
       if (ev.type !== 'move' && !down) return;
-      const h = pickLantern(ev.ray);
-      // 변화 중 (★): 등불에 올리거나 누르면 바로 이 달 모습 → 그 호버는 그대로 이어짐 (등불이 켜짐). 다른 곳 움직임은 무시
+      const hits = pickClumps(ev.ray);
+      // 변화 중 (★): 잎 뭉치를 스치거나 누르면 바로 이 달 모습 → 그 스침은 그대로 이어짐. 다른 곳 움직임은 무시
       if (!intro.done) {
-        if (h < 0 && !down) return;
+        if (!hits.length && !down) return;
         intro.skip();
+        if (intro.raw !== introApplied) { applyIntro(intro.raw); introApplied = intro.raw; }
       }
-      hovered = h;
+      if (!alive) return;
+      for (const c of hits) dropClump(c);
     },
     render: (renderer, camera) => st.post.render(renderer, camera),
     resize: (w, h) => st.post.resize(w, h),
@@ -961,6 +1004,7 @@ export async function load(ctx) {
       alive = false;
       maskTex.dispose();        // onBeforeCompile uniform 텍스처는 추적기가 못 봄
       crackTex.dispose();
+      leafOneGeo.dispose();
       fieldExtra.forEach((m) => m.dispose());
       clumps.customDepthMaterial.dispose();
       st.dispose();
